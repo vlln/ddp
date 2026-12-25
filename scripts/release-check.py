@@ -1,18 +1,22 @@
 #!/usr/bin/env python3
-"""DDP Release & Compatibility Sunset Gate (zero external dependencies).
+"""DDP Release & Positive-Invariant Gate (zero external dependencies).
 
-Checks:
-1. All `DDP-COMPAT(remove-in: X.Y.Z): <reason>` markers in src/ and plugins/
-   - Fails on malformed `DDP-COMPAT` markers (missing SemVer or reason).
-   - Fails on any expired shim where `target_version >= remove_in`.
-   - Fails if any new compat shim sets `remove-in` beyond +2 minor versions during 0.x.
-2. Layer 1 architectural invariant: `src/layer1.rs` must not import or invoke `serde_json`.
-3. Release hygiene (`--release`): `CHANGELOG.md` must contain `## [X.Y.Z]` for `target_version`.
+Checks 4 positive invariants:
+1. Version consistency: Cargo.toml == Cargo.lock (`ddp` package) and, with `--release`,
+   `CHANGELOG.md` contains `## [X.Y.Z]`.
+2. Compatibility sunset: every `DDP-COMPAT(remove-in: X.Y.Z): <reason>` marker in
+   `src/` and `plugins/` is well-formed and not expired (`target_version < remove-in`).
+3. Layer 1 boundary whitelist: `src/layer1.rs` internal `crate::` dependencies stay
+   within `{"crypto", "error", "path_safety"}` and remain JSON-free.
+4. Plugin package integrity: every directory under `plugins/` has a valid `manifest.json`
+   (`name`, `version`, `summary`, `slot_patterns`) and an executable `checker`.
 """
 
 from __future__ import annotations
 
 import argparse
+import json
+import os
 import re
 import sys
 from pathlib import Path
@@ -23,6 +27,11 @@ COMPAT_VALID_RE = re.compile(
     r"DDP-COMPAT\(remove-in:\s*(\d+\.\d+\.\d+)\):\s*(\S.+)$"
 )
 CARGO_VER_RE = re.compile(r'(?m)^version\s*=\s*"(\d+\.\d+\.\d+)"\s*$')
+LOCK_PKG_RE = re.compile(
+    r'\[\[package\]\]\s*\nname\s*=\s*"ddp"\s*\nversion\s*=\s*"(\d+\.\d+\.\d+)"'
+)
+CRATE_MOD_RE = re.compile(r"\bcrate::([a-zA-Z0-9_]+)\b")
+LAYER1_ALLOWED_CRATE_MODS = frozenset({"crypto", "error", "path_safety"})
 
 
 def parse_semver(s: str) -> tuple[int, int, int]:
@@ -39,6 +48,24 @@ def read_cargo_version(root: Path) -> str:
     if not m:
         raise RuntimeError(f"could not parse package version from {cargo_toml}")
     return m.group(1)
+
+
+def check_version_consistency(root: Path, cargo_ver: str, target_ver: str, release: bool) -> list[str]:
+    errors: list[str] = []
+    lock_path = root / "Cargo.lock"
+    if lock_path.is_file():
+        m = LOCK_PKG_RE.search(lock_path.read_text(encoding="utf-8"))
+        if m and m.group(1) != cargo_ver:
+            errors.append(
+                f"[VERSION] Cargo.lock ddp version ({m.group(1)}) != Cargo.toml ({cargo_ver})"
+            )
+    if release:
+        cl = root / "CHANGELOG.md"
+        if not cl.is_file():
+            errors.append("[RELEASE] CHANGELOG.md not found")
+        elif f"## [{target_ver}]" not in cl.read_text(encoding="utf-8"):
+            errors.append(f"[RELEASE] CHANGELOG.md missing release heading `## [{target_ver}]`")
+    return errors
 
 
 def iter_source_files(root: Path) -> list[Path]:
@@ -85,28 +112,58 @@ def check_compat_markers(root: Path, target_ver: tuple[int, int, int]) -> tuple[
     return errors, active
 
 
-def check_layer1_json_free(root: Path) -> list[str]:
+def check_layer1_whitelist(root: Path) -> list[str]:
     l1 = root / "src" / "layer1.rs"
     if not l1.is_file():
         return []
     text = l1.read_text(encoding="utf-8")
+    errors: list[str] = []
     if "serde_json" in text:
-        return ["[ARCH] src/layer1.rs references `serde_json` (Layer 1 must stay 100% JSON-free)"]
-    return []
+        errors.append("[LAYER1] src/layer1.rs must remain JSON-free (found `serde_json`)")
+    found_mods = sorted(set(CRATE_MOD_RE.findall(text)) - LAYER1_ALLOWED_CRATE_MODS)
+    for mod in found_mods:
+        errors.append(
+            f"[LAYER1] src/layer1.rs references `crate::{mod}`, outside whitelist {sorted(LAYER1_ALLOWED_CRATE_MODS)}"
+        )
+    return errors
 
 
-def check_changelog(root: Path, version_str: str) -> list[str]:
-    cl = root / "CHANGELOG.md"
-    if not cl.is_file():
-        return ["[RELEASE] CHANGELOG.md not found"]
-    text = cl.read_text(encoding="utf-8")
-    if f"## [{version_str}]" not in text:
-        return [f"[RELEASE] CHANGELOG.md missing release heading `## [{version_str}]`"]
-    return []
+def check_plugins(root: Path) -> list[str]:
+    plugins_dir = root / "plugins"
+    if not plugins_dir.is_dir():
+        return []
+    errors: list[str] = []
+    for entry in sorted(plugins_dir.iterdir()):
+        if not entry.is_dir():
+            continue
+        rel = entry.relative_to(root).as_posix()
+        manifest_p = entry / "manifest.json"
+        checker_p = entry / "checker"
+        if not manifest_p.is_file():
+            errors.append(f"[PLUGIN] {rel}: missing manifest.json")
+        else:
+            try:
+                data = json.loads(manifest_p.read_text(encoding="utf-8"))
+            except Exception as exc:
+                errors.append(f"[PLUGIN] {rel}/manifest.json: invalid JSON ({exc})")
+                data = None
+            if isinstance(data, dict):
+                for key in ("name", "version", "summary"):
+                    if not isinstance(data.get(key), str) or not data[key].strip():
+                        errors.append(f"[PLUGIN] {rel}/manifest.json: missing non-empty string `{key}`")
+                if not isinstance(data.get("slot_patterns"), list):
+                    errors.append(f"[PLUGIN] {rel}/manifest.json: missing array `slot_patterns`")
+            elif data is not None:
+                errors.append(f"[PLUGIN] {rel}/manifest.json: root must be a JSON object")
+        if not checker_p.is_file():
+            errors.append(f"[PLUGIN] {rel}: missing `checker` executable")
+        elif not os.access(checker_p, os.X_OK):
+            errors.append(f"[PLUGIN] {rel}/checker: missing executable permission (+x)")
+    return errors
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="DDP release & compatibility sunset gate")
+    parser = argparse.ArgumentParser(description="DDP release & positive-invariant gate")
     parser.add_argument(
         "--root",
         type=Path,
@@ -127,15 +184,16 @@ def main() -> int:
     args = parser.parse_args()
 
     root = args.root.resolve()
-    ver_str = args.target_version or read_cargo_version(root)
+    cargo_ver = read_cargo_version(root)
+    ver_str = args.target_version or cargo_ver
     target_ver = parse_semver(ver_str)
 
     errors: list[str] = []
+    errors.extend(check_version_consistency(root, cargo_ver, ver_str, args.release))
     compat_errors, active = check_compat_markers(root, target_ver)
     errors.extend(compat_errors)
-    errors.extend(check_layer1_json_free(root))
-    if args.release:
-        errors.extend(check_changelog(root, ver_str))
+    errors.extend(check_layer1_whitelist(root))
+    errors.extend(check_plugins(root))
 
     print(f"DDP release-check (target=v{ver_str}, release_mode={args.release})")
     if active:
@@ -151,7 +209,7 @@ def main() -> int:
             print(f"  {e}", file=sys.stderr)
         return 1
 
-    print("PASS: all compatibility sunset and release checks succeeded.")
+    print("PASS: all positive invariants and release checks succeeded.")
     return 0
 
 

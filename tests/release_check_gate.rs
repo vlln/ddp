@@ -3,7 +3,7 @@ use std::path::Path;
 use std::process::Command;
 
 #[test]
-fn release_check_gate_enforces_compat_sunset_malformed_and_layer1_purity() {
+fn release_check_gate_enforces_positive_invariants() {
     let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
     let script = manifest_dir.join("scripts/release-check.py");
 
@@ -31,10 +31,7 @@ fn release_check_gate_enforces_compat_sunset_malformed_and_layer1_purity() {
         ])
         .output()
         .unwrap();
-    assert!(
-        !v030_res.status.success(),
-        "expected release-check to fail at 0.3.0 due to expired 0.3.0 shim"
-    );
+    assert!(!v030_res.status.success());
     let stderr_030 = String::from_utf8_lossy(&v030_res.stderr);
     assert!(
         stderr_030.contains("[EXPIRED]") && stderr_030.contains("src/cli.rs"),
@@ -59,20 +56,36 @@ fn release_check_gate_enforces_compat_sunset_malformed_and_layer1_purity() {
         "expected expired shims in cli.rs and mcp.rs at 0.4.0, got:\n{stderr_040}"
     );
 
-    // 4. Temp fixture: malformed DDP-COMPAT marker + serde_json in layer1.rs both fail closed
+    // 4. Temp fixture exercising all 4 failure modes:
+    //    - Cargo.lock version mismatch
+    //    - malformed DDP-COMPAT marker
+    //    - Layer 1 dependency outside whitelist + serde_json
+    //    - plugin missing summary & non-executable checker
     let tmp = tempfile::tempdir().unwrap();
     let root = tmp.path();
     fs::create_dir_all(root.join("src")).unwrap();
+    fs::create_dir_all(root.join("plugins/bad-plugin")).unwrap();
     fs::write(
         root.join("Cargo.toml"),
-        "[package]\nname = \"dummy\"\nversion = \"0.2.1\"\n",
+        "[package]\nname = \"ddp\"\nversion = \"0.2.1\"\n",
+    )
+    .unwrap();
+    fs::write(
+        root.join("Cargo.lock"),
+        "[[package]]\nname = \"ddp\"\nversion = \"0.2.0\"\n",
     )
     .unwrap();
     fs::write(
         root.join("src/layer1.rs"),
-        "// DDP-COMPAT: missing version\nuse serde_json::Value;\n",
+        "// DDP-COMPAT: missing version\nuse crate::layer2::StateView;\nuse serde_json::Value;\n",
     )
     .unwrap();
+    fs::write(
+        root.join("plugins/bad-plugin/manifest.json"),
+        r#"{"name":"bad-plugin","version":"1"}"#,
+    )
+    .unwrap();
+    fs::write(root.join("plugins/bad-plugin/checker"), "#!/bin/sh\n").unwrap();
 
     let bad_res = Command::new("python3")
         .arg(&script)
@@ -82,7 +95,11 @@ fn release_check_gate_enforces_compat_sunset_malformed_and_layer1_purity() {
     assert!(!bad_res.status.success());
     let bad_err = String::from_utf8_lossy(&bad_res.stderr);
     assert!(
-        bad_err.contains("[MALFORMED]") && bad_err.contains("[ARCH]"),
-        "expected both MALFORMED and ARCH failures, got:\n{bad_err}"
+        bad_err.contains("[VERSION]")
+            && bad_err.contains("[MALFORMED]")
+            && bad_err.contains("[LAYER1]")
+            && bad_err.contains("crate::layer2")
+            && bad_err.contains("[PLUGIN]"),
+        "expected VERSION, MALFORMED, LAYER1 (whitelist), and PLUGIN failures, got:\n{bad_err}"
     );
 }
