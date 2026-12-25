@@ -155,10 +155,12 @@ def check_plugins(root: Path) -> list[str]:
                     errors.append(f"[PLUGIN] {rel}/manifest.json: missing array `slot_patterns`")
             elif data is not None:
                 errors.append(f"[PLUGIN] {rel}/manifest.json: root must be a JSON object")
-        if not checker_p.is_file():
-            errors.append(f"[PLUGIN] {rel}: missing `checker` executable")
-        elif not os.access(checker_p, os.X_OK):
-            errors.append(f"[PLUGIN] {rel}/checker: missing executable permission (+x)")
+        rule_toml_p = entry / "rule.toml"
+        if checker_p.is_file():
+            if not os.access(checker_p, os.X_OK):
+                errors.append(f"[PLUGIN] {rel}/checker: missing executable permission (+x)")
+        elif not rule_toml_p.is_file():
+            errors.append(f"[PLUGIN] {rel}: must provide either `rule.toml` (Layer 3a) or executable `checker` (Layer 3b)")
     return errors
 
 

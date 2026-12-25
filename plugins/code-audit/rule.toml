@@ -1,0 +1,33 @@
+name = "code-audit"
+version = "1"
+
+[[slots]]
+pattern = "audit/threat-model.md"
+writer_role = "agent"
+cardinality = "once"
+lock_after = "audit/findings.json"
+
+[[slots]]
+pattern = "audit/findings.json"
+writer_role = "agent"
+cardinality = "many"
+requires = ["audit/threat-model.md"]
+
+[[slots]]
+pattern = "audit/repro-*.log"
+writer_role = "environment"
+cardinality = "many"
+requires = ["audit/findings.json"]
+
+[[slots]]
+pattern = "audit/signoff.md"
+writer_role = "agent"
+cardinality = "once"
+requires = ["audit/findings.json"]
+
+[delivery]
+required_slots = [
+  "audit/threat-model.md",
+  "audit/findings.json",
+  "audit/signoff.md",
+]

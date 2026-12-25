@@ -1,0 +1,11 @@
+{
+  "name": "code-audit",
+  "version": "1",
+  "summary": "Pure Layer 3a declarative code-audit workflow: register audit/threat-model.md (once, locked after findings) -> audit/findings.json -> environment-authored audit/repro-*.log via ddp_exec -> audit/signoff.md before ddp_deliver.",
+  "slot_patterns": [
+    "audit/threat-model.md",
+    "audit/findings.json",
+    "audit/repro-*.log",
+    "audit/signoff.md"
+  ]
+}
