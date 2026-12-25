@@ -439,6 +439,8 @@ pub fn guess_mime(name: &str) -> &'static str {
         "text/x-shellscript"
     } else if lower.ends_with(".csv") {
         "text/csv"
+    } else if lower.ends_with(".tex") || lower.ends_with(".bib") {
+        "text/x-tex"
     } else if lower.ends_with(".png") {
         "image/png"
     } else if lower.ends_with(".jpg") || lower.ends_with(".jpeg") {

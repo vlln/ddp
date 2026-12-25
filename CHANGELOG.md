@@ -4,6 +4,16 @@ All notable changes to DDP are documented in this file. Format follows [Keep a C
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-25
+
+### Added
+- **External Checker Contracts in `SKILL.md`**: `ddp init` now reads optional `summary` and `slot_patterns` from `.ddp/rules/<checker>/manifest.json` (updated `plugins/paper-repro/manifest.json`) and renders an `## External Checker Contracts` section alongside an explicit OODA `ddp_exec` (`external:*`) iterative loop tip.
+- **MCP Ergonomics**:
+  - `ddp_list` supports optional `kind` and `exclude_logs: true` filters to suppress `.ddp_logs/` noise on long runs.
+  - `ddp_read` returns `total_chars`, `truncated`, and `next_offset` pagination helpers.
+  - Consistent `#N` reference fields added alongside existing integer fields: `seq_ref` in `ddp_list(scope="gates")` and `submit_ref` / `deliver_ref` / `registered_refs` in `ddp_exec`.
+- Added `.tex` / `.bib` → `text/x-tex` MIME inference in `guess_mime`.
+
 ## [0.2.0] - 2026-12-25
 
 ### Added

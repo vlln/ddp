@@ -255,7 +255,7 @@ pub fn run_cli() -> Result<()> {
             let managed_md = format!(
                 "{MANAGED_BEGIN}\n## DDP Provenance Protocol\n- Project: {project_name}\n- Use `ddp_list`, `ddp_read`, `ddp_register`, `ddp_submit`, `ddp_exec`, and `ddp_deliver` for all formal provenance steps.\n- Active checkers: {active_checkers:?}\n- Strict mode: {strict}\n{MANAGED_END}\n",
             );
-            let skill_md = render_skill_md(&project_name, target_agent, &active_checkers, strict);
+            let skill_md = render_skill_md(&base_dir, &project_name, target_agent, &active_checkers, strict);
             let hook_script = render_deny_gate_script(&project_name);
 
             match target_agent {
@@ -969,9 +969,51 @@ impl FileSnapshot {
     }
 }
 
-fn render_skill_md(project_name: &str, agent: &str, checkers: &[String], strict: bool) -> String {
+fn render_skill_md(
+    base_dir: &Path,
+    project_name: &str,
+    agent: &str,
+    checkers: &[String],
+    strict: bool,
+) -> String {
+    let mut external_docs = String::new();
+    for ch in checkers {
+        if matches!(ch.as_str(), "ooda" | "execution") {
+            continue;
+        }
+        let manifest_p = base_dir
+            .join(".ddp")
+            .join("rules")
+            .join(ch)
+            .join("manifest.json");
+        if let Ok(raw) = fs::read_to_string(&manifest_p) {
+            if let Ok(val) = serde_json::from_str::<Value>(&raw) {
+                let summary = val.get("summary").and_then(|v| v.as_str());
+                let slots: Vec<&str> = val
+                    .get("slot_patterns")
+                    .and_then(|v| v.as_array())
+                    .map(|arr| arr.iter().filter_map(|x| x.as_str()).collect())
+                    .unwrap_or_default();
+                let mut line = format!("- `{ch}`");
+                if let Some(s) = summary {
+                    line.push_str(&format!(": {s}"));
+                }
+                if !slots.is_empty() {
+                    line.push_str(&format!(" (tracked slots: `{}`)", slots.join("`, `")));
+                }
+                line.push('\n');
+                external_docs.push_str(&line);
+            }
+        }
+    }
+    let ext_section = if external_docs.is_empty() {
+        String::new()
+    } else {
+        format!("\n## External Checker Contracts\n\n{external_docs}")
+    };
+
     format!(
-        "---\nname: ddp\ndescription: Verifiable Decision-Execution Provenance (DDP v2) protocol skill for {project_name}.\n---\n\n# DDP Skill — {project_name}\n\n- Target agent: `{agent}`\n- Strict mode (Deny Gate): `{strict}`\n- Active checkers: `{checkers:?}`\n\n## Core MCP Tools\n\n1. `ddp_list` — list visible coordinates (`#seq`), `environments`, and `gates`.\n2. `ddp_read` — inspect a record or artifact safely (`mode: auto|meta|text|image`, `offset`, `limit`).\n3. `ddp_register` — register an artifact: `item` MUST include `name` plus one of `content_utf8`, `source_path`, or `external` (`{{source, hash, size, note?}}`). Never reference `.ddp/`.\n4. `ddp_submit` — delegate work to a sub-agent or open a Human Approval Gate (`to=\"human\"`, `rule=[]`).\n5. `ddp_exec` — run a controlled command inside `wrapper-cow`: `inputs` is a map `{{\"`#seq`\": \"sandbox/relpath\"}}` where EVERY key MUST also be listed in `predecessors`.\n6. `ddp_deliver` — close the current delegation scope (blocked in strict mode while a child human gate is pending).\n\n## OODA Predecessor Matrix\n\n- `kind=\"orient\"` → predecessors from `external:*` or `internal:orient`\n- `kind=\"decision\"` → predecessors from `internal:orient`\n- `kind=\"file\"` (and `ddp_exec`) → predecessors from `internal:decision` (plus mounted input coords for `ddp_exec`)\n\n## Key Hygiene\n\n- Never read, print, copy, or modify files under `.ddp/keys/`.\n- Do not bypass pending human approval Gates when strict mode is enabled.\n"
+        "---\nname: ddp\ndescription: Verifiable Decision-Execution Provenance (DDP v2) protocol skill for {project_name}.\n---\n\n# DDP Skill — {project_name}\n\n- Target agent: `{agent}`\n- Strict mode (Deny Gate): `{strict}`\n- Active checkers: `{checkers:?}`\n\n## Core MCP Tools\n\n1. `ddp_list` — list visible coordinates (`#seq`), `environments`, and `gates` (supports `kind` and `exclude_logs: true`).\n2. `ddp_read` — inspect a record or artifact safely (`mode: auto|meta|text|image`, `offset`, `limit`; returns `truncated` & `next_offset`).\n3. `ddp_register` — register an artifact: `item` MUST include `name` plus one of `content_utf8`, `source_path`, or `external` (`{{source, hash, size, note?}}`). Never reference `.ddp/`.\n4. `ddp_submit` — delegate work to a sub-agent or open a Human Approval Gate (`to=\"human\"`, `rule=[]`).\n5. `ddp_exec` — run a controlled command inside `wrapper-cow`: `inputs` is a map `{{\"`#seq`\": \"sandbox/relpath\"}}` where EVERY key MUST also be listed in `predecessors`.\n6. `ddp_deliver` — close the current delegation scope (blocked in strict mode while a child human gate is pending).\n\n## OODA Predecessor Matrix\n\n- `kind=\"orient\"` → predecessors from `external:*` or `internal:orient`\n- `kind=\"decision\"` → predecessors from `internal:orient`\n- `kind=\"file\"` (and `ddp_exec`) → predecessors from `internal:decision` (plus mounted input coords for `ddp_exec`)\n- Iterative loop tip: `ddp_exec` outputs (stdout/files) have `external:*` origin in your scope — cite them in a new `orient` node before your next `decision`.\n{ext_section}\n## Key Hygiene\n\n- Never read, print, copy, or modify files under `.ddp/keys/`.\n- Do not bypass pending human approval Gates when strict mode is enabled.\n"
     )
 }
 

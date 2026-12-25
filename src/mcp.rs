@@ -154,6 +154,8 @@ pub fn tool_definitions() -> Value {
                 "properties": {
                     "scope": { "type": "string" },
                     "status": { "type": "string" },
+                    "kind": { "type": "string", "description": "Optional exact kind filter (e.g. orient, decision, file)." },
+                    "exclude_logs": { "type": "boolean", "description": "When true, hides .ddp_logs/stdout.log and .ddp_logs/stderr.log entries." },
                     "limit": { "type": "integer" },
                     "cursor": { "type": "integer" }
                 }
@@ -295,10 +297,17 @@ fn handle_list(project_root: &Path, args: &Value) -> Result<Vec<Value>> {
     }
     if scope_arg == Some("gates") {
         let status_filter = args.get("status").and_then(|v| v.as_str());
-        let gates: Vec<_> = state
+        let gates: Vec<Value> = state
             .gates()
             .into_iter()
             .filter(|g| status_filter.map(|sf| g.status == sf).unwrap_or(true))
+            .map(|g| {
+                let mut v = serde_json::to_value(&g).unwrap();
+                if let Some(obj) = v.as_object_mut() {
+                    obj.insert("seq_ref".into(), json!(format!("#{}", g.seq)));
+                }
+                v
+            })
             .collect();
         return Ok(vec![json!({ "type": "text", "text": serde_json::to_string_pretty(&gates).unwrap() })]);
     }
@@ -308,11 +317,25 @@ fn handle_list(project_root: &Path, args: &Value) -> Result<Vec<Value>> {
         None => None,
     };
 
+    let kind_filter = args.get("kind").and_then(|v| v.as_str());
+    let exclude_logs = args
+        .get("exclude_logs")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
+
     let mut items: Vec<Value> = Vec::new();
     if let Some(sp) = state.spaces.get(&agent_pk) {
         let mut entries: Vec<_> = sp.values().collect();
         entries.sort_by_key(|e| e.seq);
         for e in entries {
+            if let Some(kf) = kind_filter {
+                if e.kind != kf {
+                    continue;
+                }
+            }
+            if exclude_logs && e.item.name.starts_with(".ddp_logs/") {
+                continue;
+            }
             let origin = filter_scope
                 .map(|fs| StateView::origin_in_scope(e, &fs, &agent_pk).as_str())
                 .unwrap_or("visible");
@@ -409,14 +432,25 @@ fn handle_read(project_root: &Path, args: &Value) -> Result<Vec<Value>> {
     }
 
     let text = String::from_utf8_lossy(&bytes);
+    let total_chars = text.chars().count();
     let slice: String = text.chars().skip(offset).take(limit).collect();
+    let returned_chars = slice.chars().count();
+    let truncated = offset.saturating_add(returned_chars) < total_chars;
+    let next_offset = if truncated {
+        Some(offset.saturating_add(returned_chars))
+    } else {
+        None
+    };
     let out = json!({
         "seq": format!("#{}", entry.seq),
         "name": entry.item.name,
         "mime": entry.item.mime,
         "size": entry.item.size,
         "offset": offset,
-        "returned_chars": slice.chars().count(),
+        "total_chars": total_chars,
+        "returned_chars": returned_chars,
+        "truncated": truncated,
+        "next_offset": next_offset,
         "content": slice
     });
     Ok(vec![json!({ "type": "text", "text": serde_json::to_string_pretty(&out).unwrap() })])
@@ -739,7 +773,18 @@ fn handle_exec(project_root: &Path, args: &Value) -> Result<Vec<Value>> {
         },
     )?;
 
-    Ok(vec![json!({ "type": "text", "text": serde_json::to_string_pretty(&res).unwrap() })])
+    let mut val = serde_json::to_value(&res).unwrap();
+    if let Some(obj) = val.as_object_mut() {
+        obj.insert("submit_ref".into(), json!(format!("#{}", res.submit_seq)));
+        obj.insert("deliver_ref".into(), json!(format!("#{}", res.deliver_seq)));
+        let reg_refs: Vec<Value> = res
+            .registered_seqs
+            .iter()
+            .map(|(s, n)| json!([format!("#{s}"), n]))
+            .collect();
+        obj.insert("registered_refs".into(), Value::Array(reg_refs));
+    }
+    Ok(vec![json!({ "type": "text", "text": serde_json::to_string_pretty(&val).unwrap() })])
 }
 
 fn handle_deliver(project_root: &Path, args: &Value) -> Result<Vec<Value>> {

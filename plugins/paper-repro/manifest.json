@@ -1,6 +1,7 @@
 {
   "name": "paper-repro",
   "version": "1",
+  "summary": "Register targets.json ({\"targets\": [...]}) -> scope.json ({\"included\": [...], \"excluded\": {...}}) -> results/*.json (each containing {\"target_id\": \"...\"}) for every included target before ddp_deliver.",
   "slot_patterns": [
     "targets.json",
     "scope.json",
