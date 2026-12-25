@@ -1,0 +1,7 @@
+name = "ooda"
+version = "1"
+
+[predecessors]
+orient   = ["external:*", "internal:orient"]
+decision = ["internal:orient"]
+file     = ["internal:decision"]

@@ -1,0 +1,99 @@
+# Spec 04: 执行 TCB 后端、大文件零拷贝与严格模式边界
+
+在 DDP 模型里，计算本身发生在链外，但**执行结果的归属与完整性**由独立的 `environment` 身份私钥背书（依据 Spec 02，`environment` 公钥仅可由 `host` 或 `human` 角色引入 $\mathcal{I}$）。本规范定义可插拔的 **Executor（TCB）接口**、大文件零拷贝策略、崩溃围栏以及可选严格模式的安全边界。
+
+---
+
+## 1. Executor（TCB）抽象接口与标准上链序列
+
+```text
+Execute(spec: ExecSpec) -> Result<ExecWitness, ExecError>
+
+ExecSpec {
+  env_identity: PubKey,             // 本次执行归属的 environment 公钥（I[pk] == "environment"）
+  argv:         Vec<String>,        // 命令与参数（MUST 非空）
+  inputs:       Vec<InputBinding>,  // 显式只读输入映射 (coord/#seq -> mount_relpath，禁止重名/大小写冲突)
+  outputs:      OutputPolicy,       // Explicit(Vec<RelPath>) | ObservedDiff
+  timeout_sec:  u32,
+  env_vars:     BTreeMap<String, String>,
+}
+
+ExecWitness {
+  exit_code:    i32,
+  stdout_hash:  [u8; 32],
+  stderr_hash:  [u8; 32],
+  read_set:     Vec<ObservedFile>,  // 实际挂载或观测到的输入摘要
+  write_set:    Vec<ObservedFile>,  // 实际产出文件摘要（已安全入 CAS blobs）
+  tcb_claim:    TcbClaim,           // 如实声明本次运行的隔离与观测级别
+}
+```
+
+### 标准三步记录序列（全量同事务原子提交）
+单次 `ddp_exec` / `ddp exec` 在入参校验阶段 MUST 拒绝空 `argv`、重复或大小写冲突的 `inputs.mount_relpath`；若 `inputs` 引用了 `external != null` 的外部指针项，启动前 MUST 按 §3.4 路径安全规则（解析受控 OS 祖先软链后 `O_NOFOLLOW`、硬拒绝 `.ddp/`、全量重算核验 `SHA-256` 与 `size` 一致）只读挂载，任一失败则在启动子进程前拒绝执行；随后固定映射为以下记录序列：
+1. **自动子委托 `submit`**：由当前调用方（`agent`）签发 `submit(parent_scope=scope, to=env_identity, refs=predecessors, rule=["execution"], contract={outputs: ["**"], required: [".ddp_logs/stdout.log", ".ddp_logs/stderr.log"], allow_passthrough: false})`（不将 `OutputPolicy::Explicit` 预期文件写入 `contract.required`，确保命令非零退出或超时未产出预期文件时仍能正常将失败 `ExecWitness` 与日志落链留证；依据 Spec 02 §2.1 #2，向 `environment` 切换为 `["execution"]` 为 Layer 2 内置受控转换，前提为 `"execution"` 位于有效 `rule_pins` 中）；
+2. **受控沙盒执行与产出登记**：在沙盒中运行 `Execute(ExecSpec)`，宿主以 `environment` 私钥按确定性顺序（受控输出按相对路径升序，继而固定保留路径 `.ddp_logs/stdout.log` 与 `.ddp_logs/stderr.log`）逐条签发 `register`（`kind` 固定为 `"file"` 以匹配 `execution.toml`，信封 `refs` 固定设为规范化后的 `predecessors`，为空时为 `[]`）；输出收集阶段 MUST 拒绝任何占用 `.ddp_logs/` 保留命名空间或违反 Spec 02 §1 `Item.name` 规范的命令产出；若单输出文件超过 512 MiB 本地 CAS 上限，MUST 拒绝入库并维持 `fence.state = 'uncertain'`；
+3. **闭合交付 `deliver`**：以 `environment` 私钥签发 `deliver`（信封 `refs` 为步骤 2 签发的全部 `register` 坐标集合）闭合该执行子委托，并将结构化 `ExecWitness` 写入 `deliver.meta.exec_witness`（含 `tcb_claim`）。
+
+- **幂等键派生与参数一致校验**：当调用方提供 `idempotency_key = k` 时，三步序列的记录 `meta.idempotency_key` 使用保留前缀确定性派生为：子委托 `submit` 使用 `"ddp:exec:<k>:submit"`，第 $i$ 条 `register`（0-based）使用 `"ddp:exec:<k>:reg:<i>"`，闭合 `deliver` 使用 `"ddp:exec:<k>:deliver"`；同时 `fence.intent_id` 按 `(scope, writer, k)` 确定性派生（如 `SHA256(scope || writer || k)` hex），并记录规范化执行参数 `(scope, writer, predecessors, argv, inputs, outputs, env_profile, env_vars, timeout_sec)` 的摘要 `fence.request_hash`；省略 `idempotency_key` 时，宿主仍 MUST 生成单次随机 UUID 作为 `fence.intent_id` 以维持崩溃围栏保护（不注册可复用幂等键）。
+- **串行提交与原子落链**：耗时沙盒执行完成后，宿主获取项目级 `.ddp/commit.lock`（Spec 01 §3.1），基于最新 `head` 一次性完成三步序列构造、Layer 2/3 校验、Ed25519 签发，并与 `fence.state = 'committed'` 在**同一 `BEGIN IMMEDIATE` 事务**内原子提交（杜绝 `SIGKILL` 遗留孤儿 `open` 子委托），`fence.record_hash` 固定写入闭合 `deliver` 的 `record_hash`。
+
+---
+
+## 2. v1 默认 TCB 后端与诚实安全声明
+
+v1 面向 macOS / Linux 提供零外部依赖的 **`wrapper-cow`** 后端，同时保留上文 `Execute(ExecSpec)` 抽象槽位供 v2 扩展强隔离后端：
+
+| 后端标识 | 适用平台 | 隔离与观测原理 | 大文件性能 | 安全级别声明 (`tcb_claim`) |
+| :--- | :--- | :--- | :--- | :--- |
+| **`wrapper-cow`**（v1 内置） | macOS / Linux | 临时沙盒目录 + 真 CoW（`clonefile`/`FICLONE`）或流式复制到独立 inode 映射只读输入 + 进程组超时回收（`killpg`）+ 声明式输出（`Explicit` 或沙盒目录 diff） | 同文件系统 **O(1) CoW**，流式并行 SHA-256 | `dev-same-uid`（**仅防误操作与合作型白盒 Agent，不构成同 UID 对抗性安全边界**） |
+
+> **同 UID 诚实降级铁律**：只要 Agent 或原生 Bash 与签名端（`host`/`environment` 私钥）运行在**同一 OS UID** 下，任何后端在对抗模型下最高仅构成 `dev-same-uid`（强隔离前提是将签名守护进程部署于独立 OS UID 或 OS Keychain）。
+
+---
+
+## 3. 大文件零拷贝与 CAS 不可变性铁律
+
+1. **控制面零字节传输**：MCP、CLI 与链上载荷永不传 Base64 大文件内容，只传本地路径或 `{hash, size}`。
+2. **严禁 Hardlink 入 CAS、工作区边界与防 TOCTOU 入库**：
+   - `register` 入库到 `.ddp/blobs/<hex[0:2]>/<hex>` **MUST NOT 使用 Hardlink**（即使 `chmod 0444`，同 UID 原路径仍可 `chmod 0644` 或通过已打开写 fd 原地篡改共享 inode，击穿 CAS 不变量）。
+   - 所有接受本地路径的宿主入口（含 `ddp_register(item.source_path)`）MUST 从项目根目录起**逐级目录组件使用 `openat(..., O_NOFOLLOW)`** 打开源文件，校验解析路径严格位于项目工作区内且**硬拒绝 `.ddp/`（尤其 `.ddp/keys/`）**；同时在 `ddp_register` 入口即统一硬拒绝解析后落在 `.ddp/` 内的 `external.source`。
+   - 打开源文件后，仅允许通过真正的 **CoW Reflink（macOS APFS `clonefile` / Linux `FICLONE`）** 或流式复制到**新分配 inode 的私有临时文件**，对私有临时文件计算 SHA-256、`fsync`、原子 `rename` 入 `.ddp/blobs/<hex[0:2]>/<hex>`，并 `fsync` 目标父目录。
+   - `storage = 'local'` 单文件体积上限 **≤ 512 MiB**（对齐 SQLite `SQLITE_MAX_LENGTH` 与 `ddp unpack` 配额）；超过 512 MiB 的大文件 MUST 使用 `external` 指针。
+3. **受控输出收集**：执行器将输出收集到受控目录，拒绝任何符号链接、硬链接、FIFO、Socket 或设备文件输出，计算硬件加速并行 SHA-256（SHA-NI / ARMv8 Crypto）后原子移入 CAS。
+4. **外部大数据集指针**：GB 级只读原始数据使用 `external` 指针（仅存在 `records.body`，不入 `blobs` 表、不打进 `.ddp`）。需要校验或挂载位于项目根外的 `external.source` 时，先解析受控 OS 级祖先软链（如 macOS `/tmp → /private/tmp`）再以 `O_NOFOLLOW` 打开目标、硬拒绝解析后落在 `.ddp/` 内的路径，并全量流式重算 SHA-256 核对一致。
+
+---
+
+## 4. 严格模式（Strict Mode）与空间隔离边界
+
+- **`dual-track`（默认双轨模式）**：原生 Bash 自由探索与调试（不上链 = 外部未见证声明）；正式计算显式走 `ddp_exec`（MCP）或 `ddp exec`（CLI）。
+- **`strict`（可选 Deny Gate 严格模式）**：
+  - **前置能力门禁**：仅支持具备 `hard_hook` 拦截能力的宿主（如 Claude Code `PreToolUse` / Gemini CLI `BeforeTool`）；对仅支持软规则的宿主，`ddp doctor` MUST 明确报告 `strict_unsupported`，严禁虚报 Strict Mode 已生效。
+  - **拦截规则**：Hook 拦截原生 Bash 写操作与计算命令，引导改走显式 `ddp_exec`；可配置只读白名单（如 `ls`/`rg`/`cat`/`head`），并将 **`.ddp/keys/` 与私钥路径作为最高优先级硬黑名单禁止读取**。
+  - **诚实边界声明**：在同 UID 下，基于命令行 Hook 的路径黑名单仅构成纵深防御（不防工作区内软链或通配符变形绕过）；对只读访问建议优先统一路由至内置逐级 `O_NOFOLLOW` 的 `ddp_read`。
+
+---
+
+## 5. 崩溃围栏与 `SIGKILL` 恢复（`flock` + Execution Fence）
+
+利用 OS 独占文件锁（进程被 `SIGKILL`/OOM 终止时内核立即自动释放，零误判、无需心跳或跨平台进程启动时间探测）与 SQLite 持久 `fence` 表协同：
+
+1. **原子抢占与三态冲突处理**：受控执行启动前，宿主先对 `.ddp/locks/<intent_id>.lock` 尝试非阻塞独占锁 `flock(LOCK_EX | LOCK_NB)`：
+   - 若加锁失败（`EWOULDBLOCK`），说明同 `intent_id` 正在执行中，立即返回 `FENCE_IN_PROGRESS`（禁止双重执行）；
+   - 若加锁成功，在同一 `BEGIN IMMEDIATE` 事务内执行 `INSERT INTO fence (intent_id, state, request_hash, record_hash, updated_at) VALUES (?, 'uncertain', ?, NULL, ?) ON CONFLICT(intent_id) DO NOTHING`。若冲突未插入，则读取既有行并按三态确定性处理：
+     - `'committed'`：比对 `request_hash`，一致则幂等返回闭合 `deliver` 的 `#seq` 与 `ExecWitness`，不一致则返回 `IDEMPOTENCY_CONFLICT`；
+     - `'uncertain'`：直接返回 `FENCE_UNCERTAIN`（说明前次持有进程已异常崩溃，绝不自动重放）；
+     - `'resolved'`：拒绝复用并要求换用新的 `idempotency_key`。
+2. **启动前清晰失败**：若在**启动子进程之前**即明确失败且保证零外部副作用（如非法 `ExecSpec`、缺失输入、沙盒初始化失败），宿主原子更新 `UPDATE fence SET state = 'resolved' WHERE intent_id = ? AND state = 'uncertain'`，释放 `flock` 并返回 `ExecError`。
+3. **提交时原子转正（CAS 守卫）**：沙盒执行完成后，持 `.ddp/commit.lock` 与 `flock`，将本次三步序列记录与 `UPDATE fence SET state = 'committed', record_hash = ? WHERE intent_id = ? AND state = 'uncertain'` 在**同一 `BEGIN IMMEDIATE` 事务**内原子提交（更新行数不为 1 则 `ROLLBACK` 并返回 `FENCE_UNCERTAIN`），随后释放锁。若沙盒已启动执行但最终 Layer 2/3 校验拒签（如父 `scope` 已被并发闭合），维持 `fence.state = 'uncertain'` 并返回对应错误。
+4. **崩溃恢复与人工核销**：若执行期间发生 `SIGKILL`、OOM 或宿主机断电，内核自动释放 `flock`，而 `fence` 表中该 `intent_id` 已在启动前持久落盘为 `'uncertain'`。处于 `'uncertain'` 的 `intent_id` **永不自动重置或自动重放**；人类或运维通过 `ddp fence list` 核查外部副作用后，执行 `ddp fence resolve <intent_id>`（先尝试非阻塞 `flock` 确认无活跃执行，再推进至 `'resolved'`），再以新 `idempotency_key` 发起新意图。
+5. **孤儿 CAS Blob 离线回收**：提交事务前原子 `rename` 入 `.ddp/blobs/` 的实体若遇崩溃或回滚，不影响链完整性；运维清理未被 `blobs` 表引用的孤儿 Blob 文件时，MUST 确保处于**独占离线维护态**（无任何活跃 `ddp_register`、`ddp_exec` 或其他写连接，且 `.ddp/locks/` 无活跃锁、`fence` 无 `'uncertain'` 未核销记录）。
+
+---
+
+## 6. v2 预留扩展
+
+以下强隔离与平台扩展保持在 `Execute(ExecSpec)` 接口之后，不污染 v1 核心实现：
+- **`overlayfs-ns`（Linux）**：Mount/PID/Net Namespace + OverlayFS 只读 `lowerdir` + 可选 `fanotify` 读集观测（`tcb_claim: linux-ns-upperdir-only | linux-ns-observed`）；
+- **`oci-isolated`**：OCI 容器只读 bind-mount + 独立 OS UID / VM 签名守护进程（`tcb_claim: isolated-uid | isolated-vm`）；
+- **Transparent Proxy 模式**与 **Windows 平台专项路径约束**（保留设备名与 NTFS ADS）。

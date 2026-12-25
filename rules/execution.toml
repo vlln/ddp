@@ -1,0 +1,6 @@
+name = "execution"
+version = "1"
+
+[predecessors]
+allow_empty = true
+file = ["external:*", "internal:*"]

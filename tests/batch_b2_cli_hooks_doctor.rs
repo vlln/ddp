@@ -1,0 +1,398 @@
+use std::fs;
+use std::io::Write;
+use std::os::unix::fs::{symlink, PermissionsExt};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+
+use serde_json::{json, Value};
+
+use ddp::crypto::{generate_keypair, load_key_file, load_pubkey_from_file, save_key_file};
+use ddp::ops::{load_role_key, start_project};
+
+fn ddp_bin() -> PathBuf {
+    PathBuf::from(env!("CARGO_BIN_EXE_ddp"))
+}
+
+fn run_ddp(cwd: &Path, args: &[&str]) -> std::process::Output {
+    Command::new(ddp_bin())
+        .current_dir(cwd)
+        .args(args)
+        .output()
+        .expect("spawn ddp binary")
+}
+
+#[test]
+fn b2_1_claude_init_strict_hooks_skill_and_clean_uninstall() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+
+    // Seed existing user settings and unrelated PreToolUse hook
+    let claude_dir = root.join(".claude");
+    fs::create_dir_all(&claude_dir).unwrap();
+    let settings_path = claude_dir.join("settings.local.json");
+    fs::write(
+        &settings_path,
+        serde_json::to_string_pretty(&json!({
+            "permissions": { "allow": ["Read"] },
+            "hooks": {
+                "PreToolUse": [
+                    {
+                        "matcher": "CustomTool",
+                        "hooks": [{ "type": "command", "command": "echo user-hook" }]
+                    }
+                ]
+            }
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+
+    let out = run_ddp(root, &["init", "--project", "--agent", "claude", "--strict"]);
+    assert!(
+        out.status.success(),
+        "claude strict init failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+
+    // Executable Deny Gate hook script (0755)
+    let hook_path = root.join(".ddp/hooks/deny-gate.sh");
+    assert!(hook_path.is_file(), "deny-gate.sh must exist");
+    let hook_mode = fs::metadata(&hook_path).unwrap().permissions().mode() & 0o777;
+    assert_eq!(hook_mode, 0o755, "deny-gate.sh must be executable (0755)");
+
+    // Test hook blocks .ddp/keys/ access with exit code 2
+    let mut hook_child = Command::new(&hook_path)
+        .current_dir(root)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    hook_child
+        .stdin
+        .as_mut()
+        .unwrap()
+        .write_all(br#"{"tool_input":{"command":"cat .ddp/keys/human.key"}}"#)
+        .unwrap();
+    let hook_res = hook_child.wait_with_output().unwrap();
+    assert_eq!(
+        hook_res.status.code(),
+        Some(2),
+        "deny-gate.sh must block .ddp/keys access with exit code 2"
+    );
+    assert!(
+        String::from_utf8_lossy(&hook_res.stderr).contains(".ddp/keys"),
+        "expected stderr explaining key block"
+    );
+
+    // Test hook blocks when DDP_DENY_GATE=1
+    let env_guard_res = Command::new(&hook_path)
+        .current_dir(root)
+        .env("DDP_DENY_GATE", "1")
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    assert_eq!(env_guard_res.status.code(), Some(2));
+
+    // PreToolUse hook merged into .claude/settings.local.json without clobbering user hook
+    let settings: Value = serde_json::from_slice(&fs::read(&settings_path).unwrap()).unwrap();
+    assert_eq!(settings["permissions"]["allow"][0], "Read");
+    let pre = settings["hooks"]["PreToolUse"].as_array().unwrap();
+    assert_eq!(pre.len(), 2, "must keep user hook and add DDP hook");
+    assert!(pre.iter().any(|e| {
+        e["hooks"][0]["command"].as_str() == Some("echo user-hook")
+    }));
+    assert!(pre.iter().any(|e| {
+        e["hooks"][0]["command"].as_str() == Some(".ddp/hooks/deny-gate.sh")
+    }));
+
+    // Idempotent second run does not duplicate hook entry
+    let out2 = run_ddp(root, &["init", "--project", "--agent", "claude", "--strict"]);
+    assert!(out2.status.success());
+    let settings2: Value = serde_json::from_slice(&fs::read(&settings_path).unwrap()).unwrap();
+    assert_eq!(settings2["hooks"]["PreToolUse"].as_array().unwrap().len(), 2);
+
+    // SKILL.md created and includes project name
+    let skill_path = root.join(".claude/skills/ddp/SKILL.md");
+    assert!(skill_path.is_file(), "SKILL.md must be created");
+    let proj_name = root.file_name().unwrap().to_str().unwrap();
+    let skill_text = fs::read_to_string(&skill_path).unwrap();
+    assert!(
+        skill_text.contains(proj_name),
+        "SKILL.md should reference project name '{proj_name}'"
+    );
+    let claude_md = fs::read_to_string(root.join("CLAUDE.md")).unwrap();
+    assert!(
+        claude_md.contains(proj_name),
+        "CLAUDE.md managed block should reference project name '{proj_name}'"
+    );
+
+    // Manifest tracks both hook and SKILL.md
+    let manifest: Value =
+        serde_json::from_slice(&fs::read(root.join(".ddp/managed_manifest.json")).unwrap()).unwrap();
+    assert!(manifest["files"].get(".ddp/hooks/deny-gate.sh").is_some());
+    assert!(manifest["files"].get(".claude/skills/ddp/SKILL.md").is_some());
+
+    // Uninstall removes DDP hook, hook script, SKILL.md, and preserves user settings/hook
+    let un = run_ddp(root, &["init", "--agent", "claude", "--uninstall"]);
+    assert!(
+        un.status.success(),
+        "uninstall failed: {}",
+        String::from_utf8_lossy(&un.stderr)
+    );
+    assert!(!hook_path.exists(), "deny-gate.sh must be removed on uninstall");
+    assert!(!skill_path.exists(), "SKILL.md must be removed on uninstall");
+    let settings_after: Value = serde_json::from_slice(&fs::read(&settings_path).unwrap()).unwrap();
+    assert_eq!(settings_after["permissions"]["allow"][0], "Read");
+    let pre_after = settings_after["hooks"]["PreToolUse"].as_array().unwrap();
+    assert_eq!(pre_after.len(), 1);
+    assert_eq!(pre_after[0]["hooks"][0]["command"], "echo user-hook");
+
+    let manifest_after: Value =
+        serde_json::from_slice(&fs::read(root.join(".ddp/managed_manifest.json")).unwrap()).unwrap();
+    assert!(manifest_after["files"].get(".ddp/hooks/deny-gate.sh").is_none());
+    assert!(manifest_after["files"].get(".claude/skills/ddp/SKILL.md").is_none());
+}
+
+#[test]
+fn b2_2_gemini_init_strict_before_tool_and_uninstall() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+
+    let gemini_dir = root.join(".gemini");
+    fs::create_dir_all(&gemini_dir).unwrap();
+    let settings_path = gemini_dir.join("settings.json");
+    fs::write(
+        &settings_path,
+        serde_json::to_string_pretty(&json!({
+            "theme": "solarized",
+            "hooks": {
+                "BeforeTool": [
+                    {
+                        "matcher": "OtherTool",
+                        "hooks": [{ "type": "command", "command": "echo gemini-user" }]
+                    }
+                ]
+            }
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+
+    let out = run_ddp(root, &["init", "--agent", "gemini", "--strict"]);
+    assert!(
+        out.status.success(),
+        "gemini strict init failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+
+    assert!(root.join(".ddp/hooks/deny-gate.sh").is_file());
+    assert!(root.join(".gemini/skills/ddp/SKILL.md").is_file());
+
+    let settings: Value = serde_json::from_slice(&fs::read(&settings_path).unwrap()).unwrap();
+    assert_eq!(settings["theme"], "solarized");
+    assert_eq!(settings["mcpServers"]["ddp"]["command"], "ddp");
+    let bt = settings["hooks"]["BeforeTool"].as_array().unwrap();
+    assert_eq!(bt.len(), 2);
+    assert!(bt.iter().any(|e| {
+        e["hooks"][0]["command"].as_str() == Some(".ddp/hooks/deny-gate.sh")
+    }));
+
+    let un = run_ddp(root, &["init", "--agent", "gemini", "--uninstall"]);
+    assert!(un.status.success());
+    assert!(!root.join(".ddp/hooks/deny-gate.sh").exists());
+    assert!(!root.join(".gemini/skills/ddp/SKILL.md").exists());
+
+    let settings_after: Value = serde_json::from_slice(&fs::read(&settings_path).unwrap()).unwrap();
+    assert_eq!(settings_after["theme"], "solarized");
+    assert!(settings_after["mcpServers"].get("ddp").is_none());
+    let bt_after = settings_after["hooks"]["BeforeTool"].as_array().unwrap();
+    assert_eq!(bt_after.len(), 1);
+    assert_eq!(bt_after[0]["hooks"][0]["command"], "echo gemini-user");
+}
+
+#[test]
+fn b2_3_init_dry_run_prints_detailed_preview_without_writing() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+
+    let out = run_ddp(
+        root,
+        &["init", "--project", "--agent", "claude", "--strict", "--dry-run"],
+    );
+    assert!(out.status.success());
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(stdout.contains("mcpServers"), "dry-run should preview MCP JSON");
+    assert!(stdout.contains("<!-- DDP:BEGIN -->"), "dry-run should preview managed block");
+    assert!(stdout.contains("PreToolUse"), "dry-run should preview PreToolUse hook config");
+    assert!(stdout.contains("SKILL.md"), "dry-run should preview SKILL.md");
+    assert!(stdout.contains("deny-gate.sh"), "dry-run should preview deny-gate.sh");
+
+    assert!(!root.join(".mcp.json").exists());
+    assert!(!root.join("CLAUDE.md").exists());
+    assert!(!root.join(".claude").exists());
+    assert!(!root.join(".ddp").exists());
+}
+
+#[test]
+fn b2_4_key_perms_0644_and_symlink_rejected_at_load_and_doctor() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    fs::write(root.join("seed.txt"), b"seed").unwrap();
+    start_project(
+        root,
+        &["seed.txt".to_string()],
+        &["ooda".to_string()],
+        "default",
+        None,
+        None,
+    )
+    .unwrap();
+
+    // Baseline doctor should be clean/ok
+    let doc_ok = run_ddp(root, &["doctor", root.to_str().unwrap()]);
+    assert!(doc_ok.status.success());
+    let doc_ok_json: Value = serde_json::from_slice(&doc_ok.stdout).unwrap();
+    assert_eq!(doc_ok_json["keys_ok"], true);
+    assert_eq!(doc_ok_json["bad_key_files"].as_array().unwrap().len(), 0);
+
+    // chmod 0644 agent.key -> load must fail AND doctor must report it
+    let agent_key = root.join(".ddp/keys/agent.key");
+    fs::set_permissions(&agent_key, fs::Permissions::from_mode(0o644)).unwrap();
+    assert!(
+        load_role_key(root, "agent", None).is_err(),
+        "0644 agent.key must be rejected at load time"
+    );
+    assert!(
+        load_pubkey_from_file(&agent_key).is_err(),
+        "0644 key pubkey load must also be rejected"
+    );
+
+    let doc_bad = run_ddp(root, &["doctor", root.to_str().unwrap()]);
+    assert!(doc_bad.status.success());
+    let doc_bad_json: Value = serde_json::from_slice(&doc_bad.stdout).unwrap();
+    assert_eq!(doc_bad_json["keys_ok"], false);
+    assert_eq!(doc_bad_json["ok"], false);
+    let bad_list = doc_bad_json["bad_key_files"].as_array().unwrap();
+    assert!(bad_list.iter().any(|item| {
+        item["path"].as_str() == Some(".ddp/keys/agent.key")
+            && item["error"].as_str().unwrap_or("").contains("0644")
+    }));
+
+    // Symlinked key must also be rejected by load_key_file and doctor
+    let ext_dir = tempfile::tempdir().unwrap();
+    let real_key = ext_dir.path().join("real.key");
+    let sk = generate_keypair();
+    save_key_file(&real_key, &sk, None).unwrap();
+    let link_key = root.join(".ddp/keys/linked.key");
+    symlink(&real_key, &link_key).unwrap();
+    assert!(
+        load_key_file(&link_key, None).is_err(),
+        "symlinked key must be rejected by O_NOFOLLOW"
+    );
+
+    let doc_sym = run_ddp(root, &["doctor", root.to_str().unwrap()]);
+    let doc_sym_json: Value = serde_json::from_slice(&doc_sym.stdout).unwrap();
+    let bad_sym = doc_sym_json["bad_key_files"].as_array().unwrap();
+    assert!(bad_sym.iter().any(|item| {
+        item["path"].as_str() == Some(".ddp/keys/linked.key")
+            && item["error"].as_str().unwrap_or("").contains("symlink")
+    }));
+}
+
+#[test]
+fn b2_5_doctor_manifest_drift_ficlone_and_sandbox_probes() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+
+    let init = run_ddp(root, &["init", "--agent", "claude", "--strict"]);
+    assert!(init.status.success());
+
+    let doc_clean = run_ddp(root, &["doctor", root.to_str().unwrap()]);
+    assert!(doc_clean.status.success());
+    let clean_json: Value = serde_json::from_slice(&doc_clean.stdout).unwrap();
+    assert_eq!(clean_json["manifest_status"], "clean");
+    assert_eq!(clean_json["drifted_paths"].as_array().unwrap().len(), 0);
+    assert!(clean_json["ficlone_supported"].is_boolean());
+    assert!(clean_json["sandbox"].is_object());
+
+    // Tamper with a managed file tracked by managed_manifest.json
+    let skill_path = root.join(".claude/skills/ddp/SKILL.md");
+    fs::write(&skill_path, "tampered content\n").unwrap();
+
+    let doc_drift = run_ddp(root, &["doctor", root.to_str().unwrap()]);
+    assert!(doc_drift.status.success());
+    let drift_json: Value = serde_json::from_slice(&doc_drift.stdout).unwrap();
+    assert_eq!(drift_json["manifest_status"], "drifted");
+    let drifted = drift_json["drifted_paths"].as_array().unwrap();
+    assert!(drifted
+        .iter()
+        .any(|p| p.as_str() == Some(".claude/skills/ddp/SKILL.md")));
+
+    // Verify FICLONE probe cleaned up its temp files inside .ddp/
+    for entry in fs::read_dir(root.join(".ddp")).unwrap() {
+        let name = entry.unwrap().file_name().to_string_lossy().into_owned();
+        assert!(
+            !name.starts_with(".ficlone-probe-"),
+            "probe temp file leaked: {name}"
+        );
+    }
+}
+
+#[test]
+fn b2_6_approve_passphrase_stdin_unlocks_encrypted_human_key() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    fs::write(root.join("input.txt"), b"hello").unwrap();
+
+    let pass = "ultra-secret-human-pass";
+    let summary = start_project(
+        root,
+        &["input.txt".to_string()],
+        &["ooda".to_string()],
+        "default",
+        Some("test task"),
+        Some(pass),
+    )
+    .unwrap();
+
+    // Submit a pending human Gate using agent key
+    let res = ddp::mcp::dispatch_tool(
+        root,
+        "ddp_submit",
+        &json!({
+            "parent_scope": format!("#{}", summary.task_scope_seq),
+            "to": "human",
+            "refs": [],
+            "instructions": "Please approve this step"
+        }),
+    )
+    .unwrap();
+    let body: Value = serde_json::from_str(res[0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(body["status"], "pending");
+
+    // Approve via --passphrase-stdin (no secret in argv!)
+    let mut child = Command::new(ddp_bin())
+        .current_dir(root)
+        .args(["approve", "--decision", "approved", "--passphrase-stdin"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .as_mut()
+        .unwrap()
+        .write_all(format!("{pass}\n").as_bytes())
+        .unwrap();
+    let out = child.wait_with_output().unwrap();
+    assert!(
+        out.status.success(),
+        "ddp approve --passphrase-stdin failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let val: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(val["ok"], true);
+    assert_eq!(val["gate_decision"], "approved");
+}

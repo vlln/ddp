@@ -1,0 +1,93 @@
+#!/usr/bin/env python3
+"""Stateless one-shot Layer 3b Checker for the `paper-repro` domain plugin."""
+import json
+import os
+import sys
+
+
+def load_blob_json(blob_dir: str, hash_hex: str):
+    path = os.path.join(blob_dir, hash_hex)
+    with open(path, "r", encoding="utf-8") as f:
+        return json.load(f)
+
+
+def fail(code: str, hint: str):
+    print(json.dumps({"ok": False, "code": code, "hint": hint}, ensure_ascii=False))
+    sys.exit(0)
+
+
+def main():
+    payload = json.load(sys.stdin)
+    blob_dir = payload["blob_dir"]
+    body = payload["body"]
+    op = body.get("op")
+    state = payload["state"]
+    slot_heads = state.get("slot_heads", {})
+
+    if op == "register":
+        item = body["item"]
+        name = item["name"]
+        if item.get("external") is not None:
+            print(json.dumps({"ok": True}))
+            return
+
+        if name == "scope.json":
+            if "targets.json" not in slot_heads:
+                fail("missing_targets", "Register targets.json before scope.json.")
+            targets_doc = load_blob_json(blob_dir, slot_heads["targets.json"]["hash"])
+            scope_doc = load_blob_json(blob_dir, item["hash"])
+            target_ids = set(targets_doc.get("targets", []))
+            included = set(scope_doc.get("included", []))
+            excluded = set(scope_doc.get("excluded", {}).keys())
+            missing = sorted(target_ids - (included | excluded))
+            if missing:
+                fail(
+                    "scope_unaccounted_target",
+                    f"scope.json does not account for targets: {missing}",
+                )
+            overlap = sorted(included & excluded)
+            if overlap:
+                fail(
+                    "scope_overlapping_target",
+                    f"scope.json lists targets in both included and excluded: {overlap}",
+                )
+
+        elif name.startswith("results/") and name.endswith(".json"):
+            if "scope.json" not in slot_heads:
+                fail("missing_scope", "Register scope.json before registering results/*.json.")
+            scope_doc = load_blob_json(blob_dir, slot_heads["scope.json"]["hash"])
+            res_doc = load_blob_json(blob_dir, item["hash"])
+            tid = res_doc.get("target_id")
+            if tid not in set(scope_doc.get("included", [])):
+                fail(
+                    "result_target_not_in_scope",
+                    f"Result target_id '{tid}' is not in scope.json.included.",
+                )
+
+    elif op == "deliver":
+        if "targets.json" not in slot_heads or "scope.json" not in slot_heads:
+            fail(
+                "delivery_missing_protocol_files",
+                "Both targets.json and scope.json must exist before delivery.",
+            )
+        scope_doc = load_blob_json(blob_dir, slot_heads["scope.json"]["hash"])
+        deliver_refs = set(payload["record"].get("refs", []))
+        for tid in scope_doc.get("included", []):
+            expected_name = f"results/{tid}.json"
+            head = slot_heads.get(expected_name)
+            if not head:
+                fail(
+                    "delivery_missing_result",
+                    f"Included target '{tid}' is missing {expected_name}.",
+                )
+            if head["coord"] not in deliver_refs:
+                fail(
+                    "delivery_omitted_latest_result",
+                    f"deliver.refs must include latest {expected_name} ({head['coord'][:12]}).",
+                )
+
+    print(json.dumps({"ok": True}))
+
+
+if __name__ == "__main__":
+    main()

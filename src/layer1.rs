@@ -1,0 +1,728 @@
+use std::collections::HashSet;
+use std::fs::{self, File, OpenOptions};
+use std::os::unix::fs::OpenOptionsExt;
+use std::os::unix::io::AsRawFd;
+use std::path::{Path, PathBuf};
+
+use ed25519_dalek::SigningKey;
+use rusqlite::{params, Connection, OpenFlags, OptionalExtension, TransactionBehavior};
+
+use crate::crypto::{
+    build_sign_frame, compute_record_hash, decode_hex32, hex_encode, random_hex16, sha256,
+    sign_frame, verify_sig_strict, Hash32, PubKey32, Sig64, MAX_REFS,
+};
+use crate::error::{DdpError, Result};
+
+pub const SCHEMA_VERSION: &str = "2";
+
+pub const SCHEMA_SQL: &str = r#"
+CREATE TABLE IF NOT EXISTS records (
+    seq         INTEGER PRIMARY KEY CHECK (seq >= 1),
+    record_hash BLOB    NOT NULL UNIQUE CHECK (length(record_hash) = 32),
+    prev        BLOB    NOT NULL CHECK (length(prev) = 32),
+    writer      BLOB    NOT NULL CHECK (length(writer) = 32),
+    body        BLOB    NOT NULL CHECK (length(body) = 32) REFERENCES blobs(hash),
+    refs        BLOB    NOT NULL CHECK (length(refs) % 32 = 0 AND length(refs) <= 4096 * 32),
+    sig         BLOB    NOT NULL CHECK (length(sig) = 64)
+) STRICT;
+
+CREATE TABLE IF NOT EXISTS blobs (
+    hash        BLOB    PRIMARY KEY CHECK (length(hash) = 32),
+    size        INTEGER NOT NULL CHECK (size >= 0),
+    storage     TEXT    NOT NULL CHECK (storage IN ('inline', 'local')),
+    data        BLOB,
+    CHECK ((storage = 'inline') = (data IS NOT NULL)),
+    CHECK (data IS NULL OR length(data) = size)
+) STRICT;
+
+CREATE TABLE IF NOT EXISTS fence (
+    intent_id    TEXT    PRIMARY KEY,
+    state        TEXT    NOT NULL CHECK (state IN ('uncertain', 'committed', 'resolved')),
+    request_hash BLOB    CHECK (request_hash IS NULL OR length(request_hash) = 32),
+    record_hash  BLOB    CHECK (record_hash IS NULL OR length(record_hash) = 32),
+    updated_at   INTEGER NOT NULL,
+    CHECK ((state = 'committed') = (record_hash IS NOT NULL))
+) STRICT;
+
+CREATE TABLE IF NOT EXISTS meta (
+    key   TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+) STRICT;
+"#;
+
+pub const BUNDLE_SCHEMA_SQL: &str = r#"
+CREATE TABLE records (
+    seq         INTEGER PRIMARY KEY CHECK (seq >= 1),
+    record_hash BLOB    NOT NULL UNIQUE CHECK (length(record_hash) = 32),
+    prev        BLOB    NOT NULL CHECK (length(prev) = 32),
+    writer      BLOB    NOT NULL CHECK (length(writer) = 32),
+    body        BLOB    NOT NULL CHECK (length(body) = 32) REFERENCES blobs(hash),
+    refs        BLOB    NOT NULL CHECK (length(refs) % 32 = 0 AND length(refs) <= 4096 * 32),
+    sig         BLOB    NOT NULL CHECK (length(sig) = 64)
+) STRICT;
+
+CREATE TABLE blobs (
+    hash        BLOB    PRIMARY KEY CHECK (length(hash) = 32),
+    size        INTEGER NOT NULL CHECK (size >= 0),
+    storage     TEXT    NOT NULL CHECK (storage IN ('inline', 'local')),
+    data        BLOB,
+    CHECK ((storage = 'inline') = (data IS NOT NULL)),
+    CHECK (data IS NULL OR length(data) = size)
+) STRICT;
+
+CREATE TABLE meta (
+    key   TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+) STRICT;
+"#;
+
+#[derive(Debug, Clone)]
+pub struct RecordRow {
+    pub seq: i64,
+    pub record_hash: Hash32,
+    pub prev: Hash32,
+    pub writer: PubKey32,
+    pub body: Hash32,
+    pub refs: Vec<Hash32>,
+    pub sig: Sig64,
+}
+
+#[derive(Debug, Clone)]
+pub struct BlobMeta {
+    pub hash: Hash32,
+    pub size: u64,
+    pub storage: String,
+}
+
+/// Exclusive project-level commit lock (`.ddp/commit.lock`) via POSIX flock.
+pub struct CommitLock {
+    _file: File,
+}
+
+impl CommitLock {
+    pub fn acquire(project_root: &Path) -> Result<Self> {
+        let ddp_dir = project_root.join(".ddp");
+        fs::create_dir_all(&ddp_dir)?;
+        let lock_path = ddp_dir.join("commit.lock");
+        let file = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .mode(0o600)
+            .open(&lock_path)?;
+        let rc = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX) };
+        if rc != 0 {
+            return Err(DdpError::DbBusy(format!(
+                "failed to acquire commit.lock: {}",
+                std::io::Error::last_os_error()
+            )));
+        }
+        Ok(Self { _file: file })
+    }
+}
+
+pub fn chain_db_path(project_root: &Path) -> PathBuf {
+    project_root.join(".ddp").join("chain.ddp")
+}
+
+pub fn blobs_dir_path(project_root: &Path) -> PathBuf {
+    project_root.join(".ddp").join("blobs")
+}
+
+/// Open runtime `.ddp/chain.ddp` for read-write with mandatory pragmas (Spec 01 §3.1).
+pub fn open_runtime_rw(project_root: &Path) -> Result<Connection> {
+    let ddp_dir = project_root.join(".ddp");
+    fs::create_dir_all(&ddp_dir)?;
+    let db_path = chain_db_path(project_root);
+    let conn = Connection::open_with_flags(
+        &db_path,
+        OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_CREATE,
+    )?;
+    conn.execute_batch(
+        "PRAGMA foreign_keys = ON;
+         PRAGMA journal_mode = WAL;
+         PRAGMA synchronous = FULL;
+         PRAGMA busy_timeout = 5000;
+         PRAGMA wal_autocheckpoint = 1000;",
+    )?;
+    conn.execute_batch(SCHEMA_SQL)?;
+    Ok(conn)
+}
+
+/// Open an existing SQLite `.ddp` file strictly read-only (`SQLITE_OPEN_READ_ONLY` + `query_only=ON`).
+pub fn open_readonly(db_path: &Path) -> Result<Connection> {
+    let conn = Connection::open_with_flags(db_path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    conn.execute_batch(
+        "PRAGMA foreign_keys = ON;
+         PRAGMA query_only = ON;
+         PRAGMA busy_timeout = 5000;",
+    )?;
+    Ok(conn)
+}
+
+/// Read raw bytes of a blob (either inline in DB or local in `.ddp/blobs/<hex[0:2]>/<hex>`),
+/// verifying SHA-256 and exact byte length per Spec 01 §1.2 #4.
+pub fn read_blob_verified(
+    conn: &Connection,
+    blobs_dir: Option<&Path>,
+    hash: &Hash32,
+) -> Result<Vec<u8>> {
+    let row: Option<(i64, String, Option<Vec<u8>>)> = conn
+        .query_row(
+            "SELECT size, storage, data FROM blobs WHERE hash = ?1",
+            params![hash.as_slice()],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .optional()?;
+    let (size, storage, data_opt) = row.ok_or_else(|| {
+        DdpError::Layer1(format!("missing blob row for {}", hex_encode(hash)))
+    })?;
+    let bytes = match storage.as_str() {
+        "inline" => data_opt.ok_or_else(|| {
+            DdpError::Layer1(format!("inline blob has NULL data: {}", hex_encode(hash)))
+        })?,
+        "local" => {
+            let dir = blobs_dir.ok_or_else(|| {
+                DdpError::Layer1(format!(
+                    "local blob {} forbidden in offline bundle mode",
+                    hex_encode(hash)
+                ))
+            })?;
+            let hex = hex_encode(hash);
+            let path = dir.join(&hex[0..2]).join(&hex);
+            fs::read(&path).map_err(|e| {
+                DdpError::Layer1(format!("failed to read local CAS blob {hex}: {e}"))
+            })?
+        }
+        other => {
+            return Err(DdpError::Layer1(format!(
+                "invalid blob storage mode: {other}"
+            )));
+        }
+    };
+    if bytes.len() as i64 != size {
+        return Err(DdpError::Layer1(format!(
+            "blob size mismatch for {}: expected {size}, got {}",
+            hex_encode(hash),
+            bytes.len()
+        )));
+    }
+    if sha256(&bytes) != *hash {
+        return Err(DdpError::Layer1(format!(
+            "blob SHA-256 mismatch for {}",
+            hex_encode(hash)
+        )));
+    }
+    Ok(bytes)
+}
+
+pub fn get_blob_meta(conn: &Connection, hash: &Hash32) -> Result<Option<BlobMeta>> {
+    let row: Option<(i64, String)> = conn
+        .query_row(
+            "SELECT size, storage FROM blobs WHERE hash = ?1",
+            params![hash.as_slice()],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?;
+    Ok(row.map(|(size, storage)| BlobMeta {
+        hash: *hash,
+        size: size as u64,
+        storage,
+    }))
+}
+
+pub fn upsert_blob_inline(conn: &Connection, hash: &Hash32, data: &[u8]) -> Result<()> {
+    conn.execute(
+        "INSERT OR IGNORE INTO blobs (hash, size, storage, data) VALUES (?1, ?2, 'inline', ?3)",
+        params![hash.as_slice(), data.len() as i64, data],
+    )?;
+    Ok(())
+}
+
+pub fn upsert_blob_local(conn: &Connection, hash: &Hash32, size: u64) -> Result<()> {
+    conn.execute(
+        "INSERT OR IGNORE INTO blobs (hash, size, storage, data) VALUES (?1, ?2, 'local', NULL)",
+        params![hash.as_slice(), size as i64],
+    )?;
+    Ok(())
+}
+
+/// Normalize refs: sort lexicographically by 32-byte unsigned order and deduplicate.
+pub fn normalize_refs(mut refs: Vec<Hash32>) -> Result<Vec<Hash32>> {
+    refs.sort_unstable();
+    refs.dedup();
+    if refs.len() > MAX_REFS {
+        return Err(DdpError::Layer1(format!(
+            "refs count {} exceeds limit {MAX_REFS}",
+            refs.len()
+        )));
+    }
+    Ok(refs)
+}
+
+pub fn encode_refs_blob(refs: &[Hash32]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(refs.len() * 32);
+    for r in refs {
+        out.extend_from_slice(r);
+    }
+    out
+}
+
+pub fn decode_refs_blob(blob: &[u8]) -> Result<Vec<Hash32>> {
+    if blob.len() % 32 != 0 {
+        return Err(DdpError::Layer1("refs blob length not multiple of 32".into()));
+    }
+    let count = blob.len() / 32;
+    if count > MAX_REFS {
+        return Err(DdpError::Layer1(format!(
+            "refs count {count} exceeds MAX_REFS {MAX_REFS}"
+        )));
+    }
+    let mut refs = Vec::with_capacity(count);
+    for chunk in blob.chunks_exact(32) {
+        let mut h = [0u8; 32];
+        h.copy_from_slice(chunk);
+        refs.push(h);
+    }
+    Ok(refs)
+}
+
+/// Verify strictly ascending 32-byte unsigned lex order (guarantees uniqueness + canonical order).
+pub fn verify_refs_strictly_ascending(refs: &[Hash32]) -> Result<()> {
+    if refs.len() > MAX_REFS {
+        return Err(DdpError::Layer1(format!(
+            "refs length {} exceeds MAX_REFS {MAX_REFS}",
+            refs.len()
+        )));
+    }
+    for w in refs.windows(2) {
+        if w[0] >= w[1] {
+            return Err(DdpError::Layer1(
+                "refs are not strictly ascending (duplicate or unsorted)".into(),
+            ));
+        }
+    }
+    Ok(())
+}
+
+pub fn load_all_records(conn: &Connection) -> Result<Vec<RecordRow>> {
+    let mut stmt = conn.prepare(
+        "SELECT seq, record_hash, prev, writer, body, refs, sig FROM records ORDER BY seq ASC",
+    )?;
+    let rows = stmt.query_map([], |r| {
+        let seq: i64 = r.get(0)?;
+        let rh: Vec<u8> = r.get(1)?;
+        let prev: Vec<u8> = r.get(2)?;
+        let writer: Vec<u8> = r.get(3)?;
+        let body: Vec<u8> = r.get(4)?;
+        let refs_blob: Vec<u8> = r.get(5)?;
+        let sig: Vec<u8> = r.get(6)?;
+        Ok((seq, rh, prev, writer, body, refs_blob, sig))
+    })?;
+
+    let mut out = Vec::new();
+    for item in rows {
+        let (seq, rh, prev, writer, body, refs_blob, sig) = item?;
+        out.push(RecordRow {
+            seq,
+            record_hash: slice_to_32(&rh, "record_hash")?,
+            prev: slice_to_32(&prev, "prev")?,
+            writer: slice_to_32(&writer, "writer")?,
+            body: slice_to_32(&body, "body")?,
+            refs: decode_refs_blob(&refs_blob)?,
+            sig: slice_to_64(&sig, "sig")?,
+        });
+    }
+    Ok(out)
+}
+
+pub fn get_head(conn: &Connection) -> Result<Option<(i64, Hash32)>> {
+    let row: Option<(i64, Vec<u8>)> = conn
+        .query_row(
+            "SELECT seq, record_hash FROM records ORDER BY seq DESC LIMIT 1",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?;
+    match row {
+        None => Ok(None),
+        Some((seq, rh)) => Ok(Some((seq, slice_to_32(&rh, "record_hash")?))),
+    }
+}
+
+pub fn get_meta(conn: &Connection, key: &str) -> Result<Option<String>> {
+    let val: Option<String> = conn
+        .query_row("SELECT value FROM meta WHERE key = ?1", params![key], |r| {
+            r.get(0)
+        })
+        .optional()?;
+    Ok(val)
+}
+
+pub fn set_meta(conn: &Connection, key: &str, value: &str) -> Result<()> {
+    conn.execute(
+        "INSERT INTO meta (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        params![key, value],
+    )?;
+    Ok(())
+}
+
+/// Sign and construct a new RecordRow ready for insertion at `seq`.
+pub fn sign_new_record(
+    seq: i64,
+    prev: Hash32,
+    sk: &SigningKey,
+    body_hash: Hash32,
+    refs: Vec<Hash32>,
+) -> Result<RecordRow> {
+    verify_refs_strictly_ascending(&refs)?;
+    let writer = sk.verifying_key().to_bytes();
+    let frame = build_sign_frame(&prev, &writer, &body_hash, &refs)?;
+    let sig = sign_frame(sk, &frame);
+    let record_hash = compute_record_hash(&frame, &sig);
+    Ok(RecordRow {
+        seq,
+        record_hash,
+        prev,
+        writer,
+        body: body_hash,
+        refs,
+        sig,
+    })
+}
+
+/// Insert a signed record row and update `meta.head_seq` / `meta.head_hash` inside an active transaction.
+pub fn insert_record_in_tx(
+    conn: &Connection,
+    rec: &RecordRow,
+    body_bytes: &[u8],
+    chain_id_if_genesis: Option<&str>,
+) -> Result<()> {
+    upsert_blob_inline(conn, &rec.body, body_bytes)?;
+    let refs_blob = encode_refs_blob(&rec.refs);
+    conn.execute(
+        "INSERT INTO records (seq, record_hash, prev, writer, body, refs, sig)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        params![
+            rec.seq,
+            rec.record_hash.as_slice(),
+            rec.prev.as_slice(),
+            rec.writer.as_slice(),
+            rec.body.as_slice(),
+            refs_blob.as_slice(),
+            rec.sig.as_slice(),
+        ],
+    )?;
+    set_meta(conn, "schema_version", SCHEMA_VERSION)?;
+    if let Some(cid) = chain_id_if_genesis {
+        set_meta(conn, "chain_id", cid)?;
+    }
+    set_meta(conn, "head_seq", &rec.seq.to_string())?;
+    set_meta(conn, "head_hash", &hex_encode(&rec.record_hash))?;
+    Ok(())
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VerifyMode {
+    OfflineBundle,
+    RuntimeDir,
+}
+
+/// Verify all Layer 1 invariants per Spec 01 §1.2 and §3.2.
+/// Returns all verified records in `seq = 1..=head_seq` order.
+pub fn verify_layer1(
+    conn: &Connection,
+    db_path: &Path,
+    blobs_dir: Option<&Path>,
+    mode: VerifyMode,
+    expect_head: Option<&Hash32>,
+) -> Result<Vec<RecordRow>> {
+    if mode == VerifyMode::OfflineBundle {
+        // Check no -wal or -shm sidecar files exist next to bundle
+        let wal_path = PathBuf::from(format!("{}-wal", db_path.display()));
+        let shm_path = PathBuf::from(format!("{}-shm", db_path.display()));
+        if wal_path.exists() || shm_path.exists() {
+            return Err(DdpError::Layer1(
+                "offline bundle must not have -wal or -shm sidecar files".into(),
+            ));
+        }
+        let jmode: String = conn.query_row("PRAGMA journal_mode", [], |r| r.get(0))?;
+        if !jmode.eq_ignore_ascii_case("delete") {
+            return Err(DdpError::Layer1(format!(
+                "offline bundle journal_mode must be 'delete', got '{jmode}'"
+            )));
+        }
+        let export_mode = get_meta(conn, "export_mode")?;
+        if export_mode.as_deref() != Some("full") {
+            return Err(DdpError::Layer1(format!(
+                "offline bundle meta.export_mode must be 'full', got {:?}",
+                export_mode
+            )));
+        }
+        let fence_exists: i64 = conn.query_row(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='fence'",
+            [],
+            |r| r.get(0),
+        )?;
+        if fence_exists != 0 {
+            return Err(DdpError::Layer1(
+                "offline bundle must not contain runtime 'fence' table".into(),
+            ));
+        }
+        let local_count: i64 = conn.query_row(
+            "SELECT COUNT(*) FROM blobs WHERE storage = 'local'",
+            [],
+            |r| r.get(0),
+        )?;
+        if local_count != 0 {
+            return Err(DdpError::Layer1(format!(
+                "offline bundle contains {local_count} unmaterialized 'local' blobs"
+            )));
+        }
+    }
+
+    let records = load_all_records(conn)?;
+    if records.is_empty() {
+        return Err(DdpError::Layer1("chain has no records (head_seq < 1)".into()));
+    }
+
+    let schema_ver = get_meta(conn, "schema_version")?;
+    if schema_ver.as_deref() != Some(SCHEMA_VERSION) {
+        return Err(DdpError::Layer1(format!(
+            "invalid or missing meta.schema_version: expected '{SCHEMA_VERSION}', got {schema_ver:?}"
+        )));
+    }
+    let meta_head_seq: i64 = get_meta(conn, "head_seq")?
+        .ok_or_else(|| DdpError::Layer1("missing meta.head_seq".into()))?
+        .parse()
+        .map_err(|_| DdpError::Layer1("invalid meta.head_seq".into()))?;
+    let meta_head_hash_str = get_meta(conn, "head_hash")?
+        .ok_or_else(|| DdpError::Layer1("missing meta.head_hash".into()))?;
+    let meta_head_hash = decode_hex32(&meta_head_hash_str)?;
+
+    let last = records.last().unwrap();
+    if meta_head_seq < 1 || meta_head_seq != last.seq || records.len() as i64 != meta_head_seq {
+        return Err(DdpError::Layer1(format!(
+            "head_seq mismatch or seq gap: meta={meta_head_seq}, max={}, count={}",
+            last.seq,
+            records.len()
+        )));
+    }
+    if meta_head_hash != last.record_hash {
+        return Err(DdpError::Layer1(
+            "meta.head_hash does not match record_hash(head_seq)".into(),
+        ));
+    }
+    if let Some(expected) = expect_head {
+        if last.record_hash != *expected {
+            return Err(DdpError::Layer1(format!(
+                "head hash mismatch: expected {}, got {}",
+                hex_encode(expected),
+                hex_encode(&last.record_hash)
+            )));
+        }
+    }
+
+    let mut seen_hashes: HashSet<Hash32> = HashSet::with_capacity(records.len());
+    let mut expected_prev = [0u8; 32];
+
+    for (idx, rec) in records.iter().enumerate() {
+        let expected_seq = (idx as i64) + 1;
+        if rec.seq != expected_seq {
+            return Err(DdpError::Layer1(format!(
+                "non-contiguous seq: expected {expected_seq}, got {}",
+                rec.seq
+            )));
+        }
+        if rec.prev != expected_prev {
+            return Err(DdpError::Layer1(format!(
+                "prev hash discontinuity at seq #{}",
+                rec.seq
+            )));
+        }
+        verify_refs_strictly_ascending(&rec.refs)?;
+        for r in &rec.refs {
+            if !seen_hashes.contains(r) {
+                return Err(DdpError::Layer1(format!(
+                    "seq #{} references unknown or non-earlier hash {}",
+                    rec.seq,
+                    hex_encode(r)
+                )));
+            }
+        }
+        let frame = build_sign_frame(&rec.prev, &rec.writer, &rec.body, &rec.refs)?;
+        verify_sig_strict(&rec.writer, &frame, &rec.sig)?;
+        let computed = compute_record_hash(&frame, &rec.sig);
+        if computed != rec.record_hash {
+            return Err(DdpError::Layer1(format!(
+                "record_hash mismatch at seq #{}",
+                rec.seq
+            )));
+        }
+        // Verify body blob integrity
+        let _ = read_blob_verified(
+            conn,
+            if mode == VerifyMode::RuntimeDir {
+                blobs_dir
+            } else {
+                None
+            },
+            &rec.body,
+        )?;
+
+        seen_hashes.insert(rec.record_hash);
+        expected_prev = rec.record_hash;
+    }
+
+    Ok(records)
+}
+
+/// Export a self-contained static offline delivery bundle per Spec 01 §3.2:
+/// - Reads source in a consistent read-only snapshot transaction
+/// - Drops `fence` table
+/// - Materializes all `local` blobs into `inline` (verifying SHA-256 & size)
+/// - Writes `meta.export_mode = 'full'`
+/// - Switches to `journal_mode = DELETE`, `VACUUM`, `PRAGMA integrity_check`
+pub fn export_delivery_bundle(project_root: &Path, output_path: &Path) -> Result<()> {
+    let src_db = chain_db_path(project_root);
+    if !src_db.exists() {
+        return Err(DdpError::NotStarted("no .ddp/chain.ddp found".into()));
+    }
+    let src = open_readonly(&src_db)?;
+    let blobs_dir = blobs_dir_path(project_root);
+
+    let out_parent = output_path.parent().unwrap_or_else(|| Path::new("."));
+    fs::create_dir_all(out_parent)?;
+    let tmp_path = out_parent.join(format!(".ddp-export-{}.tmp", random_hex16()));
+    if tmp_path.exists() {
+        let _ = fs::remove_file(&tmp_path);
+    }
+
+    let result = (|| -> Result<()> {
+        let mut dst = Connection::open_with_flags(
+            &tmp_path,
+            OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_CREATE,
+        )?;
+        dst.execute_batch(
+            "PRAGMA foreign_keys = ON;
+             PRAGMA journal_mode = DELETE;
+             PRAGMA synchronous = FULL;",
+        )?;
+        dst.execute_batch(BUNDLE_SCHEMA_SQL)?;
+
+        // Consistent read-only snapshot on source
+        src.execute_batch("BEGIN DEFERRED")?;
+        let copy_res = (|| -> Result<()> {
+            let tx = dst.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            // 1. Copy & materialize all blobs
+            {
+                let mut stmt = src.prepare("SELECT hash, size, storage, data FROM blobs")?;
+                let mut rows = stmt.query([])?;
+                while let Some(r) = rows.next()? {
+                    let hash_vec: Vec<u8> = r.get(0)?;
+                    let size: i64 = r.get(1)?;
+                    let storage: String = r.get(2)?;
+                    let data_opt: Option<Vec<u8>> = r.get(3)?;
+                    let hash = slice_to_32(&hash_vec, "blob hash")?;
+                    let bytes = match storage.as_str() {
+                        "inline" => data_opt.ok_or_else(|| {
+                            DdpError::Layer1("inline blob NULL data".into())
+                        })?,
+                        "local" => {
+                            let hex = hex_encode(&hash);
+                            let p = blobs_dir.join(&hex[0..2]).join(&hex);
+                            fs::read(&p).map_err(|e| {
+                                DdpError::Layer1(format!(
+                                    "failed to materialize local blob {hex}: {e}"
+                                ))
+                            })?
+                        }
+                        other => {
+                            return Err(DdpError::Layer1(format!("unknown storage {other}")));
+                        }
+                    };
+                    if bytes.len() as i64 != size || sha256(&bytes) != hash {
+                        return Err(DdpError::Layer1(format!(
+                            "corrupt blob {} during export",
+                            hex_encode(&hash)
+                        )));
+                    }
+                    tx.execute(
+                        "INSERT INTO blobs (hash, size, storage, data) VALUES (?1, ?2, 'inline', ?3)",
+                        params![hash.as_slice(), size, bytes.as_slice()],
+                    )?;
+                }
+            }
+            // 2. Copy all records
+            {
+                let mut stmt = src.prepare(
+                    "SELECT seq, record_hash, prev, writer, body, refs, sig FROM records ORDER BY seq ASC",
+                )?;
+                let mut rows = stmt.query([])?;
+                while let Some(r) = rows.next()? {
+                    let seq: i64 = r.get(0)?;
+                    let rh: Vec<u8> = r.get(1)?;
+                    let prev: Vec<u8> = r.get(2)?;
+                    let writer: Vec<u8> = r.get(3)?;
+                    let body: Vec<u8> = r.get(4)?;
+                    let refs: Vec<u8> = r.get(5)?;
+                    let sig: Vec<u8> = r.get(6)?;
+                    tx.execute(
+                        "INSERT INTO records (seq, record_hash, prev, writer, body, refs, sig)
+                         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                        params![seq, rh, prev, writer, body, refs, sig],
+                    )?;
+                }
+            }
+            // 3. Copy meta + set export_mode='full'
+            {
+                let mut stmt = src.prepare("SELECT key, value FROM meta")?;
+                let mut rows = stmt.query([])?;
+                while let Some(r) = rows.next()? {
+                    let k: String = r.get(0)?;
+                    let v: String = r.get(1)?;
+                    tx.execute(
+                        "INSERT INTO meta (key, value) VALUES (?1, ?2)",
+                        params![k, v],
+                    )?;
+                }
+                tx.execute(
+                    "INSERT INTO meta (key, value) VALUES ('export_mode', 'full')
+                     ON CONFLICT(key) DO UPDATE SET value = 'full'",
+                    [],
+                )?;
+            }
+            tx.commit()?;
+            Ok(())
+        })();
+        let _ = src.execute_batch("ROLLBACK");
+        copy_res?;
+
+        dst.execute_batch("DROP TABLE IF EXISTS fence; PRAGMA journal_mode = DELETE; VACUUM;")?;
+        let check: String = dst.query_row("PRAGMA integrity_check", [], |r| r.get(0))?;
+        if check != "ok" {
+            return Err(DdpError::Layer1(format!(
+                "exported bundle failed integrity_check: {check}"
+            )));
+        }
+        drop(dst);
+        fs::rename(&tmp_path, output_path)?;
+        Ok(())
+    })();
+
+    if result.is_err() {
+        let _ = fs::remove_file(&tmp_path);
+    }
+    result
+}
+
+fn slice_to_32(s: &[u8], name: &str) -> Result<[u8; 32]> {
+    s.try_into()
+        .map_err(|_| DdpError::Layer1(format!("{name} must be 32 bytes, got {}", s.len())))
+}
+
+fn slice_to_64(s: &[u8], name: &str) -> Result<[u8; 64]> {
+    s.try_into()
+        .map_err(|_| DdpError::Layer1(format!("{name} must be 64 bytes, got {}", s.len())))
+}
+
