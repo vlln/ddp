@@ -840,7 +840,7 @@ fn handle_deliver(project_root: &Path, args: &Value) -> Result<Vec<Value>> {
     let scope = state.resolve_coord(scope_str)?;
 
     // In strict mode (deny-gate hook installed), refuse closing a scope while a direct child human gate is pending.
-    if project_root.join(".ddp/hooks/deny-gate.sh").is_file() {
+    if crate::harness::is_strict_mode_enabled(project_root) {
         for del in state.delegations.values() {
             if del.parent_scope == Some(scope)
                 && del.status == crate::layer2::DelegationStatus::Open

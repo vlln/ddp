@@ -1,4 +1,5 @@
 use std::fs;
+use std::io::{self, Read};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
@@ -10,7 +11,57 @@ use crate::path_safety::fsync_dir;
 
 const MANAGED_BEGIN: &str = "<!-- DDP:BEGIN -->";
 const MANAGED_END: &str = "<!-- DDP:END -->";
-const DENY_GATE_HOOK_REL: &str = ".ddp/hooks/deny-gate.sh";
+const LEGACY_DENY_GATE_HOOK_REL: &str = ".ddp/hooks/deny-gate.sh";
+const CLAUDE_HOOK_CMD: &str = "ddp hook claude";
+const GEMINI_HOOK_CMD: &str = "ddp hook gemini";
+
+/// Auto-detect host agent when `--agent` is omitted.
+pub fn detect_default_agent(cwd: &Path) -> &'static str {
+    if cwd.join(".claude").exists() || cwd.join("CLAUDE.md").is_file() {
+        "claude-code"
+    } else if cwd.join(".gemini").exists() {
+        "gemini-cli"
+    } else if cwd.join(".codex").exists() {
+        "codex"
+    } else if cwd.join(".cursor").exists() {
+        "cursor"
+    } else {
+        "claude-code"
+    }
+}
+
+/// Check whether strict mode (Deny Gate) is enabled for a project root.
+pub fn is_strict_mode_enabled(project_root: &Path) -> bool {
+    let manifest = read_manifest(project_root);
+    if manifest
+        .get("strict")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false)
+    {
+        return true;
+    }
+    // DDP-COMPAT(remove-in: 0.4.0): drop legacy .ddp/hooks/deny-gate.sh strict-mode fallback once v0.2 installs upgrade
+    project_root.join(LEGACY_DENY_GATE_HOOK_REL).is_file()
+}
+
+fn set_manifest_strict(base_dir: &Path, enabled: Option<bool>) -> Result<()> {
+    let mp = manifest_path(base_dir);
+    if enabled.is_none() && !mp.is_file() {
+        return Ok(());
+    }
+    let mut manifest = read_manifest(base_dir);
+    if let Some(obj) = manifest.as_object_mut() {
+        match enabled {
+            Some(v) => {
+                obj.insert("strict".into(), Value::Bool(v));
+            }
+            None => {
+                obj.remove("strict");
+            }
+        }
+    }
+    write_manifest(base_dir, &manifest)
+}
 
 #[allow(clippy::too_many_arguments)]
 pub fn run_init(
@@ -25,7 +76,7 @@ pub fn run_init(
     uninstall: bool,
     force: bool,
 ) -> Result<()> {
-    let target_agent = agent.unwrap_or("claude-code");
+    let target_agent = agent.unwrap_or_else(|| detect_default_agent(cwd));
     let mcp_snippet = json!({
         "mcpServers": {
             "ddp": {
@@ -63,7 +114,6 @@ pub fn run_init(
         "{MANAGED_BEGIN}\n## DDP Provenance Protocol\n- Project: {project_name}\n- Use `ddp_list`, `ddp_read`, `ddp_register`, `ddp_submit`, `ddp_exec`, and `ddp_deliver` for all formal provenance steps.\n- Active checkers: {active_checkers:?}\n- Strict mode: {strict}\n{MANAGED_END}\n",
     );
     let skill_md = render_skill_md(&base_dir, &project_name, target_agent, &active_checkers, strict);
-    let hook_script = render_deny_gate_script(&project_name);
 
     match target_agent {
         "claude-code" | "claude" => {
@@ -71,13 +121,13 @@ pub fn run_init(
             let md_path = base_dir.join("CLAUDE.md");
             let skill_path = base_dir.join(".claude").join("skills").join("ddp").join("SKILL.md");
             let settings_path = base_dir.join(".claude").join("settings.local.json");
-            let hook_path = base_dir.join(DENY_GATE_HOOK_REL);
+            let legacy_hook_path = base_dir.join(LEGACY_DENY_GATE_HOOK_REL);
             let hook_entry = json!({
                 "matcher": "Bash|Write|Edit|MultiEdit",
                 "hooks": [
                     {
                         "type": "command",
-                        "command": DENY_GATE_HOOK_REL
+                        "command": CLAUDE_HOOK_CMD
                     }
                 ]
             });
@@ -87,14 +137,14 @@ pub fn run_init(
                     println!("[dry-run] would remove mcpServers.ddp from {}", mcp_path.display());
                     println!("[dry-run] would remove DDP managed block from {}", md_path.display());
                     println!("[dry-run] would remove SKILL.md at {}", skill_path.display());
-                    println!("[dry-run] would remove PreToolUse hook from {} and delete {}", settings_path.display(), hook_path.display());
+                    println!("[dry-run] would remove PreToolUse hook ({CLAUDE_HOOK_CMD}) from {}", settings_path.display());
                 } else {
                     println!("[dry-run] project: {project_name}");
                     println!("[dry-run] would merge into {}:\n{}", mcp_path.display(), serde_json::to_string_pretty(&mcp_snippet).unwrap());
                     println!("[dry-run] would upsert managed block in {}:\n{}", md_path.display(), managed_md.trim_end());
                     println!("[dry-run] would write SKILL.md to {} ({} bytes)", skill_path.display(), skill_md.len());
                     if strict {
-                        println!("[dry-run] would write executable hook script (0755) to {}", hook_path.display());
+                        println!("[dry-run] would register native hook command: {CLAUDE_HOOK_CMD}");
                         let hook_preview = json!({ "hooks": { "PreToolUse": [hook_entry] } });
                         println!("[dry-run] would merge into {}:\n{}", settings_path.display(), serde_json::to_string_pretty(&hook_preview).unwrap());
                     }
@@ -105,8 +155,10 @@ pub fn run_init(
                 remove_mcp_ddp_entry(&mcp_path)?;
                 remove_managed_block(&base_dir, &md_path)?;
                 remove_managed_file(&base_dir, &skill_path)?;
-                remove_hook_entry(&settings_path, "PreToolUse", DENY_GATE_HOOK_REL)?;
-                remove_managed_file(&base_dir, &hook_path)?;
+                remove_hook_entry(&settings_path, "PreToolUse", CLAUDE_HOOK_CMD)?;
+                remove_hook_entry(&settings_path, "PreToolUse", LEGACY_DENY_GATE_HOOK_REL)?;
+                remove_managed_file(&base_dir, &legacy_hook_path)?;
+                set_manifest_strict(&base_dir, None)?;
                 println!("Uninstalled DDP config, SKILL.md, hooks, and managed block from {} and {}", mcp_path.display(), md_path.display());
             } else {
                 let md_bak_path = PathBuf::from(format!("{}.bak", md_path.display()));
@@ -118,8 +170,10 @@ pub fn run_init(
                     merge_json_file(&mcp_path, &mcp_snippet)?;
                     write_managed_file(&base_dir, &skill_path, skill_md.as_bytes(), 0o644)?;
                     if strict {
-                        write_managed_file(&base_dir, &hook_path, hook_script.as_bytes(), 0o755)?;
-                        merge_hook_entry(&settings_path, "PreToolUse", hook_entry, DENY_GATE_HOOK_REL)?;
+                        let _ = remove_hook_entry(&settings_path, "PreToolUse", LEGACY_DENY_GATE_HOOK_REL);
+                        merge_hook_entry(&settings_path, "PreToolUse", hook_entry, CLAUDE_HOOK_CMD)?;
+                        remove_managed_file(&base_dir, &legacy_hook_path)?;
+                        set_manifest_strict(&base_dir, Some(true))?;
                     }
                     Ok(())
                 })();
@@ -136,30 +190,29 @@ pub fn run_init(
             let settings_path = base_dir.join(".gemini").join("settings.json");
             let md_path = base_dir.join(".gemini").join("GEMINI.md");
             let skill_path = base_dir.join(".gemini").join("skills").join("ddp").join("SKILL.md");
-            let hook_path = base_dir.join(DENY_GATE_HOOK_REL);
+            let legacy_hook_path = base_dir.join(LEGACY_DENY_GATE_HOOK_REL);
             let hook_entry = json!({
                 "matcher": "run_shell_command|write_file|replace",
                 "hooks": [
                     {
                         "type": "command",
-                        "command": DENY_GATE_HOOK_REL
+                        "command": GEMINI_HOOK_CMD
                     }
                 ]
             });
 
             if dry_run {
                 if uninstall {
-                    println!("[dry-run] would remove mcpServers.ddp and BeforeTool hook from {}", settings_path.display());
+                    println!("[dry-run] would remove mcpServers.ddp and BeforeTool hook ({GEMINI_HOOK_CMD}) from {}", settings_path.display());
                     println!("[dry-run] would remove DDP managed block from {}", md_path.display());
                     println!("[dry-run] would remove SKILL.md at {}", skill_path.display());
-                    println!("[dry-run] would delete {}", hook_path.display());
                 } else {
                     println!("[dry-run] project: {project_name}");
                     println!("[dry-run] would merge into {}:\n{}", settings_path.display(), serde_json::to_string_pretty(&mcp_snippet).unwrap());
                     println!("[dry-run] would upsert managed block in {}:\n{}", md_path.display(), managed_md.trim_end());
                     println!("[dry-run] would write SKILL.md to {} ({} bytes)", skill_path.display(), skill_md.len());
                     if strict {
-                        println!("[dry-run] would write executable hook script (0755) to {}", hook_path.display());
+                        println!("[dry-run] would register native hook command: {GEMINI_HOOK_CMD}");
                         let hook_preview = json!({ "hooks": { "BeforeTool": [hook_entry] } });
                         println!("[dry-run] would merge into {}:\n{}", settings_path.display(), serde_json::to_string_pretty(&hook_preview).unwrap());
                     }
@@ -168,10 +221,12 @@ pub fn run_init(
             }
             if uninstall {
                 remove_mcp_ddp_entry(&settings_path)?;
-                remove_hook_entry(&settings_path, "BeforeTool", DENY_GATE_HOOK_REL)?;
+                remove_hook_entry(&settings_path, "BeforeTool", GEMINI_HOOK_CMD)?;
+                remove_hook_entry(&settings_path, "BeforeTool", LEGACY_DENY_GATE_HOOK_REL)?;
                 remove_managed_block(&base_dir, &md_path)?;
                 remove_managed_file(&base_dir, &skill_path)?;
-                remove_managed_file(&base_dir, &hook_path)?;
+                remove_managed_file(&base_dir, &legacy_hook_path)?;
+                set_manifest_strict(&base_dir, None)?;
                 println!("Uninstalled DDP config, SKILL.md, hooks, and managed block from {} and {}", settings_path.display(), md_path.display());
             } else {
                 let md_backup = FileSnapshot::capture(&md_path);
@@ -181,8 +236,10 @@ pub fn run_init(
                     merge_json_file(&settings_path, &mcp_snippet)?;
                     write_managed_file(&base_dir, &skill_path, skill_md.as_bytes(), 0o644)?;
                     if strict {
-                        write_managed_file(&base_dir, &hook_path, hook_script.as_bytes(), 0o755)?;
-                        merge_hook_entry(&settings_path, "BeforeTool", hook_entry, DENY_GATE_HOOK_REL)?;
+                        let _ = remove_hook_entry(&settings_path, "BeforeTool", LEGACY_DENY_GATE_HOOK_REL);
+                        merge_hook_entry(&settings_path, "BeforeTool", hook_entry, GEMINI_HOOK_CMD)?;
+                        remove_managed_file(&base_dir, &legacy_hook_path)?;
+                        set_manifest_strict(&base_dir, Some(true))?;
                     }
                     Ok(())
                 })();
@@ -483,104 +540,108 @@ fn render_skill_md(
     )
 }
 
-fn render_deny_gate_script(project_name: &str) -> String {
-    // Sanitize project_name to a single safe ASCII token to prevent shell comment breakout/injection.
-    let safe_project: String = project_name
-        .chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-') {
-                c
-            } else {
-                '_'
+/// Zero-regex detector matching `.ddp/+(\./+)*keys([^[:alnum:]_-]|$)`.
+pub fn contains_ddp_keys_access(input: &str) -> bool {
+    let bytes = input.as_bytes();
+    let needle = b".ddp";
+    let mut i = 0;
+    while i + needle.len() < bytes.len() {
+        if &bytes[i..i + needle.len()] == needle {
+            let mut j = i + needle.len();
+            // Require at least one '/'
+            let mut slash_count = 0usize;
+            while j < bytes.len() && bytes[j] == b'/' {
+                slash_count += 1;
+                j += 1;
             }
-        })
-        .take(64)
-        .collect();
-    format!(
-        r#"#!/bin/sh
-set -eu
+            if slash_count > 0 {
+                // Consume any number of "./+" segments
+                loop {
+                    if j + 1 < bytes.len() && bytes[j] == b'.' && bytes[j + 1] == b'/' {
+                        j += 2;
+                        while j < bytes.len() && bytes[j] == b'/' {
+                            j += 1;
+                        }
+                    } else {
+                        break;
+                    }
+                }
+                // Match "keys" followed by EOF or non-[alnum_-]
+                if j + 4 <= bytes.len() && &bytes[j..j + 4] == b"keys" {
+                    let after = j + 4;
+                    let boundary_ok = after == bytes.len()
+                        || !matches!(
+                            bytes[after],
+                            b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'_' | b'-'
+                        );
+                    if boundary_ok {
+                        return true;
+                    }
+                }
+            }
+        }
+        i += 1;
+    }
+    false
+}
 
-# DDP v2 Strict Mode Deny Gate hook for project: {safe_project}
-# Exit code 2 blocks tool execution in Claude Code PreToolUse / Gemini CLI BeforeTool.
+/// Native binary Deny Gate hook (`ddp hook claude|gemini|deny-gate`).
+/// Exit 0 = allow, Exit 2 = block tool execution (Claude Code PreToolUse / Gemini CLI BeforeTool).
+pub fn run_hook(cwd: &Path, agent: &str) -> i32 {
+    if !matches!(agent, "claude" | "claude-code" | "gemini" | "gemini-cli" | "deny-gate") {
+        eprintln!("DDP Deny Gate: unsupported hook target '{agent}'. Expected: claude, gemini, or deny-gate.");
+        return 2;
+    }
 
-INPUT="$(cat || true)"
+    let mut input = String::new();
+    let _ = io::stdin().read_to_string(&mut input);
 
-# 1. Highest-priority hard blacklist: block access to .ddp/keys/ (including unnormalized // and /./)
-if printf '%s\n' "$INPUT" | grep -Eq '\.ddp/+(\./+)*keys([^[:alnum:]_-]|$)'; then
-    echo "DDP Deny Gate: access to .ddp/keys/ is strictly forbidden." >&2
-    exit 2
-fi
+    // 1. Highest-priority hard blacklist: block access to .ddp/keys/ (including unnormalized // and /./)
+    if contains_ddp_keys_access(&input) {
+        eprintln!("DDP Deny Gate: access to .ddp/keys/ is strictly forbidden.");
+        return 2;
+    }
 
-# 2. Explicit env guard for strict testing or policy enforcement
-if [ "${{DDP_DENY_GATE:-0}}" = "1" ] || [ "${{DDP_DENY_GATE:-}}" = "true" ]; then
-    echo "DDP Deny Gate: blocked by DDP_DENY_GATE guard. Use ddp_exec or approve pending gates first." >&2
-    exit 2
-fi
+    // 2. Explicit env guard for strict testing or policy enforcement
+    if matches!(
+        std::env::var("DDP_DENY_GATE").ok().as_deref(),
+        Some("1") | Some("true")
+    ) {
+        eprintln!("DDP Deny Gate: blocked by DDP_DENY_GATE guard. Use ddp_exec or approve pending gates first.");
+        return 2;
+    }
 
-# 3. Check whether .ddp/chain.ddp or .ddp/chain.db has an open pending Gate (fail-closed on query error)
-DB_PATH=""
-if [ -f ".ddp/chain.ddp" ]; then
-    DB_PATH=".ddp/chain.ddp"
-# DDP-COMPAT(remove-in: 0.3.0): drop legacy .ddp/chain.db filename fallback; only .ddp/chain.ddp is canonical
-elif [ -f ".ddp/chain.db" ]; then
-    DB_PATH=".ddp/chain.db"
-fi
+    // 3. Check whether .ddp/chain.ddp has an open pending Human Gate (fail-closed on verification/DB error)
+    let project_root = match crate::ops::find_project_root(cwd) {
+        Ok(root) => root,
+        Err(DdpError::NotStarted(_)) => return 0,
+        Err(e) => {
+            eprintln!("DDP Deny Gate: failed to locate .ddp/chain.ddp (fail-closed): {e}");
+            return 2;
+        }
+    };
 
-if [ -n "$DB_PATH" ]; then
-    if command -v python3 >/dev/null 2>&1; then
-        HAS_PENDING="$(python3 - "$DB_PATH" << 'PYEOF' 2>/dev/null || echo "ERR"
-import json, os, sqlite3, sys
-db = sys.argv[1]
-blobs_dir = os.path.join(os.path.dirname(db), "blobs")
-try:
-    con = sqlite3.connect(f"file:{{db}}?mode=ro", uri=True)
-    rows = con.execute(
-        "SELECT r.seq, r.record_hash, b.storage, b.data, lower(hex(r.body)) "
-        "FROM records r JOIN blobs b ON r.body = b.hash ORDER BY r.seq ASC"
-    ).fetchall()
-    con.close()
-    human_pks = set()
-    open_gates = set()
-    for seq, rh, storage, data, body_hex in rows:
-        if storage == "inline" and data is not None:
-            raw = data
-        elif storage == "local":
-            with open(os.path.join(blobs_dir, body_hex[:2], body_hex), "rb") as f:
-                raw = f.read()
-        else:
-            continue
-        b = json.loads(raw.decode("utf-8"))
-        op = b.get("op")
-        if seq == 1:
-            boot = b.get("meta", {{}}).get("bootstrap", {{}})
-            hp = boot.get("human") or boot.get("human_pubkey")
-            if hp:
-                human_pks.add(hp)
-        elif op == "submit":
-            if b.get("to") == "human" or (b.get("to") in human_pks):
-                open_gates.add(rh.hex() if isinstance(rh, (bytes, bytearray)) else str(rh))
-        elif op == "deliver":
-            sc = b.get("scope")
-            if sc in open_gates:
-                open_gates.discard(sc)
-    print("1" if open_gates else "0")
-except Exception:
-    print("ERR")
-PYEOF
-)"
-        if [ "$HAS_PENDING" = "1" ]; then
-            echo "DDP Deny Gate: open pending Gate detected in $DB_PATH. Run 'ddp approve' or use 'ddp_exec' before executing write/shell tools." >&2
-            exit 2
-        elif [ "$HAS_PENDING" != "0" ]; then
-            echo "DDP Deny Gate: failed to inspect $DB_PATH (fail-closed)." >&2
-            exit 2
-        fi
-    fi
-fi
-
-exit 0
-"#
-    )
+    match crate::ops::load_verified_runtime_state(&project_root) {
+        Ok((state, _)) => {
+            let has_open_gate = state.delegations.values().any(|del| {
+                del.parent_scope.is_some()
+                    && del.status == crate::layer2::DelegationStatus::Open
+                    && state.roles.get(&del.to) == Some(&crate::layer2::Role::Human)
+            });
+            if has_open_gate {
+                eprintln!(
+                    "DDP Deny Gate: open pending Gate detected in .ddp/chain.ddp. Run 'ddp approve' or use 'ddp_exec' before executing write/shell tools."
+                );
+                2
+            } else {
+                0
+            }
+        }
+        Err(e) => {
+            eprintln!("DDP Deny Gate: failed to inspect .ddp/chain.ddp (fail-closed): {e}");
+            2
+        }
+    }
 }
 
 fn write_managed_file(base_dir: &Path, path: &Path, data: &[u8], mode: u32) -> Result<()> {

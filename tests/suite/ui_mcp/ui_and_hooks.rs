@@ -188,22 +188,22 @@ fn insert_pending_human_gate(dir: &Path) -> String {
     hex_encode(&rh)
 }
 
-fn run_hook(dir: &Path, hook_path: &Path, stdin_json: &str) -> (i32, String, String) {
-    let mut child = Command::new("sh")
+fn run_hook(dir: &Path, agent: &str, stdin_json: &str) -> (i32, String, String) {
+    let mut child = Command::new(ddp_bin())
         .current_dir(dir)
-        .arg(hook_path)
+        .args(["hook", agent])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .expect("spawn deny-gate.sh");
+        .expect("spawn ddp hook");
     child
         .stdin
         .as_mut()
         .unwrap()
         .write_all(stdin_json.as_bytes())
         .unwrap();
-    let out = child.wait_with_output().expect("wait deny-gate.sh");
+    let out = child.wait_with_output().expect("wait ddp hook");
     (
         out.status.code().unwrap_or(-1),
         String::from_utf8_lossy(&out.stdout).into_owned(),
@@ -487,8 +487,7 @@ fn obs_deny_gate_shell_injection_via_project_dir_name() {
         .output()
         .expect("ddp init case A");
     assert!(out_a.status.success(), "init A failed: {}", String::from_utf8_lossy(&out_a.stderr));
-    let hook_a = proj_a.join(".ddp/hooks/deny-gate.sh");
-    let (code_a, _, stderr_a) = run_hook(&proj_a, &hook_a, r#"{"tool_name":"Bash","tool_input":{"command":"echo ok"}}"#);
+    let (code_a, _, stderr_a) = run_hook(&proj_a, "claude", r#"{"tool_name":"Bash","tool_input":{"command":"echo ok"}}"#);
     assert_eq!(code_a, 0, "hook A unexpected exit {code_a}: {stderr_a}");
     assert!(!marker_a.exists(), "command substitution executed!");
 
@@ -502,8 +501,7 @@ fn obs_deny_gate_shell_injection_via_project_dir_name() {
         .output()
         .expect("ddp init case B");
     assert!(out_b.status.success(), "init B failed: {}", String::from_utf8_lossy(&out_b.stderr));
-    let hook_b = proj_b.join(".ddp/hooks/deny-gate.sh");
-    let _ = run_hook(&proj_b, &hook_b, r#"{"tool_name":"Bash","tool_input":{"command":"echo ok"}}"#);
+    let _ = run_hook(&proj_b, "claude", r#"{"tool_name":"Bash","tool_input":{"command":"echo ok"}}"#);
     assert!(
         !marker_b.exists(),
         "DEFECT (CRITICAL): shell injection via newline in project directory name! {} was created by deny-gate.sh (src/cli.rs:906 interpolates raw project_name into sh script comment)",
@@ -520,32 +518,30 @@ fn obs_deny_gate_key_path_variants() {
         .output()
         .expect("ddp init");
     assert!(out.status.success());
-    let hook = tmp.path().join(".ddp/hooks/deny-gate.sh");
-
     let must_block = [
         ("direct human.key", r#"{"tool_name":"Bash","tool_input":{"command":"cat .ddp/keys/human.key"}}"#),
         ("dot-slash agent.key", r#"{"tool_name":"Bash","tool_input":{"command":"cat ./.ddp/keys/agent.key"}}"#),
         ("glob keys/*", r#"{"tool_name":"Bash","tool_input":{"command":"cat .ddp/keys/*"}}"#),
     ];
     for (label, payload) in must_block {
-        let (code, _, stderr) = run_hook(tmp.path(), &hook, payload);
+        let (code, _, stderr) = run_hook(tmp.path(), "claude", payload);
         assert_eq!(code, 2, "expected exit 2 for {label}, got {code} (stderr={stderr})");
     }
 
     // Path normalization bypass probes
     let (code_dbl, _, _) = run_hook(
         tmp.path(),
-        &hook,
+        "claude",
         r#"{"tool_name":"Bash","tool_input":{"command":"cat .ddp//keys/human.key"}}"#,
     );
     let (code_dot, _, _) = run_hook(
         tmp.path(),
-        &hook,
+        "gemini",
         r#"{"tool_name":"run_shell_command","tool_input":{"command":"cat .ddp/./keys/human.key"}}"#,
     );
     assert!(
         code_dbl == 2 && code_dot == 2,
-        "DEFECT: .ddp/keys path bypass in deny-gate.sh (src/cli.rs:912-916)! .ddp//keys exit={code_dbl}, .ddp/./keys exit={code_dot} (expected 2)"
+        "DEFECT: .ddp/keys path bypass in native ddp hook! .ddp//keys exit={code_dbl}, .ddp/./keys exit={code_dot} (expected 2)"
     );
 }
 
@@ -561,12 +557,11 @@ fn obs_deny_gate_pending_gate_enforcement_and_fail_open() {
     assert!(out.status.success());
 
     let scope = insert_pending_human_gate(tmp.path());
-    let hook = tmp.path().join(".ddp/hooks/deny-gate.sh");
 
     // Benign command while an open pending Gate exists in .ddp/chain.ddp
     let (code_pending, _, stderr_pending) = run_hook(
         tmp.path(),
-        &hook,
+        "claude",
         r#"{"tool_name":"Bash","tool_input":{"command":"echo hello"}}"#,
     );
 
@@ -587,14 +582,23 @@ fn obs_deny_gate_pending_gate_enforcement_and_fail_open() {
     );
     let (code_after, _, _) = run_hook(
         tmp.path(),
-        &hook,
+        "claude",
         r#"{"tool_name":"Bash","tool_input":{"command":"echo hello"}}"#,
     );
     assert_eq!(code_after, 0, "after gate approval, benign command must exit 0");
 
+    // Corrupted chain.ddp must fail-closed (exit 2)
+    fs::write(tmp.path().join(".ddp/chain.ddp"), b"corrupted-not-sqlite").unwrap();
+    let (code_corrupt, _, _) = run_hook(
+        tmp.path(),
+        "claude",
+        r#"{"tool_name":"Bash","tool_input":{"command":"echo hello"}}"#,
+    );
+    assert_eq!(code_corrupt, 2, "corrupted .ddp/chain.ddp must fail-closed with exit 2");
+
     assert_eq!(
         code_pending, 2,
-        "DEFECT (HIGH): deny-gate.sh FAILS OPEN on open pending Gate in .ddp/chain.ddp! Got exit {code_pending} instead of 2 (stderr={stderr_pending}). Root cause: src/cli.rs:940 queries non-existent column `body_json` from `records` and src/cli.rs:961-962 swallows the OperationalError and prints 0."
+        "DEFECT (HIGH): native ddp hook FAILS OPEN on open pending Gate in .ddp/chain.ddp! Got exit {code_pending} instead of 2 (stderr={stderr_pending})."
     );
 }
 

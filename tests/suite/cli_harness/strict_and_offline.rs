@@ -1,6 +1,5 @@
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
-use std::path::Path;
 use std::process::Command;
 
 use ddp::layer1::export_delivery_bundle;
@@ -179,7 +178,7 @@ fn v011_strict_mode_blocks_deliver_while_child_human_gate_pending_and_approve_no
         .output()
         .unwrap();
     assert!(init.status.success());
-    assert!(Path::new(&root.join(".ddp/hooks/deny-gate.sh")).is_file());
+    assert!(ddp::harness::is_strict_mode_enabled(root));
 
     let start = start_project(
         root,

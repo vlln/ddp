@@ -20,7 +20,7 @@ fn release_check_gate_enforces_positive_invariants() {
         String::from_utf8_lossy(&ok_res.stderr)
     );
 
-    // 2. Simulating target-version 0.3.0 must fail on the 0.3.0 .ddp/chain.db compat shim
+    // 2. Simulating target-version 0.3.0 now passes cleanly after retiring the legacy deny-gate.sh 0.3.0 shim
     let v030_res = Command::new("python3")
         .arg(&script)
         .args([
@@ -31,11 +31,10 @@ fn release_check_gate_enforces_positive_invariants() {
         ])
         .output()
         .unwrap();
-    assert!(!v030_res.status.success());
-    let stderr_030 = String::from_utf8_lossy(&v030_res.stderr);
     assert!(
-        stderr_030.contains("[EXPIRED]") && stderr_030.contains("src/harness.rs"),
-        "expected expired src/harness.rs shim at 0.3.0, got:\n{stderr_030}"
+        v030_res.status.success(),
+        "expected 0.3.0 to pass cleanly after retiring 0.3.0 shims, got:\n{}",
+        String::from_utf8_lossy(&v030_res.stderr)
     );
 
     // 3. Simulating target-version 0.4.0 must fail on both 0.3.0 and 0.4.0 shims

@@ -65,6 +65,12 @@ pub enum Commands {
         #[arg(long = "passphrase")]
         passphrase: Option<String>,
     },
+    /// Native pre-tool Deny Gate hook invoked by host agents (Claude Code / Gemini CLI).
+    Hook {
+        /// Host agent target: claude, gemini, or deny-gate.
+        #[arg(default_value = "claude")]
+        agent: String,
+    },
     /// MCP stdio server (agent lane only).
     Mcp {
         #[command(subcommand)]
@@ -254,6 +260,14 @@ pub fn run_cli() -> Result<()> {
                 }))
                 .unwrap()
             );
+            Ok(())
+        }
+
+        Commands::Hook { agent } => {
+            let code = crate::harness::run_hook(&cwd, &agent);
+            if code != 0 {
+                std::process::exit(code);
+            }
             Ok(())
         }
 

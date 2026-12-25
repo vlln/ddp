@@ -15,9 +15,9 @@
 cargo build --release
 export PATH="$PWD/target/release:$PATH"
 
-# 在目标项目注入 MCP、托管 SKILL.md 与 Strict Deny Gate Hook
-# （支持 claude / gemini / codex / cursor / generic）
-ddp init --project --agent claude --strict
+# 在目标项目自动探测 Agent 并注入 MCP、托管 SKILL.md 与原生 Deny Gate Hook
+# （自动识别 .claude / .gemini / .codex / .cursor，也可显式传 --agent）
+ddp init --strict
 
 # 显式初始化账本并导入初始输入材料（如论文、数据或代码）
 ddp start --input README.md --checker ooda
@@ -85,7 +85,7 @@ ddp start --input README.md --checker ooda --checker code-audit
 - **核心协议与存储**：完整实现 Layer 1（RFC 8032 严格模式验签、单文件 SQLite + `flock` 单写者、全链离线导出 `--full` 与 **因果切片导出 `--targets` + `spine` 骨架表防断链核验**、`meta.targets` 完整性校验、`ddp verify/unpack --rules-dir` 外部插件离线验证与安全解包）、Layer 2（角色不可变表 $\mathcal{I}$、空间可见性 $\mathcal{V}$、委托状态机 $\mathcal{D}$、幂等键与字符净化）、Layer 3（内置声明式微引擎 + 外部 Checker Linux FD 执行防 TOCTOU、原始 `body_bytes` `blob_dir` 物化、Unix 插件目录权限检查、`PR_SET_NO_NEW_PRIVS` + `rlimit` + Landlock 尽力隔离及真实内核探测）。
 - **TCB 与运行期安全**：内置 `wrapper-cow`（Linux `FICLONE` / 独立 inode 流式复制、禁止硬链入 CAS）、三态执行围栏（`started` / `committed` / `uncertain` → `resolved`）、离线孤儿 CAS Blob 回收（`ddp gc [--dry-run]`）；同 UID 下诚实标注为 `dev-same-uid`，不构成同 UID 对抗性隔离边界。
 - **CLI / MCP / UI**：
-  - `ddp init --strict` 为 Claude Code（`PreToolUse`）与 Gemini CLI（`BeforeTool`）生成并托管 Deny Gate Hook 与 `SKILL.md`（自动注入并清洗外部 Checker 契约、OODA 循环与多轮迭代交付纪律），支持回滚、`--dry-run` 预览与 `--uninstall` 清理；
+  - `ddp init --strict` 自动探测当前项目 Agent（`.claude` / `.gemini` / `.codex` / `.cursor`）并为 Claude Code（`PreToolUse`）与 Gemini CLI（`BeforeTool`）注册原生零依赖二进制钩子 `ddp hook claude` / `ddp hook gemini`（自动清理旧版 `.ddp/hooks/deny-gate.sh`）与托管 `SKILL.md`（含外部 Checker 契约、OODA 循环与多轮迭代交付纪律），支持回滚、`--dry-run` 预览与 `--uninstall` 清理；
   - `ddp_list` / `ddp_read` / `ddp_exec` 严格校验分页与超时参数边界（防 `limit=0` 死循环与整数截断），支持 `kind` / `exclude_logs` 过滤与 PNG/JPEG/WebP/GIF 图片读取；
   - `.ddp/keys/` 与单个 `*.key` 加载时强制 `O_NOFOLLOW` + `0700`/`0600` 校验；`ddp approve` 支持 `--passphrase-stdin`、`DDP_PASSPHRASE` 与 Unix TTY 无回显口令输入；
   - `ddp ui` 提供本地只读 SSE、交互式 SVG DAG 拓扑图、`/api/blob/<hash>` 安全预览（`nosniff` + `CSP: default-src 'none'; sandbox`、HTML/SVG 中和）、双节点并排 Diff、切片包强制只读与加密 `human.key` 弹窗审批。
@@ -97,7 +97,6 @@ ddp start --input README.md --checker ooda --checker code-audit
 ## 后续路线图（v0.3+）
 
 以下能力按规格延后至后续版本，当前 v0.2.1 不宣称支持：
-- **原生二进制 Hook 与零记忆接入**：`ddp hook <agent>` 替代外挂 shell 脚本，以及自动探测本机 Agent 环境的 `ddp init`；
 - **强隔离 TCB 后端**：`overlayfs-ns`（Mount/PID/Net Namespace + `fanotify`）、`oci-isolated`（独立 OS UID 签名守护进程）与 Strict Mode Transparent Proxy；
 - **跨平台专项优化**：macOS APFS `clonefile` 原生 CoW、OS Keychain 密钥集成、Windows 保留设备名/NTFS ADS 与 Unicode NFC/NFD 冲突检测。
 
