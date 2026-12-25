@@ -427,12 +427,45 @@ fn render_skill_md(
                     .and_then(|v| v.as_array())
                     .map(|arr| arr.iter().filter_map(|x| x.as_str()).collect())
                     .unwrap_or_default();
-                let mut line = format!("- `{ch}`");
+                let sanitize = |raw_s: &str| -> String {
+                    let cleaned: String = raw_s
+                        .chars()
+                        .filter(|&c| {
+                            !c.is_control()
+                                && !matches!(
+                                    c,
+                                    '\u{202A}'..='\u{202E}'
+                                        | '\u{2066}'..='\u{2069}'
+                                        | '\u{200E}'
+                                        | '\u{200F}'
+                                        | '\u{061C}'
+                                        | '`'
+                                )
+                        })
+                        .collect();
+                    cleaned
+                        .replace("<!--", "")
+                        .replace("-->", "")
+                        .split_whitespace()
+                        .collect::<Vec<_>>()
+                        .join(" ")
+                };
+                let mut line = format!("- `{}`", sanitize(ch));
                 if let Some(s) = summary {
-                    line.push_str(&format!(": {s}"));
+                    let clean_summary = sanitize(s);
+                    if !clean_summary.is_empty() {
+                        line.push_str(&format!(": {clean_summary}"));
+                    }
                 }
                 if !slots.is_empty() {
-                    line.push_str(&format!(" (tracked slots: `{}`)", slots.join("`, `")));
+                    let clean_slots: Vec<String> = slots
+                        .into_iter()
+                        .map(sanitize)
+                        .filter(|s| !s.is_empty())
+                        .collect();
+                    if !clean_slots.is_empty() {
+                        line.push_str(&format!(" (tracked slots: `{}`)", clean_slots.join("`, `")));
+                    }
                 }
                 line.push('\n');
                 external_docs.push_str(&line);

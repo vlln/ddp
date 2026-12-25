@@ -40,13 +40,16 @@ pub fn export_causal_slice(
 
     let mut target_hashes = Vec::with_capacity(target_coords.len());
     let mut target_seqs = Vec::with_capacity(target_coords.len());
+    let mut seen_targets: HashSet<Hash32> = HashSet::with_capacity(target_coords.len());
     for tc in target_coords {
         let h = state.resolve_coord(tc)?;
         let seq = *state.hash_to_seq.get(&h).ok_or_else(|| {
             DdpError::InvalidInput(format!("target coordinate '{tc}' not found in chain"))
         })?;
-        target_hashes.push(h);
-        target_seqs.push(seq);
+        if seen_targets.insert(h) {
+            target_hashes.push(h);
+            target_seqs.push(seq);
+        }
     }
 
     // Parse all record ops once and build Spec 01 §3.2 dependency indices

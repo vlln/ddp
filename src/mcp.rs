@@ -272,14 +272,48 @@ pub fn dispatch_tool(project_root: &Path, name: &str, args: &Value) -> Result<Ve
     }
 }
 
+fn parse_opt_usize(args: &Value, key: &str, default: usize, min_val: usize) -> Result<usize> {
+    match args.get(key) {
+        None | Some(Value::Null) => Ok(default),
+        Some(v) => {
+            let n = v.as_u64().ok_or_else(|| {
+                DdpError::InvalidInput(format!("'{key}' must be a non-negative integer"))
+            })?;
+            let u = usize::try_from(n).map_err(|_| {
+                DdpError::InvalidInput(format!("'{key}' exceeds platform range"))
+            })?;
+            if u < min_val {
+                return Err(DdpError::InvalidInput(format!(
+                    "'{key}' must be >= {min_val}"
+                )));
+            }
+            Ok(u)
+        }
+    }
+}
+
+fn parse_opt_u32(args: &Value, key: &str, default: u32) -> Result<u32> {
+    match args.get(key) {
+        None | Some(Value::Null) => Ok(default),
+        Some(v) => {
+            let n = v.as_u64().ok_or_else(|| {
+                DdpError::InvalidInput(format!("'{key}' must be a non-negative integer"))
+            })?;
+            u32::try_from(n).map_err(|_| {
+                DdpError::InvalidInput(format!("'{key}' exceeds u32::MAX"))
+            })
+        }
+    }
+}
+
 fn handle_list(project_root: &Path, args: &Value) -> Result<Vec<Value>> {
     let (state, _) = load_verified_runtime_state(project_root)?;
     let agent_sk = load_role_key(project_root, "agent", None)?;
     let agent_pk = agent_sk.verifying_key().to_bytes();
 
     let scope_arg = args.get("scope").and_then(|v| v.as_str());
-    let limit = args.get("limit").and_then(|v| v.as_u64()).unwrap_or(50) as usize;
-    let cursor = args.get("cursor").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
+    let limit = parse_opt_usize(args, "limit", 50, 1)?;
+    let cursor = parse_opt_usize(args, "cursor", 0, 0)?;
 
     if scope_arg == Some("environments") {
         let envs: Vec<Value> = state
@@ -363,10 +397,14 @@ fn handle_list(project_root: &Path, args: &Value) -> Result<Vec<Value>> {
     };
 
     // Also include open delegations assigned to agent for convenience
-    let mut open_scopes: Vec<Value> = state
+    let mut open_dels: Vec<_> = state
         .delegations
         .values()
         .filter(|d| d.to == agent_pk && d.status == DelegationStatus::Open)
+        .collect();
+    open_dels.sort_by_key(|d| d.seq);
+    let open_scopes: Vec<Value> = open_dels
+        .into_iter()
         .map(|d| {
             json!({
                 "seq": format!("#{}", d.seq),
@@ -376,7 +414,6 @@ fn handle_list(project_root: &Path, args: &Value) -> Result<Vec<Value>> {
             })
         })
         .collect();
-    open_scopes.sort_by_key(|v| v["seq"].as_str().unwrap_or("").to_string());
 
     let out = json!({
         "open_scopes": open_scopes,
@@ -393,8 +430,8 @@ fn handle_read(project_root: &Path, args: &Value) -> Result<Vec<Value>> {
         .and_then(|v| v.as_str())
         .ok_or_else(|| DdpError::InvalidInput("ddp_read missing 'ref'".into()))?;
     let mode = args.get("mode").and_then(|v| v.as_str()).unwrap_or("auto");
-    let offset = args.get("offset").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
-    let limit = args.get("limit").and_then(|v| v.as_u64()).unwrap_or(16384) as usize;
+    let offset = parse_opt_usize(args, "offset", 0, 0)?;
+    let limit = parse_opt_usize(args, "limit", 16384, 1)?;
 
     let (state, _) = load_verified_runtime_state(project_root)?;
     let coord = state.resolve_coord(ref_str)?;
@@ -421,8 +458,14 @@ fn handle_read(project_root: &Path, args: &Value) -> Result<Vec<Value>> {
 
     let is_image = matches!(
         entry.item.mime.as_str(),
-        "image/png" | "image/jpeg" | "image/webp"
+        "image/png" | "image/jpeg" | "image/webp" | "image/gif"
     );
+    if mode == "image" && !is_image {
+        return Err(DdpError::InvalidInput(format!(
+            "cannot read non-image MIME '{}' in image mode",
+            entry.item.mime
+        )));
+    }
     if mode == "image" || (mode == "auto" && is_image) {
         let b64 = base64_encode(&bytes);
         return Ok(vec![json!({
@@ -746,10 +789,7 @@ fn handle_exec(project_root: &Path, args: &Value) -> Result<Vec<Value>> {
         }
     }
 
-    let timeout_sec = args
-        .get("timeout")
-        .and_then(|v| v.as_u64())
-        .unwrap_or(DEFAULT_EXEC_TIMEOUT_SEC as u64) as u32;
+    let timeout_sec = parse_opt_u32(args, "timeout", DEFAULT_EXEC_TIMEOUT_SEC)?;
     let env_profile = args
         .get("env_profile")
         .and_then(|v| v.as_str())

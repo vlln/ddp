@@ -447,6 +447,8 @@ pub fn guess_mime(name: &str) -> &'static str {
         "image/jpeg"
     } else if lower.ends_with(".webp") {
         "image/webp"
+    } else if lower.ends_with(".gif") {
+        "image/gif"
     } else if lower.ends_with(".pdf") {
         "application/pdf"
     } else if lower.ends_with(".txt") || lower.ends_with(".log") {

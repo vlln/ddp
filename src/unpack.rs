@@ -139,7 +139,9 @@ pub fn unpack_bundle_with_rules(
                             DdpError::UnpackError("deliver scope not found".into())
                         })?;
                         for r in &del.delivered_refs {
-                            let e = state.entries_by_coord.get(r).unwrap();
+                            let e = state.entries_by_coord.get(r).ok_or_else(|| {
+                                DdpError::UnpackError("delivered ref entry missing".into())
+                            })?;
                             if let Some(ext) = &e.item.external {
                                 skipped_external.push((e.seq, e.item.name.clone(), ext.source.clone()));
                             } else {

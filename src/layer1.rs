@@ -626,6 +626,42 @@ pub fn verify_layer1(
             "meta.head_hash does not match record_hash(head_seq)".into(),
         ));
     }
+    if export_mode.as_deref() == Some("slice") {
+        let targets_raw = get_meta(conn, "targets")?
+            .ok_or_else(|| DdpError::Layer1("sliced bundle missing meta.targets".into()))?;
+        let trimmed = targets_raw.trim();
+        let inner = trimmed
+            .strip_prefix('[')
+            .and_then(|s| s.strip_suffix(']'))
+            .ok_or_else(|| DdpError::Layer1("sliced bundle meta.targets is not an array".into()))?
+            .trim();
+        if inner.is_empty() {
+            return Err(DdpError::Layer1(
+                "sliced bundle meta.targets must not be empty".into(),
+            ));
+        }
+        for elem in inner.split(',') {
+            let elem = elem.trim();
+            let ts = elem
+                .strip_prefix('"')
+                .and_then(|s| s.strip_suffix('"'))
+                .ok_or_else(|| {
+                    DdpError::Layer1(format!(
+                        "sliced bundle meta.targets contains non-string element '{elem}'"
+                    ))
+                })?;
+            let th = decode_hex32(ts).map_err(|_| {
+                DdpError::Layer1(format!(
+                    "sliced bundle meta.targets contains invalid hash '{ts}'"
+                ))
+            })?;
+            if !seen_hashes.contains(&th) {
+                return Err(DdpError::Layer1(format!(
+                    "sliced bundle meta.targets hash {ts} is not present in verified records"
+                )));
+            }
+        }
+    }
     if let Some(expected) = expect_head {
         if expected_prev != *expected {
             return Err(DdpError::Layer1(format!(

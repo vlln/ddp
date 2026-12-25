@@ -38,17 +38,26 @@ pub fn serve_ui(target: &Path, port: u16, force_read_only: bool) -> Result<()> {
             db_path.display()
         )));
     }
-    // Check if offline bundle (export_mode == 'full') -> strictly force read_only
+    // Check if offline bundle (export_mode IN ('full', 'slice')) -> strictly force read_only
     let conn = open_readonly(&db_path)?;
-    let is_bundle = get_meta(&conn, "export_mode")?.as_deref() == Some("full");
+    let is_bundle = matches!(
+        get_meta(&conn, "export_mode")?.as_deref(),
+        Some("full") | Some("slice")
+    );
     drop(conn);
 
-    let read_only = force_read_only || !is_runtime_dir || is_bundle;
+    let effective_is_runtime = is_runtime_dir && !is_bundle;
+    let effective_target = if is_bundle {
+        db_path.clone()
+    } else {
+        target.to_path_buf()
+    };
+    let read_only = force_read_only || !effective_is_runtime || is_bundle;
     let csrf_token = random_hex16();
 
     let cfg = Arc::new(UiConfig {
-        target_path: target.to_path_buf(),
-        is_runtime: is_runtime_dir,
+        target_path: effective_target,
+        is_runtime: effective_is_runtime,
         read_only,
         port,
         csrf_token,
@@ -279,7 +288,12 @@ fn handle_connection(mut stream: TcpStream, cfg: &UiConfig) -> Result<()> {
             loop {
                 let mut sent = false;
                 if let Ok(conn) = open_readonly(&db_path) {
-                    if let Ok(Some((seq, _))) = get_head(&conn) {
+                    let head_seq_opt = get_meta(&conn, "head_seq")
+                        .ok()
+                        .flatten()
+                        .and_then(|s| s.parse::<i64>().ok())
+                        .or_else(|| get_head(&conn).ok().flatten().map(|(seq, _)| seq));
+                    if let Some(seq) = head_seq_opt {
                         if seq != last_seq {
                             last_seq = seq;
                             if stream
@@ -716,11 +730,31 @@ fn build_graph_json(target: &Path, is_runtime: bool, read_only: bool) -> Result<
         }));
     }
 
+    let export_mode = get_meta(&conn, "export_mode")?.unwrap_or_else(|| "runtime".into());
+    let head_seq = get_meta(&conn, "head_seq")?
+        .and_then(|s| s.parse::<i64>().ok())
+        .or_else(|| records.last().map(|r| r.seq))
+        .unwrap_or(0);
+    let spine_rows = crate::layer1::load_all_spine(&conn)?;
+    let spine_json: Vec<Value> = spine_rows
+        .iter()
+        .map(|s| {
+            json!({
+                "seq": s.seq,
+                "hash": hex_encode(&s.record_hash),
+                "prev": hex_encode(&s.prev)
+            })
+        })
+        .collect();
+
     Ok(json!({
         "read_only": read_only,
+        "export_mode": export_mode,
+        "head_seq": head_seq,
         "human_key_encrypted": is_human_key_encrypted(target, is_runtime, read_only),
         "chain_id": state.bootstrap.as_ref().map(|b| b.chain_id.clone()),
         "nodes": nodes,
+        "spine": spine_json,
         "gates": state.gates()
     }))
 }
