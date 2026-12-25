@@ -13,9 +13,9 @@
 | `ddp hook [claude\|gemini\|deny-gate]`（顶层 `--help` 隐藏） | 宿主 Hook | 由 Claude Code（`PreToolUse`）或 Gemini CLI（`BeforeTool`）自动调用的零依赖原生二进制 Deny Gate（`0` 放行，`2` 拦截：硬禁 `.ddp/keys` 访问并在存在未闭人工 Gate 或 DB 损坏时 fail-closed） |
 | `ddp mcp serve [--project-root <dir>]` | **`agent` only** | 手写零依赖 JSON-RPC 2.0 stdio MCP Server（仅暴露 6 个原子工具，冷启动 < 2ms，**严禁静默建链**） |
 | `ddp exec [--scope <#seq>] [--predecessors <coord...>] [--decision <#seq>] [--env-profile <name>] [--inputs <spec>] [--outputs <spec>] [--env-var <K=V>]... [--timeout <sec>] [--idempotency-key <k>] -- <cmd...>` | `environment` | 受控执行入口（`--decision` 为 `--predecessors` 语法糖别名，参数语义与 MCP `ddp_exec` 1:1 对齐） |
-| `ddp approve [root] [--scope <coord>] [--decision approved\|rejected] [--passphrase-stdin] [--note <text>]` | **`human` only** | 终端交互式或非交互式审批待确认人类委托（Gate），以 `human` 私钥签发 `deliver`（含 `gate_decision`）上链 |
+| `ddp approve [root] [--scope <coord>] [--decision approved\|rejected] [--passphrase-stdin] [--note <text>] [--prepare \| --sign <path> --key <key> \| --apply-sig <path>]` | **`human` only** | 本地或离机审批待确认人类委托（Gate）：计算节点可仅保留 `human.pub`，通过 `--prepare` → 人类可信机 `--sign` → 计算节点 `--apply-sig` 完成零私钥留存的离机签名入链 |
 | `ddp fence list\|resolve <intent_id>` | `host` / 运维 | 查看或人工核销处于 `uncertain` 状态的崩溃围栏记录（推进至 `resolved`） |
-| `ddp ui [root\|bundle.ddp] [--port 4321] [--read-only]` | 只读观测 (+ 独立 `human` 写通道) | 启动本地实时决策图服务（仅绑 `127.0.0.1` / `::1`，内嵌前端 + SSE），支持运行态盯盘与离线包只读浏览 |
+| `ddp ui [root\|bundle.ddp] [--port 4321\|0] [--read-only]` | 只读观测 (+ 独立 `human` 写通道) | 启动本地实时决策图服务（仅绑 `127.0.0.1` / `::1`，`--port 0` 自动分配空闲端口），顶栏展示 L1/L2/L3 验签与切片徽章，支持本地口令解锁与离机签名弹窗 |
 | `ddp verify <bundle.ddp\|root> [--expect-head <hex>] [--expect-target <hex>] [--rules-dir <dir>]` | 纯离线只读 | 完整校验全链连续性（含切片 `spine` 骨架表）并重放 Layer 1 → Layer 2 → Layer 3（仅用本地受信任 Checker） |
 | `ddp export <root> [--full \| --targets <#seq...>] -o <bundle.ddp>` | 只读导出 | 导出自包含单文件离线交付包（全链 `--full` 或因果切片 `--targets`，剔除 `fence`、物化所需 `local` Blob、转 `DELETE` 模式） |
 | `ddp unpack <bundle.ddp> -o ./out [--target <#seq\|hash> \| --all-records] [--force] [--rules-dir <dir>]` | 只读验签落盘 | 在私有临时副本上先完整 `verify`，再按安全落盘不变式提取交付文件（省略范围时：切片包默认解包 `meta.targets`，全链包默认解包最新 `deliver`） |

@@ -1,5 +1,5 @@
 use std::collections::HashMap;
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{BufRead, BufReader, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -55,18 +55,20 @@ pub fn serve_ui(target: &Path, port: u16, force_read_only: bool) -> Result<()> {
     let read_only = force_read_only || !effective_is_runtime || is_bundle;
     let csrf_token = random_hex16();
 
+    let bind_addr = format!("127.0.0.1:{port}");
+    let listener = TcpListener::bind(&bind_addr)?;
+    let actual_port = listener.local_addr()?.port();
+
     let cfg = Arc::new(UiConfig {
         target_path: effective_target,
         is_runtime: effective_is_runtime,
         read_only,
-        port,
+        port: actual_port,
         csrf_token,
     });
 
-    let addr = format!("127.0.0.1:{port}");
-    let listener = TcpListener::bind(&addr)?;
     eprintln!(
-        "ddp ui listening on http://{addr} (mode: {})",
+        "ddp ui listening on http://127.0.0.1:{actual_port} (mode: {})",
         if read_only { "read-only" } else { "runtime" }
     );
 
@@ -320,119 +322,105 @@ fn handle_connection(mut stream: TcpStream, cfg: &UiConfig) -> Result<()> {
                 std::thread::sleep(Duration::from_millis(500));
             }
         }
-        ("POST", "/api/approve") => {
-            if cfg.read_only || !cfg.is_runtime {
-                write_response(
-                    &mut stream,
-                    "403 Forbidden",
-                    "application/json",
-                    br#"{"error":"approvals disabled in read-only or offline bundle mode"}"#,
-                )?;
+        ("POST", "/api/approve") | ("POST", "/api/approve/prepare") | ("POST", "/api/approve/apply-sig") => {
+            let Some(req_json) = verify_mutation_csrf_and_read_json(&mut stream, &mut reader, &headers, cfg)? else {
                 return Ok(());
-            }
-            // Enforce Origin, Sec-Fetch-Site, Content-Type, and in-memory CSRF token (Spec 05 §4)
-            let origin = headers.get("origin").map(|s| s.as_str()).unwrap_or("");
-            let allowed_origins = [
-                format!("http://127.0.0.1:{}", cfg.port),
-                format!("http://localhost:{}", cfg.port),
-                format!("http://[::1]:{}", cfg.port),
-            ];
-            let sec_fetch = headers.get("sec-fetch-site").map(|s| s.as_str()).unwrap_or("");
-            let ctype = headers.get("content-type").map(|s| s.as_str()).unwrap_or("");
-            let token = headers.get("x-ddp-token").map(|s| s.as_str()).unwrap_or("");
-
-            if !allowed_origins.iter().any(|o| o.eq_ignore_ascii_case(origin))
-                || sec_fetch != "same-origin"
-                || !ctype.starts_with("application/json")
-                || token != cfg.csrf_token
-            {
-                write_response(
-                    &mut stream,
-                    "403 Forbidden",
-                    "application/json",
-                    br#"{"error":"CSRF policy check failed"}"#,
-                )?;
-                return Ok(());
-            }
-
-            let content_len: usize = match headers.get("content-length") {
-                None => 0,
-                Some(s) => match s.parse::<usize>() {
-                    Ok(n) if n <= 64 * 1024 => n,
-                    Ok(_) => {
-                        write_response(
+            };
+            if path == "/api/approve/prepare" {
+                let scope = req_json.get("scope").and_then(|v| v.as_str());
+                let decision = req_json.get("decision").and_then(|v| v.as_str()).unwrap_or("");
+                let note = req_json.get("note").and_then(|v| v.as_str()).filter(|s| !s.is_empty());
+                match crate::ops::prepare_gate_approval(&cfg.target_path, scope, decision, note) {
+                    Ok(prep) => write_response(
+                        &mut stream,
+                        "200 OK",
+                        "application/json",
+                        &serde_json::to_vec(&prep).unwrap(),
+                    )?,
+                    Err(e) => write_response(
+                        &mut stream,
+                        "400 Bad Request",
+                        "application/json",
+                        &serde_json::to_vec(&json!({ "error": e.to_string() })).unwrap(),
+                    )?,
+                }
+            } else if path == "/api/approve/apply-sig" {
+                let signed_res: std::result::Result<crate::ops::SignedApproval, _> =
+                    serde_json::from_value(req_json);
+                match signed_res {
+                    Err(e) => write_response(
+                        &mut stream,
+                        "400 Bad Request",
+                        "application/json",
+                        &serde_json::to_vec(&json!({ "error": format!("invalid signed approval JSON: {e}") })).unwrap(),
+                    )?,
+                    Ok(signed) => match crate::ops::apply_signed_approval(&cfg.target_path, &signed) {
+                        Ok((seq, rh)) => write_response(
                             &mut stream,
-                            "413 Payload Too Large",
+                            "200 OK",
                             "application/json",
-                            br#"{"error":"Payload too large"}"#,
-                        )?;
-                        return Ok(());
-                    }
-                    Err(_) => {
+                            &serde_json::to_vec(&json!({ "ok": true, "seq": seq, "coord": hex_encode(&rh) })).unwrap(),
+                        )?,
+                        Err(e) => write_response(
+                            &mut stream,
+                            "400 Bad Request",
+                            "application/json",
+                            &serde_json::to_vec(&json!({ "error": e.to_string() })).unwrap(),
+                        )?,
+                    },
+                }
+            } else {
+                let scope = req_json.get("scope").and_then(|v| v.as_str()).unwrap_or("");
+                let decision = req_json.get("decision").and_then(|v| v.as_str()).unwrap_or("");
+                let passphrase = req_json
+                    .get("passphrase")
+                    .and_then(|v| v.as_str())
+                    .filter(|s| !s.is_empty());
+
+                let res = (|| -> Result<Value> {
+                    let human_sk = load_role_key(&cfg.target_path, "human", passphrase)?;
+                    let body = json!({
+                        "op": "deliver",
+                        "scope": scope,
+                        "meta": { "gate_decision": decision }
+                    });
+                    let (seq, rh, _) = append_record_locked(
+                        &cfg.target_path,
+                        &human_sk,
+                        &body,
+                        vec![],
+                        vec![],
+                        false,
+                        false,
+                    )?;
+                    Ok(json!({ "ok": true, "seq": seq, "coord": hex_encode(&rh) }))
+                })();
+                match res {
+                    Ok(v) => write_response(
+                        &mut stream,
+                        "200 OK",
+                        "application/json",
+                        &serde_json::to_vec(&v).unwrap(),
+                    )?,
+                    Err(e) => {
+                        let msg = e.to_string();
+                        let lower = msg.to_ascii_lowercase();
+                        let passphrase_required = lower.contains("passphrase required");
+                        let wrong_passphrase = lower.contains("wrong passphrase");
+                        let mut payload = json!({ "error": msg });
+                        if passphrase_required {
+                            payload["passphrase_required"] = Value::Bool(true);
+                        }
+                        if wrong_passphrase {
+                            payload["wrong_passphrase"] = Value::Bool(true);
+                        }
                         write_response(
                             &mut stream,
                             "400 Bad Request",
                             "application/json",
-                            br#"{"error":"Invalid Content-Length"}"#,
+                            &serde_json::to_vec(&payload).unwrap(),
                         )?;
-                        return Ok(());
                     }
-                },
-            };
-            let mut body_buf = vec![0u8; content_len];
-            reader.read_exact(&mut body_buf)?;
-            let req_json: Value = serde_json::from_slice(&body_buf).unwrap_or(Value::Null);
-            let scope = req_json.get("scope").and_then(|v| v.as_str()).unwrap_or("");
-            let decision = req_json.get("decision").and_then(|v| v.as_str()).unwrap_or("");
-            let passphrase = req_json
-                .get("passphrase")
-                .and_then(|v| v.as_str())
-                .filter(|s| !s.is_empty());
-
-            let res = (|| -> Result<Value> {
-                let human_sk = load_role_key(&cfg.target_path, "human", passphrase)?;
-                let body = json!({
-                    "op": "deliver",
-                    "scope": scope,
-                    "meta": { "gate_decision": decision }
-                });
-                let (seq, rh, _) = append_record_locked(
-                    &cfg.target_path,
-                    &human_sk,
-                    &body,
-                    vec![],
-                    vec![],
-                    false,
-                    false,
-                )?;
-                Ok(json!({ "ok": true, "seq": seq, "coord": hex_encode(&rh) }))
-            })();
-            match res {
-                Ok(v) => write_response(
-                    &mut stream,
-                    "200 OK",
-                    "application/json",
-                    &serde_json::to_vec(&v).unwrap(),
-                )?,
-                Err(e) => {
-                    let msg = e.to_string();
-                    let lower = msg.to_ascii_lowercase();
-                    let passphrase_required = lower.contains("passphrase required");
-                    let wrong_passphrase = lower.contains("wrong passphrase");
-                    let status = "400 Bad Request";
-                    let mut payload = json!({ "error": msg });
-                    if passphrase_required {
-                        payload["passphrase_required"] = Value::Bool(true);
-                    }
-                    if wrong_passphrase {
-                        payload["wrong_passphrase"] = Value::Bool(true);
-                    }
-                    write_response(
-                        &mut stream,
-                        status,
-                        "application/json",
-                        &serde_json::to_vec(&payload).unwrap(),
-                    )?;
                 }
             }
         }
@@ -441,6 +429,74 @@ fn handle_connection(mut stream: TcpStream, cfg: &UiConfig) -> Result<()> {
         }
     }
     Ok(())
+}
+
+fn verify_mutation_csrf_and_read_json<R: BufRead>(
+    stream: &mut TcpStream,
+    reader: &mut R,
+    headers: &HashMap<String, String>,
+    cfg: &UiConfig,
+) -> Result<Option<Value>> {
+    if cfg.read_only || !cfg.is_runtime {
+        write_response(
+            stream,
+            "403 Forbidden",
+            "application/json",
+            br#"{"error":"approvals disabled in read-only or offline bundle mode"}"#,
+        )?;
+        return Ok(None);
+    }
+    let origin = headers.get("origin").map(|s| s.as_str()).unwrap_or("");
+    let allowed_origins = [
+        format!("http://127.0.0.1:{}", cfg.port),
+        format!("http://localhost:{}", cfg.port),
+        format!("http://[::1]:{}", cfg.port),
+    ];
+    let sec_fetch = headers.get("sec-fetch-site").map(|s| s.as_str()).unwrap_or("");
+    let ctype = headers.get("content-type").map(|s| s.as_str()).unwrap_or("");
+    let token = headers.get("x-ddp-token").map(|s| s.as_str()).unwrap_or("");
+
+    if !allowed_origins.iter().any(|o| o.eq_ignore_ascii_case(origin))
+        || sec_fetch != "same-origin"
+        || !ctype.starts_with("application/json")
+        || token != cfg.csrf_token
+    {
+        write_response(
+            stream,
+            "403 Forbidden",
+            "application/json",
+            br#"{"error":"CSRF policy check failed"}"#,
+        )?;
+        return Ok(None);
+    }
+
+    let content_len: usize = match headers.get("content-length") {
+        None => 0,
+        Some(s) => match s.parse::<usize>() {
+            Ok(n) if n <= 64 * 1024 => n,
+            Ok(_) => {
+                write_response(
+                    stream,
+                    "413 Payload Too Large",
+                    "application/json",
+                    br#"{"error":"Payload too large"}"#,
+                )?;
+                return Ok(None);
+            }
+            Err(_) => {
+                write_response(
+                    stream,
+                    "400 Bad Request",
+                    "application/json",
+                    br#"{"error":"Invalid Content-Length"}"#,
+                )?;
+                return Ok(None);
+            }
+        },
+    };
+    let mut body_buf = vec![0u8; content_len];
+    reader.read_exact(&mut body_buf)?;
+    Ok(Some(serde_json::from_slice(&body_buf).unwrap_or(Value::Null)))
 }
 
 const MAX_BLOB_TEXT_PREVIEW_BYTES: usize = 2 * 1024 * 1024;
@@ -747,10 +803,22 @@ fn build_graph_json(target: &Path, is_runtime: bool, read_only: bool) -> Result<
         })
         .collect();
 
+    let slice_targets: Vec<String> = get_meta(&conn, "targets")?
+        .and_then(|raw| serde_json::from_str::<Vec<String>>(&raw).ok())
+        .unwrap_or_default();
+    let human_key_mode = if read_only || !is_runtime {
+        "read-only"
+    } else {
+        crate::ops::detect_human_key_mode(target)
+    };
+
     Ok(json!({
+        "verified": true,
         "read_only": read_only,
         "export_mode": export_mode,
         "head_seq": head_seq,
+        "slice_targets": slice_targets,
+        "human_key_mode": human_key_mode,
         "human_key_encrypted": is_human_key_encrypted(target, is_runtime, read_only),
         "chain_id": state.bootstrap.as_ref().map(|b| b.chain_id.clone()),
         "nodes": nodes,

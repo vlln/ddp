@@ -113,8 +113,40 @@ pub fn load_role_key(project_root: &Path, name: &str, passphrase: Option<&str>) 
 
 pub fn load_role_pubkey(project_root: &Path, name: &str) -> Result<PubKey32> {
     verify_ddp_dir_no_symlinks(project_root)?;
-    let p = keys_dir(project_root).join(format!("{name}.key"));
-    load_pubkey_from_file(&p)
+    let kp = keys_dir(project_root).join(format!("{name}.key"));
+    if kp.is_file() {
+        return load_pubkey_from_file(&kp);
+    }
+    let pub_p = keys_dir(project_root).join(format!("{name}.pub"));
+    if pub_p.is_file() {
+        let raw = fs::read_to_string(&pub_p)?;
+        return crate::crypto::decode_hex32(raw.trim());
+    }
+    load_pubkey_from_file(&kp)
+}
+
+/// Report the human key custody mode for a project root.
+pub fn detect_human_key_mode(project_root: &Path) -> &'static str {
+    let kdir = keys_dir(project_root);
+    let key_path = kdir.join("human.key");
+    if key_path.is_file() {
+        if let Ok(mut f) = crate::path_safety::open_key_file_nofollow(&key_path) {
+            let mut data = Vec::new();
+            if std::io::Read::read_to_end(&mut f, &mut data).is_ok() {
+                if let Ok(crate::crypto::StoredKey::Encrypted { .. }) =
+                    serde_json::from_slice::<crate::crypto::StoredKey>(&data)
+                {
+                    return "local-encrypted";
+                }
+            }
+        }
+        return "local-plaintext";
+    }
+    if kdir.join("human.pub").is_file() || chain_db_path(project_root).is_file() {
+        "offline-external"
+    } else {
+        "absent"
+    }
 }
 
 pub enum ExtraBlob {
@@ -320,6 +352,8 @@ pub fn start_project(
     let chain_id = format!("ddp-{}", random_hex16());
     let host_pk_hex = hex_encode(host_sk.verifying_key().as_bytes());
     let human_pk_hex = hex_encode(human_sk.verifying_key().as_bytes());
+    // Persist human.pub so the compute node retains the human public key even if human.key is moved offline.
+    let _ = fs::write(kdir.join("human.pub"), format!("{human_pk_hex}\n"));
     let agent_pk_hex = hex_encode(agent_sk.verifying_key().as_bytes());
     let env_pk_hex = hex_encode(env_sk.verifying_key().as_bytes());
 
@@ -654,3 +688,311 @@ pub fn gc_orphan_blobs(repo_root: &Path, dry_run: bool) -> Result<GcReport> {
 
 
 pub use crate::slice::{export_causal_slice, SliceExportReport};
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct PreparedApproval {
+    pub version: u32,
+    pub chain_id: String,
+    pub next_seq: i64,
+    pub prev: String,
+    pub writer: String,
+    pub scope: String,
+    pub gate_seq: i64,
+    pub gate_instructions: Option<String>,
+    pub decision: String,
+    pub note: Option<String>,
+    pub body: Value,
+    pub body_hash: String,
+    pub refs: Vec<String>,
+    pub sign_frame_hex: String,
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct SignedApproval {
+    pub request: PreparedApproval,
+    pub sig: String,
+}
+
+fn decode_hex64(s: &str) -> Result<crate::crypto::Sig64> {
+    let raw = hex::decode(s)
+        .map_err(|e| DdpError::InvalidInput(format!("invalid 128-hex signature: {e}")))?;
+    if raw.len() != 64 {
+        return Err(DdpError::InvalidInput(format!(
+            "expected 64-byte signature, got {} bytes",
+            raw.len()
+        )));
+    }
+    let mut out = [0u8; 64];
+    out.copy_from_slice(&raw);
+    Ok(out)
+}
+
+fn resolve_onchain_human_pubkey(project_root: &Path, state: &StateView) -> Result<PubKey32> {
+    if let Ok(pk) = load_role_pubkey(project_root, "human") {
+        if state.roles.get(&pk) == Some(&crate::layer2::Role::Human) {
+            return Ok(pk);
+        }
+    }
+    let human_pks: Vec<PubKey32> = state
+        .roles
+        .iter()
+        .filter_map(|(pk, role)| {
+            if *role == crate::layer2::Role::Human {
+                Some(*pk)
+            } else {
+                None
+            }
+        })
+        .collect();
+    if human_pks.len() == 1 {
+        Ok(human_pks[0])
+    } else {
+        Err(DdpError::InvalidInput(
+            "could not uniquely resolve human public key from .ddp/keys/ or chain state".into(),
+        ))
+    }
+}
+
+/// Prepare an unsigned human gate approval envelope on a compute node without accessing `human.key`.
+pub fn prepare_gate_approval(
+    project_root: &Path,
+    scope_coord: Option<&str>,
+    decision: &str,
+    note: Option<&str>,
+) -> Result<PreparedApproval> {
+    if decision != "approved" && decision != "rejected" {
+        return Err(DdpError::InvalidInput(
+            "decision must be 'approved' or 'rejected'".into(),
+        ));
+    }
+    let (state, records) = load_verified_runtime_state(project_root)?;
+    let pending: Vec<_> = state
+        .gates()
+        .into_iter()
+        .filter(|g| g.status == "pending")
+        .collect();
+    if pending.is_empty() {
+        return Err(DdpError::InvalidInput(
+            "no pending human approval gates".into(),
+        ));
+    }
+    let gate = match scope_coord {
+        Some(s) => {
+            let resolved = hex_encode(&state.resolve_coord(s)?);
+            pending
+                .into_iter()
+                .find(|g| g.scope == resolved)
+                .ok_or_else(|| {
+                    DdpError::InvalidInput(format!("scope {s} is not a pending human gate"))
+                })?
+        }
+        None => {
+            if pending.len() == 1 {
+                pending.into_iter().next().unwrap()
+            } else {
+                return Err(DdpError::InvalidInput(
+                    "multiple pending gates; specify --scope explicitly".into(),
+                ));
+            }
+        }
+    };
+
+    let human_pk = resolve_onchain_human_pubkey(project_root, &state)?;
+    let head = records
+        .last()
+        .ok_or_else(|| DdpError::NotStarted("chain has no records".into()))?;
+    let chain_id = state
+        .bootstrap
+        .as_ref()
+        .map(|b| b.chain_id.clone())
+        .ok_or_else(|| DdpError::Layer2("missing chain_id in bootstrap".into()))?;
+
+    let mut meta = serde_json::Map::new();
+    meta.insert("gate_decision".into(), json!(decision));
+    if let Some(n) = note {
+        meta.insert("note".into(), json!(n));
+    }
+    let body = json!({
+        "op": "deliver",
+        "scope": gate.scope,
+        "meta": meta
+    });
+    let body_bytes = serde_json::to_vec(&body)
+        .map_err(|e| DdpError::InvalidInput(format!("failed to serialize body: {e}")))?;
+    let body_hash = sha256(&body_bytes);
+    let frame = crate::crypto::build_sign_frame(&head.record_hash, &human_pk, &body_hash, &[])?;
+
+    Ok(PreparedApproval {
+        version: 1,
+        chain_id,
+        next_seq: head.seq + 1,
+        prev: hex_encode(&head.record_hash),
+        writer: hex_encode(&human_pk),
+        scope: gate.scope,
+        gate_seq: gate.seq,
+        gate_instructions: gate.instructions,
+        decision: decision.to_string(),
+        note: note.map(|s| s.to_string()),
+        body,
+        body_hash: hex_encode(&body_hash),
+        refs: Vec::new(),
+        sign_frame_hex: hex_encode(&frame),
+    })
+}
+
+/// Sign a prepared approval envelope completely offline using a local `human.key`.
+pub fn sign_prepared_approval(
+    req: &PreparedApproval,
+    key_path: &Path,
+    passphrase: Option<&str>,
+) -> Result<SignedApproval> {
+    if req.version != 1 {
+        return Err(DdpError::InvalidInput(format!(
+            "unsupported prepared approval version: {}",
+            req.version
+        )));
+    }
+    let body_bytes = serde_json::to_vec(&req.body)
+        .map_err(|e| DdpError::InvalidInput(format!("failed to serialize body: {e}")))?;
+    let computed_body_hash = sha256(&body_bytes);
+    let declared_body_hash = crate::crypto::decode_hex32(&req.body_hash)?;
+    if computed_body_hash != declared_body_hash {
+        return Err(DdpError::InvalidInput(
+            "prepared approval body_hash mismatch against body JSON".into(),
+        ));
+    }
+    let prev = crate::crypto::decode_hex32(&req.prev)?;
+    let writer = crate::crypto::decode_hex32(&req.writer)?;
+    let mut refs = Vec::with_capacity(req.refs.len());
+    for r in &req.refs {
+        refs.push(crate::crypto::decode_hex32(r)?);
+    }
+    let expected_frame = crate::crypto::build_sign_frame(&prev, &writer, &computed_body_hash, &refs)?;
+    if hex_encode(&expected_frame) != req.sign_frame_hex {
+        return Err(DdpError::InvalidInput(
+            "prepared approval sign_frame_hex does not match canonical Layer 1 frame".into(),
+        ));
+    }
+    let sk = load_key_file(key_path, passphrase)?;
+    if sk.verifying_key().to_bytes() != writer {
+        return Err(DdpError::InvalidInput(
+            "signing key public key does not match request writer".into(),
+        ));
+    }
+    let sig = crate::crypto::sign_frame(&sk, &expected_frame);
+    Ok(SignedApproval {
+        request: req.clone(),
+        sig: hex_encode(&sig),
+    })
+}
+
+/// Verify an offline-signed human gate approval and commit it atomically without touching `human.key`.
+pub fn apply_signed_approval(
+    project_root: &Path,
+    signed: &SignedApproval,
+) -> Result<(i64, Hash32)> {
+    verify_ddp_dir_no_symlinks(project_root)?;
+    let req = &signed.request;
+    if req.version != 1 {
+        return Err(DdpError::InvalidInput(format!(
+            "unsupported signed approval version: {}",
+            req.version
+        )));
+    }
+    let body_bytes = serde_json::to_vec(&req.body)
+        .map_err(|e| DdpError::InvalidInput(format!("failed to serialize body: {e}")))?;
+    let body_hash = sha256(&body_bytes);
+    if body_hash != crate::crypto::decode_hex32(&req.body_hash)? {
+        return Err(DdpError::InvalidInput(
+            "signed approval body_hash mismatch".into(),
+        ));
+    }
+    let (parsed_val, parsed_op) = parse_body_op(&body_bytes)?;
+    if !matches!(parsed_op, ParsedOp::Deliver { .. }) {
+        return Err(DdpError::InvalidInput(
+            "signed approval body must be a deliver operation".into(),
+        ));
+    }
+    let prev = crate::crypto::decode_hex32(&req.prev)?;
+    let writer = crate::crypto::decode_hex32(&req.writer)?;
+    let mut raw_refs = Vec::with_capacity(req.refs.len());
+    for r in &req.refs {
+        raw_refs.push(crate::crypto::decode_hex32(r)?);
+    }
+    let refs = normalize_refs(raw_refs)?;
+    let sig = decode_hex64(&signed.sig)?;
+
+    let frame = crate::crypto::build_sign_frame(&prev, &writer, &body_hash, &refs)?;
+    if hex_encode(&frame) != req.sign_frame_hex {
+        return Err(DdpError::InvalidInput(
+            "signed approval sign_frame_hex mismatch".into(),
+        ));
+    }
+    // RFC 8032 strict Ed25519 signature verification before acquiring write lock
+    crate::crypto::verify_sig_strict(&writer, &frame, &sig)?;
+
+    let _lock = CommitLock::acquire(project_root)?;
+    let mut conn = open_runtime_rw(project_root)?;
+    let blobs_dir = blobs_dir_path(project_root);
+    let reg = project_registry(Some(project_root));
+
+    let records = load_all_records(&conn)?;
+    let chain_id = get_meta(&conn, "chain_id")?;
+    if chain_id.as_deref() != Some(req.chain_id.as_str()) {
+        return Err(DdpError::InvalidInput(format!(
+            "signed approval chain_id mismatch (expected {:?}, got {})",
+            chain_id, req.chain_id
+        )));
+    }
+    let pre_state = replay_and_verify_l2_l3(&records, &conn, Some(&blobs_dir), &reg, chain_id.as_deref())?;
+    if pre_state.roles.get(&writer) != Some(&crate::layer2::Role::Human) {
+        return Err(DdpError::Layer2(
+            "signed approval writer is not registered as human role".into(),
+        ));
+    }
+    let (cur_seq, cur_head) = get_head(&conn)?
+        .ok_or_else(|| DdpError::NotStarted("chain has no records".into()))?;
+    if cur_seq + 1 != req.next_seq || cur_head != prev {
+        return Err(DdpError::InvalidInput(format!(
+            "stale approval request: chain head advanced (expected seq={}, prev={}; current head seq={}, hash={}); re-run --prepare",
+            req.next_seq - 1,
+            req.prev,
+            cur_seq,
+            hex_encode(&cur_head)
+        )));
+    }
+
+    let record_hash = crate::crypto::compute_record_hash(&frame, &sig);
+    let rec = crate::layer1::RecordRow {
+        seq: req.next_seq,
+        record_hash,
+        prev,
+        writer,
+        body: body_hash,
+        refs,
+        sig,
+    };
+
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let mut next_state = pre_state.clone();
+    validate_and_apply_layer2(
+        &mut next_state,
+        &rec,
+        &parsed_op,
+        false,
+        Some((&tx, Some(&blobs_dir))),
+    )?;
+    run_layer3_stack_with_bytes(
+        &pre_state,
+        &rec,
+        &parsed_val,
+        Some(&body_bytes),
+        &parsed_op,
+        &reg,
+        &tx,
+        Some(&blobs_dir),
+    )?;
+    insert_record_in_tx(&tx, &rec, &body_bytes, None)?;
+    tx.commit()?;
+    Ok((rec.seq, rec.record_hash))
+}

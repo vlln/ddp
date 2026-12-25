@@ -75,9 +75,12 @@ tr.diff-same td{color:#94a3b8}
 <header>
   <h2>DDP v2 Decision DAG</h2>
   <div class="hdr-meta">
+    <span id="verifyBadge" class="pill rw hidden">L1/L2/L3 verified</span>
+    <span id="sliceBadge" class="pill hidden">slice</span>
     <span id="chainIdBadge" class="pill">chain: ...</span>
     <span id="modeBadge" class="pill">mode: ...</span>
     <span id="encBadge" class="pill enc hidden">Encrypted human.key</span>
+    <span id="offlineBadge" class="pill enc hidden">Offline human.key</span>
   </div>
 </header>
 <div id="main">
@@ -134,6 +137,21 @@ tr.diff-same td{color:#94a3b8}
   </div>
 </div>
 
+<div id="offlineModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="offlineModalTitle">
+  <div class="modal-card" style="width:560px">
+    <h3 id="offlineModalTitle">Off-Host Human Approval Signature</h3>
+    <p id="offlineModalDesc">Copy the unsigned approval JSON below, sign it on your trusted machine with <code>ddp approve --sign - --key ~/.ddp/human.key</code>, and paste the signed JSON back.</p>
+    <div id="offlineError" class="modal-err"></div>
+    <textarea id="offlineReqJson" readonly rows="6" style="width:100%;background:#0f172a;color:#cbd5e1;border:1px solid #475569;border-radius:6px;padding:8px;font-family:ui-monospace,monospace;font-size:11px;margin-bottom:8px"></textarea>
+    <textarea id="offlineSignedJson" rows="6" placeholder="Paste SignedApproval JSON here..." style="width:100%;background:#0f172a;color:#f8fafc;border:1px solid #475569;border-radius:6px;padding:8px;font-family:ui-monospace,monospace;font-size:11px;margin-bottom:10px"></textarea>
+    <div class="modal-actions">
+      <button id="offlineCopy">Copy Request</button>
+      <button id="offlineCancel">Cancel</button>
+      <button id="offlineApply" class="approve">Verify &amp; Commit</button>
+    </div>
+  </div>
+</div>
+
 <script>
 const TOKEN = "__DDP_CSRF_TOKEN__";
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -158,12 +176,23 @@ async function load() {
 
 function updateHeaderBadges() {
   if (!DATA) return;
+  const vb = document.getElementById('verifyBadge');
+  vb.classList.toggle('hidden', !DATA.verified);
+  const sb = document.getElementById('sliceBadge');
+  const isSlice = DATA.export_mode === 'slice';
+  sb.classList.toggle('hidden', !isSlice);
+  if (isSlice) {
+    const cnt = (DATA.slice_targets || []).length;
+    sb.textContent = `slice: ${cnt} target(s)`;
+  }
   document.getElementById('chainIdBadge').textContent = `chain: ${DATA.chain_id || 'unknown'}`;
   const mb = document.getElementById('modeBadge');
-  mb.textContent = DATA.read_only ? 'mode: read-only' : 'mode: runtime';
+  mb.textContent = DATA.read_only ? `mode: read-only (${DATA.export_mode || 'bundle'})` : 'mode: runtime';
   mb.className = 'pill ' + (DATA.read_only ? 'ro' : 'rw');
   const eb = document.getElementById('encBadge');
   eb.classList.toggle('hidden', !DATA.human_key_encrypted);
+  const ob = document.getElementById('offlineBadge');
+  ob.classList.toggle('hidden', DATA.human_key_mode !== 'offline-external');
 }
 
 function makeBadge(text, extraClass) {
@@ -666,7 +695,62 @@ function closePassModal() {
   document.getElementById('passModal').classList.add('hidden');
 }
 
+function closeOfflineModal() {
+  document.getElementById('offlineError').textContent = '';
+  document.getElementById('offlineReqJson').value = '';
+  document.getElementById('offlineSignedJson').value = '';
+  document.getElementById('offlineModal').classList.add('hidden');
+}
+
+async function openOfflineModal(scope, decision) {
+  const r = await fetch('/api/approve/prepare', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-DDP-Token': TOKEN },
+    body: JSON.stringify({ scope, decision })
+  });
+  const j = await r.json();
+  if (!r.ok) {
+    alert(j.error || 'failed to prepare approval request');
+    return;
+  }
+  document.getElementById('offlineError').textContent = '';
+  document.getElementById('offlineReqJson').value = JSON.stringify(j, null, 2);
+  document.getElementById('offlineSignedJson').value = '';
+  document.getElementById('offlineModal').classList.remove('hidden');
+}
+
+async function submitOfflineSigned() {
+  const raw = document.getElementById('offlineSignedJson').value.trim();
+  if (!raw) {
+    document.getElementById('offlineError').textContent = 'Paste the SignedApproval JSON first.';
+    return;
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(raw);
+  } catch (e) {
+    document.getElementById('offlineError').textContent = 'Invalid JSON: ' + e.message;
+    return;
+  }
+  const r = await fetch('/api/approve/apply-sig', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-DDP-Token': TOKEN },
+    body: JSON.stringify(parsed)
+  });
+  const j = await r.json();
+  if (!r.ok) {
+    document.getElementById('offlineError').textContent = j.error || 'failed to apply signature';
+    return;
+  }
+  closeOfflineModal();
+  load();
+}
+
 async function decide(scope, decision, passphrase) {
+  if (DATA && DATA.human_key_mode === 'offline-external') {
+    await openOfflineModal(scope, decision);
+    return;
+  }
   if (DATA && DATA.human_key_encrypted && passphrase === undefined) {
     openPassModal(scope, decision, '');
     return;
@@ -701,6 +785,14 @@ document.getElementById('btnClearAB').addEventListener('click', () => {
   if (ACTIVE_TAB === 'diff') renderDiff();
 });
 document.getElementById('passCancel').addEventListener('click', closePassModal);
+document.getElementById('offlineCancel').addEventListener('click', closeOfflineModal);
+document.getElementById('offlineApply').addEventListener('click', submitOfflineSigned);
+document.getElementById('offlineCopy').addEventListener('click', () => {
+  const el = document.getElementById('offlineReqJson');
+  if (navigator.clipboard && el.value) {
+    navigator.clipboard.writeText(el.value).catch(() => {});
+  }
+});
 document.getElementById('passConfirm').addEventListener('click', () => {
   if (!PENDING_DECISION) return;
   const inp = document.getElementById('passInput');

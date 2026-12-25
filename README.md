@@ -88,7 +88,8 @@ ddp start --input README.md --checker ooda --checker code-audit
   - `ddp init --strict` 自动探测当前项目 Agent（`.claude` / `.gemini` / `.codex` / `.cursor`）并为 Claude Code（`PreToolUse`）与 Gemini CLI（`BeforeTool`）注册原生零依赖二进制钩子 `ddp hook claude` / `ddp hook gemini`（自动清理旧版 `.ddp/hooks/deny-gate.sh`）与托管 `SKILL.md`（含外部 Checker 契约、OODA 循环与多轮迭代交付纪律），支持回滚、`--dry-run` 预览与 `--uninstall` 清理；
   - `ddp_list` / `ddp_read` / `ddp_exec` 严格校验分页与超时参数边界（防 `limit=0` 死循环与整数截断），支持 `kind` / `exclude_logs` 过滤与 PNG/JPEG/WebP/GIF 图片读取；
   - `.ddp/keys/` 与单个 `*.key` 加载时强制 `O_NOFOLLOW` + `0700`/`0600` 校验；`ddp approve` 支持 `--passphrase-stdin`、`DDP_PASSPHRASE` 与 Unix TTY 无回显口令输入；
-  - `ddp ui` 提供本地只读 SSE、交互式 SVG DAG 拓扑图、`/api/blob/<hash>` 安全预览（`nosniff` + `CSP: default-src 'none'; sandbox`、HTML/SVG 中和）、双节点并排 Diff、切片包强制只读与加密 `human.key` 弹窗审批。
+  - **零信任离机 Human 审批**：计算节点可移走 `human.key` 仅保留 `human.pub`（`ddp doctor` 标为 `offline-external`），通过 `ddp approve --prepare | ddp approve --sign - --key ~/.ddp/human.key | ddp approve --apply-sig -` 或 `ddp ui` 离机弹窗完成跨机审批，人类私钥零字节离开可信设备；
+  - `ddp ui` 支持 `--port 0` 自动选端口、顶栏 L1/L2/L3 验签与切片徽章、本地只读 SSE、交互式 SVG DAG 拓扑图、`/api/blob/<hash>` 安全预览（`nosniff` + `CSP: default-src 'none'; sandbox`、HTML/SVG 中和）、双节点并排 Diff、切片包强制只读与加密/离机 `human.key` 弹窗审批。
 - **形式化验证与质量门禁**：
   - **无界归纳证明**：[`docs/06-formal-guarantees.md`](docs/06-formal-guarantees.md) 证明切片重放等价性（及 `spine` 不抗隐瞒的反面边界）、权限与规则单调性、在线/离线等价与围栏至多一次提交。
   - **TLA+ / TLC 穷举检验与 Trace Checking**：[`formal/`](formal/README.md) 包含 `DDPLayer2Slice`（30,609 状态）、`DDPFenceCrash`（1,918 状态）、防伪绿色变异校准与 Rust → TLC 轨迹校验（`scripts/trace-check.py`）。

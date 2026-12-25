@@ -124,15 +124,15 @@ pub enum Commands {
         #[arg(last = true, required = true)]
         cmd: Vec<String>,
     },
-    /// Approve or reject pending Human Approval Gates (human lane only).
+    /// Approve or reject pending Human Approval Gates (local or off-host signing).
     Approve {
         /// Project root directory containing .ddp/chain.ddp.
         #[arg(default_value = ".")]
         root: PathBuf,
-        /// Pending Gate coordinate (#seq or 64-hex); interactive if omitted.
+        /// Pending Gate coordinate (#seq or 64-hex); defaults to sole pending gate.
         #[arg(long = "scope")]
         scope: Option<String>,
-        /// Gate decision: `approved` or `rejected`; interactive if omitted.
+        /// Gate decision: `approved` or `rejected`.
         #[arg(long = "decision")]
         decision: Option<String>,
         /// Passphrase for encrypted human.key (prefer --passphrase-stdin or DDP_PASSPHRASE).
@@ -144,6 +144,18 @@ pub enum Commands {
         /// Optional human approval/rejection note stored in deliver.meta.note.
         #[arg(long = "note")]
         note: Option<String>,
+        /// Export an unsigned approval request JSON for off-host signing (no human.key needed).
+        #[arg(long = "prepare", conflicts_with_all = ["sign", "apply_sig"])]
+        prepare: bool,
+        /// Sign a prepared approval request JSON file (or `-` for stdin) offline using --key.
+        #[arg(long = "sign", conflicts_with_all = ["prepare", "apply_sig"])]
+        sign: Option<PathBuf>,
+        /// Path to offline human.key file (required with --sign).
+        #[arg(long = "key")]
+        key: Option<PathBuf>,
+        /// Verify and commit a signed approval JSON file (or `-` for stdin) without local human.key.
+        #[arg(long = "apply-sig", conflicts_with_all = ["prepare", "sign"])]
+        apply_sig: Option<PathBuf>,
     },
     /// [ops] Inspect or resolve uncertain execution crash-fence entries.
     Fence {
@@ -408,8 +420,62 @@ pub fn run_cli() -> Result<()> {
             passphrase,
             passphrase_stdin,
             note,
+            prepare,
+            sign,
+            key,
+            apply_sig,
         } => {
+            if let Some(req_path) = sign {
+                let key_path = key.ok_or_else(|| {
+                    DdpError::InvalidInput("--sign requires --key <path/to/human.key>".into())
+                })?;
+                let reading_stdin = req_path.as_os_str() == "-";
+                if reading_stdin && passphrase_stdin {
+                    return Err(DdpError::InvalidInput(
+                        "cannot read both --sign - and --passphrase-stdin from stdin; pass a file path to --sign or use DDP_PASSPHRASE".into(),
+                    ));
+                }
+                let raw = read_file_or_stdin(&req_path)?;
+                let req: crate::ops::PreparedApproval = serde_json::from_slice(&raw)
+                    .map_err(|e| DdpError::InvalidInput(format!("invalid prepared approval JSON: {e}")))?;
+                let resolved_pass = resolve_key_passphrase(&key_path, passphrase, passphrase_stdin)?;
+                let signed = crate::ops::sign_prepared_approval(&req, &key_path, resolved_pass.as_deref())?;
+                println!("{}", serde_json::to_string_pretty(&signed).unwrap());
+                return Ok(());
+            }
+
             let proj = find_project_root(&root)?;
+            if prepare {
+                let dec = decision.ok_or_else(|| {
+                    DdpError::InvalidInput("--prepare requires --decision approved|rejected".into())
+                })?;
+                let req = crate::ops::prepare_gate_approval(
+                    &proj,
+                    scope.as_deref(),
+                    &dec,
+                    note.as_deref(),
+                )?;
+                println!("{}", serde_json::to_string_pretty(&req).unwrap());
+                return Ok(());
+            }
+            if let Some(sig_path) = apply_sig {
+                let raw = read_file_or_stdin(&sig_path)?;
+                let signed: crate::ops::SignedApproval = serde_json::from_slice(&raw)
+                    .map_err(|e| DdpError::InvalidInput(format!("invalid signed approval JSON: {e}")))?;
+                let (seq, rh) = crate::ops::apply_signed_approval(&proj, &signed)?;
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&json!({
+                        "ok": true,
+                        "seq": format!("#{seq}"),
+                        "coord": hex_encode(&rh),
+                        "gate_decision": signed.request.decision,
+                        "mode": "offline-external"
+                    }))
+                    .unwrap()
+                );
+                return Ok(());
+            }
             let (state, _) = load_verified_runtime_state(&proj)?;
             let pending: Vec<_> = state
                 .gates()
@@ -629,11 +695,13 @@ pub fn run_cli() -> Result<()> {
             let (manifest_status, drifted_paths) = crate::harness::probe_manifest_drift(&root);
             let (sandbox_info, _legacy_sandbox) = probe_linux_sandbox();
             let checker_sandbox = crate::layer3::probe_checker_sandbox_level();
+            let human_key_mode = crate::ops::detect_human_key_mode(&root);
             let report = json!({
                 "ok": ddp_ok && keys_ok && manifest_status != "drifted",
                 "ddp_dir_safe": ddp_ok,
                 "keys_ok": keys_ok,
                 "bad_key_files": bad_key_files,
+                "human_key_mode": human_key_mode,
                 "chain_started": chain_present,
                 "ficlone_supported": ficlone_supported,
                 "manifest_status": manifest_status,
@@ -660,8 +728,27 @@ pub fn run_cli() -> Result<()> {
 }
 
 
+fn read_file_or_stdin(path: &Path) -> Result<Vec<u8>> {
+    if path.as_os_str() == "-" {
+        let mut buf = Vec::new();
+        io::Read::read_to_end(&mut io::stdin(), &mut buf)?;
+        Ok(buf)
+    } else {
+        Ok(fs::read(path)?)
+    }
+}
+
 fn resolve_approve_passphrase(
     proj: &Path,
+    passphrase: Option<String>,
+    passphrase_stdin: bool,
+) -> Result<Option<String>> {
+    let key_path = proj.join(".ddp").join("keys").join("human.key");
+    resolve_key_passphrase(&key_path, passphrase, passphrase_stdin)
+}
+
+fn resolve_key_passphrase(
+    key_path: &Path,
     passphrase: Option<String>,
     passphrase_stdin: bool,
 ) -> Result<Option<String>> {
@@ -680,8 +767,7 @@ fn resolve_approve_passphrase(
     if let Ok(env_pw) = std::env::var("DDP_PASSPHRASE") {
         return Ok(Some(env_pw));
     }
-    let key_path = proj.join(".ddp").join("keys").join("human.key");
-    if is_key_file_encrypted(&key_path) && unsafe { libc::isatty(libc::STDIN_FILENO) == 1 } {
+    if is_key_file_encrypted(key_path) && unsafe { libc::isatty(libc::STDIN_FILENO) == 1 } {
         let pw = prompt_passphrase_noecho("Passphrase for human.key: ")?;
         return Ok(Some(pw));
     }

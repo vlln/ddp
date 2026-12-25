@@ -361,3 +361,224 @@ fn ui_encrypted_human_key_approval_flow() {
     assert_eq!(gates.len(), 1);
     assert_eq!(gates[0].status, "approved");
 }
+
+#[test]
+fn offhost_human_approval_e2e_adversarial_and_ui_port_zero() {
+    let compute_dir = tempfile::tempdir().unwrap();
+    let laptop_dir = tempfile::tempdir().unwrap();
+    let root = compute_dir.path();
+    fs::write(root.join("data.txt"), b"experiment-input").unwrap();
+
+    let passphrase = "laptop-only-passphrase";
+    let start = start_project(
+        root,
+        &["data.txt".to_string()],
+        &["ooda".to_string()],
+        "default",
+        Some("Run off-host gate test"),
+        Some(passphrase),
+    )
+    .unwrap();
+
+    // Move human.key off the compute node to the trusted laptop; keep only human.pub on compute node
+    let node_human_key = root.join(".ddp/keys/human.key");
+    let laptop_human_key = laptop_dir.path().join("human.key");
+    fs::copy(&node_human_key, &laptop_human_key).unwrap();
+    fs::remove_file(&node_human_key).unwrap();
+    assert!(!node_human_key.exists());
+    assert!(root.join(".ddp/keys/human.pub").is_file());
+
+    // Doctor must report ok=true and human_key_mode=offline-external
+    let doc = Command::new(bin())
+        .args(["doctor", root.to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert!(doc.status.success());
+    let doc_json: Value = serde_json::from_slice(&doc.stdout).unwrap();
+    assert_eq!(doc_json["ok"], true);
+    assert_eq!(doc_json["human_key_mode"], "offline-external");
+
+    // Agent opens a pending human gate
+    let agent_sk = ddp::ops::load_role_key(root, "agent", None).unwrap();
+    let human_pk_hex = hex_encode(&ddp::ops::load_role_pubkey(root, "human").unwrap());
+    let gate_body = json!({
+        "op": "submit",
+        "parent_scope": start.task_scope_hash,
+        "to": human_pk_hex,
+        "rule": [],
+        "contract": { "outputs": ["**"], "required": [], "allow_passthrough": false },
+        "meta": { "instructions": "Approve GPU deployment" }
+    });
+    ddp::ops::append_record_locked(root, &agent_sk, &gate_body, vec![], vec![], false, false).unwrap();
+
+    // Direct local approve on compute node MUST fail because human.key is absent
+    let local_fail = Command::new(bin())
+        .args(["approve", root.to_str().unwrap(), "--decision", "approved"])
+        .output()
+        .unwrap();
+    assert!(!local_fail.status.success(), "compute node without human.key must not approve locally");
+
+    // Step 1: Compute node prepares unsigned approval JSON
+    let prep = Command::new(bin())
+        .args([
+            "approve",
+            root.to_str().unwrap(),
+            "--decision",
+            "approved",
+            "--note",
+            "verified on laptop",
+            "--prepare",
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        prep.status.success(),
+        "--prepare failed: {}",
+        String::from_utf8_lossy(&prep.stderr)
+    );
+    let prep_bytes = prep.stdout.clone();
+    let mut tampered_prep: Value = serde_json::from_slice(&prep_bytes).unwrap();
+
+    // Adversarial A: tampered body rejected by offline --sign
+    tampered_prep["body"]["meta"]["gate_decision"] = json!("rejected");
+    let mut bad_sign = Command::new(bin())
+        .env("DDP_PASSPHRASE", passphrase)
+        .args(["approve", "--sign", "-", "--key", laptop_human_key.to_str().unwrap()])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    bad_sign
+        .stdin
+        .as_mut()
+        .unwrap()
+        .write_all(&serde_json::to_vec(&tampered_prep).unwrap())
+        .unwrap();
+    let bad_sign_out = bad_sign.wait_with_output().unwrap();
+    assert!(!bad_sign_out.status.success(), "tampered body must be rejected by --sign");
+
+    // Adversarial B: wrong key rejected by offline --sign
+    let wrong_key = laptop_dir.path().join("wrong.key");
+    let wrong_sk = ddp::crypto::generate_keypair();
+    ddp::crypto::save_key_file(&wrong_key, &wrong_sk, None).unwrap();
+    let mut wrong_sign = Command::new(bin())
+        .args(["approve", "--sign", "-", "--key", wrong_key.to_str().unwrap()])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    wrong_sign.stdin.as_mut().unwrap().write_all(&prep_bytes).unwrap();
+    let wrong_sign_out = wrong_sign.wait_with_output().unwrap();
+    assert!(!wrong_sign_out.status.success(), "wrong signing key must be rejected");
+
+    // Step 2: Trusted laptop signs prepared approval via stdin pipe
+    let mut sign_child = Command::new(bin())
+        .env("DDP_PASSPHRASE", passphrase)
+        .args(["approve", "--sign", "-", "--key", laptop_human_key.to_str().unwrap()])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    sign_child.stdin.as_mut().unwrap().write_all(&prep_bytes).unwrap();
+    let sign_out = sign_child.wait_with_output().unwrap();
+    assert!(
+        sign_out.status.success(),
+        "--sign failed: {}",
+        String::from_utf8_lossy(&sign_out.stderr)
+    );
+    let signed_bytes = sign_out.stdout.clone();
+
+    // Adversarial C: 1-byte tampered signature rejected by --apply-sig
+    let mut bad_sig_val: Value = serde_json::from_slice(&signed_bytes).unwrap();
+    let orig_sig = bad_sig_val["sig"].as_str().unwrap().to_string();
+    let flipped = if orig_sig.starts_with('0') {
+        format!("1{}", &orig_sig[1..])
+    } else {
+        format!("0{}", &orig_sig[1..])
+    };
+    bad_sig_val["sig"] = json!(flipped);
+    let mut bad_apply = Command::new(bin())
+        .args(["approve", root.to_str().unwrap(), "--apply-sig", "-"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    bad_apply
+        .stdin
+        .as_mut()
+        .unwrap()
+        .write_all(&serde_json::to_vec(&bad_sig_val).unwrap())
+        .unwrap();
+    let bad_apply_out = bad_apply.wait_with_output().unwrap();
+    assert!(!bad_apply_out.status.success(), "tampered signature must be rejected");
+
+    // Step 3: Compute node verifies and commits the genuine offline signature
+    let mut apply_child = Command::new(bin())
+        .args(["approve", root.to_str().unwrap(), "--apply-sig", "-"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    apply_child.stdin.as_mut().unwrap().write_all(&signed_bytes).unwrap();
+    let apply_out = apply_child.wait_with_output().unwrap();
+    assert!(
+        apply_out.status.success(),
+        "--apply-sig failed: {}",
+        String::from_utf8_lossy(&apply_out.stderr)
+    );
+    let apply_json: Value = serde_json::from_slice(&apply_out.stdout).unwrap();
+    assert_eq!(apply_json["ok"], true);
+    assert_eq!(apply_json["mode"], "offline-external");
+
+    // Adversarial D: Replay of the same signed approval must fail (stale head)
+    let mut replay = Command::new(bin())
+        .args(["approve", root.to_str().unwrap(), "--apply-sig", "-"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    replay.stdin.as_mut().unwrap().write_all(&signed_bytes).unwrap();
+    let replay_out = replay.wait_with_output().unwrap();
+    assert!(!replay_out.status.success(), "replayed signed approval must fail with stale head");
+
+    // Full chain verification passes
+    let (state, _, _) = verify_target_path(root, None, None).unwrap();
+    assert_eq!(state.gates()[0].status, "approved");
+
+    // UI --port 0 dynamically binds an ephemeral port and reports verified + offline-external
+    let mut ui = Command::new(bin())
+        .args(["ui", root.to_str().unwrap(), "--port", "0"])
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut stderr_reader = std::io::BufReader::new(ui.stderr.take().unwrap());
+    let mut line = String::new();
+    std::io::BufRead::read_line(&mut stderr_reader, &mut line).unwrap();
+    let marker = "http://127.0.0.1:";
+    let idx = line.find(marker).expect("expected listening URL in stderr");
+    let port_str: String = line[idx + marker.len()..]
+        .chars()
+        .take_while(|c| c.is_ascii_digit())
+        .collect();
+    let port: u16 = port_str.parse().expect("parse ephemeral port");
+    assert!(port > 0);
+    wait_for_port(port);
+
+    let (hdr, body) = http_raw_bytes(
+        port,
+        &format!("GET /api/graph HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n"),
+    );
+    assert!(hdr.starts_with("HTTP/1.1 200 OK"), "graph hdr: {hdr}");
+    let graph: Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(graph["verified"], true);
+    assert_eq!(graph["human_key_mode"], "offline-external");
+
+    kill_and_wait(ui);
+}
