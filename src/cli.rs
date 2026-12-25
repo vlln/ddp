@@ -31,84 +31,111 @@ pub struct Cli {
 
 #[derive(Subcommand)]
 pub enum Commands {
-    /// Inject MCP config & managed SKILL/Hook blocks for Claude Code / Gemini CLI, or print standard config.
+    /// Inject MCP config, managed SKILL.md, and native Deny Gate hook for your AI agent.
     Init {
-        #[arg(short = 'g', long = "global")]
+        /// Install into user home directory instead of the current project.
+        #[arg(short = 'g', long = "global", conflicts_with = "project")]
         global: bool,
-        #[arg(long = "project")]
+        /// Install into the current project directory (default).
+        #[arg(long = "project", conflicts_with = "global")]
         project: bool,
+        /// Target agent (claude, gemini, codex, cursor). Auto-detected when omitted.
         #[arg(long = "agent")]
         agent: Option<String>,
+        /// Enable strict Deny Gate hook (`ddp hook <agent>`) and strict delivery guard.
         #[arg(long = "strict")]
         strict: bool,
+        /// Active Layer 3 checker IDs to document in managed SKILL.md (defaults to ooda).
         #[arg(long = "checker")]
         checkers: Vec<String>,
+        /// Print standard MCP server JSON snippet to stdout without modifying files.
         #[arg(long = "print-config")]
         print_config: bool,
+        /// Preview planned file changes without writing to disk.
         #[arg(long = "dry-run")]
         dry_run: bool,
+        /// Remove DDP managed blocks, SKILL.md, MCP entry, and hooks.
         #[arg(long = "uninstall")]
         uninstall: bool,
+        /// Overwrite drifted managed blocks inside CLAUDE.md / GEMINI.md.
         #[arg(long = "force")]
         force: bool,
     },
     /// Initialize .ddp/chain.ddp, register initial inputs as human, and submit root task to agent.
     Start {
+        /// Initial input file(s) to register under the genesis human scope (repeatable).
         #[arg(long = "input")]
         inputs: Vec<String>,
+        /// Layer 3 checker IDs to enforce on the root delegation (defaults to ooda).
         #[arg(long = "checker")]
         checkers: Vec<String>,
+        /// Environment profile name recorded in genesis bootstrap metadata.
         #[arg(long = "env", default_value = "default")]
         env: String,
+        /// Optional root task instructions recorded in the initial submit record.
         #[arg(long = "instructions")]
         instructions: Option<String>,
+        /// Optional passphrase to encrypt human.key with Argon2id + ChaCha20-Poly1305.
         #[arg(long = "passphrase")]
         passphrase: Option<String>,
     },
     /// Native pre-tool Deny Gate hook invoked by host agents (Claude Code / Gemini CLI).
+    #[command(hide = true)]
     Hook {
         /// Host agent target: claude, gemini, or deny-gate.
         #[arg(default_value = "claude")]
         agent: String,
     },
-    /// MCP stdio server (agent lane only).
+    /// [agent] Start the stdio MCP server (6 atomic tools, agent lane only).
     Mcp {
         #[command(subcommand)]
         action: McpCmd,
     },
-    /// Controlled execution in wrapper-cow sandbox (1:1 aligned with MCP ddp_exec).
+    /// Run a controlled command in the wrapper-cow sandbox (1:1 aligned with MCP ddp_exec).
     Exec {
+        /// Active delegation scope coordinate (#seq or 64-hex); defaults to sole open agent scope.
         #[arg(long = "scope")]
         scope: Option<String>,
+        /// Causal predecessor coordinate(s) (#seq or 64-hex, repeatable).
         #[arg(long = "predecessors")]
         predecessors: Vec<String>,
+        /// Shorthand alias for --predecessors (repeatable).
         #[arg(long = "decision")]
         decision: Vec<String>,
+        /// Registered environment profile name to execute under.
         #[arg(long = "env-profile")]
         env_profile: Option<String>,
-        /// Format: <coord>:<mount_relpath>
+        /// Input mount mapping in `<coord>:<sandbox_relpath>` format (repeatable).
         #[arg(long = "inputs")]
         inputs: Vec<String>,
+        /// Declared output path(s) inside the sandbox (defaults to ObservedDiff when omitted).
         #[arg(long = "outputs")]
         outputs: Vec<String>,
-        /// Format: K=V
+        /// Explicitly allowed environment variable in `KEY=VALUE` format (repeatable).
         #[arg(long = "env-var")]
         env_vars: Vec<String>,
+        /// Execution timeout in seconds before process-group termination.
         #[arg(long = "timeout", default_value_t = DEFAULT_EXEC_TIMEOUT_SEC)]
         timeout: u32,
+        /// Optional idempotency key for safe crash/retry deduplication.
         #[arg(long = "idempotency-key")]
         idempotency_key: Option<String>,
+        /// Command and arguments to execute after `--`.
         #[arg(last = true, required = true)]
         cmd: Vec<String>,
     },
-    /// Human approval of pending Gates (human lane only).
+    /// Approve or reject pending Human Approval Gates (human lane only).
     Approve {
+        /// Project root directory containing .ddp/chain.ddp.
         #[arg(default_value = ".")]
         root: PathBuf,
+        /// Pending Gate coordinate (#seq or 64-hex); interactive if omitted.
         #[arg(long = "scope")]
         scope: Option<String>,
+        /// Gate decision: `approved` or `rejected`; interactive if omitted.
         #[arg(long = "decision")]
         decision: Option<String>,
+        /// Passphrase for encrypted human.key (prefer --passphrase-stdin or DDP_PASSPHRASE).
         #[arg(long = "passphrase")]
         passphrase: Option<String>,
         /// Read human.key passphrase from stdin (avoids exposing secret in argv).
@@ -118,25 +145,31 @@ pub enum Commands {
         #[arg(long = "note")]
         note: Option<String>,
     },
-    /// Inspect or resolve uncertain execution fence entries.
+    /// [ops] Inspect or resolve uncertain execution crash-fence entries.
     Fence {
         #[command(subcommand)]
         action: FenceCmd,
     },
-    /// Start localhost live decision graph UI + SSE.
+    /// Start localhost live decision-graph UI + SSE (127.0.0.1 only).
     Ui {
+        /// Project root directory or offline .ddp bundle file to inspect.
         #[arg(default_value = ".")]
         target: PathBuf,
+        /// Localhost TCP port to bind on 127.0.0.1.
         #[arg(long = "port", default_value_t = 4321)]
         port: u16,
+        /// Disable human approval endpoints even when opening a live project.
         #[arg(long = "read-only")]
         read_only: bool,
     },
     /// Verify full chain (Layer 1 -> Layer 2 -> Layer 3) on an offline bundle or runtime directory.
     Verify {
+        /// Offline .ddp bundle file or live project root directory.
         target: PathBuf,
+        /// Assert that the verified chain head matches this 64-hex record hash.
         #[arg(long = "expect-head")]
         expect_head: Option<String>,
+        /// Assert that this 64-hex target record hash is present in the verified chain.
         #[arg(long = "expect-target")]
         expect_target: Option<String>,
         /// Optional trusted local rules/checkers directory for offline bundle verification.
@@ -145,6 +178,7 @@ pub enum Commands {
     },
     /// Export a self-contained static offline delivery bundle (--full or causal slice --targets).
     Export {
+        /// Project root directory containing .ddp/chain.ddp.
         root: PathBuf,
         /// Export full chain (default when --targets is omitted).
         #[arg(long = "full")]
@@ -152,33 +186,42 @@ pub enum Commands {
         /// Export causal slice closure C(T) for one or more target coordinates (#seq or 64-hex).
         #[arg(long = "targets", num_args = 1..)]
         targets: Vec<String>,
+        /// Output path for the exported .ddp bundle file.
         #[arg(short = 'o', long = "output")]
         output: PathBuf,
     },
-    /// Verify and safely unpack files from an offline delivery bundle.
+    /// Verify and safely unpack delivered files from an offline delivery bundle.
     Unpack {
+        /// Offline .ddp delivery or slice bundle file.
         bundle: PathBuf,
+        /// Destination directory for verified extracted files.
         #[arg(short = 'o', long = "output")]
         output: PathBuf,
-        #[arg(long = "target")]
+        /// Specific record coordinate (#seq or 64-hex) to unpack; defaults to slice targets or latest deliver.
+        #[arg(long = "target", conflicts_with = "all_records")]
         target: Option<String>,
-        #[arg(long = "all-records")]
+        /// Unpack all registered records into per-#seq subdirectories.
+        #[arg(long = "all-records", conflicts_with = "target")]
         all_records: bool,
+        /// Atomically overwrite existing files in the output directory.
         #[arg(long = "force")]
         force: bool,
         /// Optional trusted local rules/checkers directory for offline bundle verification.
         #[arg(long = "rules-dir")]
         rules_dir: Option<PathBuf>,
     },
-    /// Diagnose key permissions, TCB backend availability, host hook capabilities, and checker sandbox.
+    /// Diagnose key permissions, TCB backend availability, managed drift, and checker sandbox.
     Doctor {
+        /// Project root directory to diagnose.
         #[arg(default_value = ".")]
         root: PathBuf,
     },
-    /// Offline garbage-collect orphan CAS blobs unreferenced by the chain.
+    /// [ops] Offline garbage-collect orphan CAS blobs unreferenced by the chain.
     Gc {
+        /// Project root directory containing .ddp/blobs/.
         #[arg(default_value = ".")]
         root: PathBuf,
+        /// Report orphan blobs without deleting them.
         #[arg(long = "dry-run")]
         dry_run: bool,
     },

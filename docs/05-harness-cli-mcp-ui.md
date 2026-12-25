@@ -8,17 +8,19 @@
 
 | 命令 | 权限通道 | 职责 |
 | :--- | :--- | :--- |
-| `ddp init [-g\|--project] [--agent <name>] [--strict] [--checker <id>...] [--print-config]` | 宿主配置 | 幂等注入主力宿主 MCP 配置与托管 `SKILL.md` / Hook，或输出标准配置片段；支持 `--dry-run`、`--uninstall` |
-| `ddp start [--input <path>...] [--checker <id>...] [--env <profile>]` | `host` + `human` | 显式初始化 `.ddp/chain.ddp`：以 `host` 私钥签发 `#1`（在 `meta.bootstrap.environments` 中预置 `environment` 公钥及 `{profile, tcb_claim}`），以 `human` 私钥在 `#1` 内逐项 `register` 初始外部材料并向主 `agent` 发起根任务 `submit` |
+| `ddp init [-g\|--project] [--agent <name>] [--strict] [--checker <id>...] [--print-config]` | 宿主配置 | 自动探测宿主（`.claude`/`.gemini`/`.codex`/`.cursor`）并幂等注入 MCP 配置、托管 `SKILL.md` 与原生二进制 Hook，或输出标准配置片段；`--global` 与 `--project` 互斥；支持 `--dry-run`、`--uninstall`、`--force` |
+| `ddp start [--input <path>...] [--checker <id>...] [--env <profile>] [--instructions <text>] [--passphrase <pw>]` | `host` + `human` | 显式初始化 `.ddp/chain.ddp`：以 `host` 私钥签发 `#1`（在 `meta.bootstrap.environments` 中预置 `environment` 公钥及 `{profile, tcb_claim}`），以 `human` 私钥在 `#1` 内逐项 `register` 初始外部材料并向主 `agent` 发起根任务 `submit` |
+| `ddp hook [claude\|gemini\|deny-gate]`（顶层 `--help` 隐藏） | 宿主 Hook | 由 Claude Code（`PreToolUse`）或 Gemini CLI（`BeforeTool`）自动调用的零依赖原生二进制 Deny Gate（`0` 放行，`2` 拦截：硬禁 `.ddp/keys` 访问并在存在未闭人工 Gate 或 DB 损坏时 fail-closed） |
 | `ddp mcp serve [--project-root <dir>]` | **`agent` only** | 手写零依赖 JSON-RPC 2.0 stdio MCP Server（仅暴露 6 个原子工具，冷启动 < 2ms，**严禁静默建链**） |
 | `ddp exec [--scope <#seq>] [--predecessors <coord...>] [--decision <#seq>] [--env-profile <name>] [--inputs <spec>] [--outputs <spec>] [--env-var <K=V>]... [--timeout <sec>] [--idempotency-key <k>] -- <cmd...>` | `environment` | 受控执行入口（`--decision` 为 `--predecessors` 语法糖别名，参数语义与 MCP `ddp_exec` 1:1 对齐） |
-| `ddp approve [root]` | **`human` only** | 终端交互式审批待确认人类委托（Gate），以 `human` 私钥签发 `register`/`deliver`（含 `gate_decision`）上链 |
+| `ddp approve [root] [--scope <coord>] [--decision approved\|rejected] [--passphrase-stdin] [--note <text>]` | **`human` only** | 终端交互式或非交互式审批待确认人类委托（Gate），以 `human` 私钥签发 `deliver`（含 `gate_decision`）上链 |
 | `ddp fence list\|resolve <intent_id>` | `host` / 运维 | 查看或人工核销处于 `uncertain` 状态的崩溃围栏记录（推进至 `resolved`） |
-| `ddp ui [root\|bundle.ddp] [--port 4321]` | 只读观测 (+ 独立 `human` 写通道) | 启动本地实时决策图服务（仅绑 `127.0.0.1` / `::1`，内嵌前端 + SSE），支持运行态盯盘与离线包只读浏览 |
-| `ddp verify <bundle.ddp\|root> [--expect-head <hex>] [--expect-target <hex>]` | 纯离线只读 | 完整校验全链连续性并重放 Layer 1 → Layer 2 → Layer 3（仅用本地受信任 Checker） |
-| `ddp export <root> -o delivery.ddp` | 只读导出 | 导出完整单文件离线交付包 `delivery.ddp`（剔除 `fence`、物化全部 `local` Blob、转 `DELETE` 模式） |
-| `ddp unpack <delivery.ddp> -o ./out (--target <#seq\|hash> \| --all-records) [--force]` | 只读验签落盘 | 在私有临时副本上先完整 `verify`，再按安全落盘不变式提取交付文件供人工复算 |
-| `ddp doctor` | 只读诊断 | 校验密钥权限、TCB 后端可用性、宿主拦截能力（`hard_hook` vs `soft_rule_only`、`strict_unsupported`）与外部 Checker 沙盒状态 |
+| `ddp ui [root\|bundle.ddp] [--port 4321] [--read-only]` | 只读观测 (+ 独立 `human` 写通道) | 启动本地实时决策图服务（仅绑 `127.0.0.1` / `::1`，内嵌前端 + SSE），支持运行态盯盘与离线包只读浏览 |
+| `ddp verify <bundle.ddp\|root> [--expect-head <hex>] [--expect-target <hex>] [--rules-dir <dir>]` | 纯离线只读 | 完整校验全链连续性（含切片 `spine` 骨架表）并重放 Layer 1 → Layer 2 → Layer 3（仅用本地受信任 Checker） |
+| `ddp export <root> [--full \| --targets <#seq...>] -o <bundle.ddp>` | 只读导出 | 导出自包含单文件离线交付包（全链 `--full` 或因果切片 `--targets`，剔除 `fence`、物化所需 `local` Blob、转 `DELETE` 模式） |
+| `ddp unpack <bundle.ddp> -o ./out [--target <#seq\|hash> \| --all-records] [--force] [--rules-dir <dir>]` | 只读验签落盘 | 在私有临时副本上先完整 `verify`，再按安全落盘不变式提取交付文件（省略范围时：切片包默认解包 `meta.targets`，全链包默认解包最新 `deliver`） |
+| `ddp doctor [root]` | 只读诊断 | 校验密钥权限、TCB 后端可用性、托管文件漂移、宿主拦截能力与外部 Checker 沙盒状态 |
+| `ddp gc [root] [--dry-run]` | 离线维护 | 清理 `.ddp/blobs/` 中不被链上任何记录引用的孤儿 CAS Blob（存在活跃围栏时拒绝执行） |
 
 ---
 
@@ -28,9 +30,9 @@ v1 收敛自动配置写入到具备标准 JSON 配置与硬拦截 Hook 的主�
 
 | Agent | 集成方式（v1） | 拦截能力 | 协议规则 / Skill 位置 |
 | :--- | :--- | :--- | :--- |
-| **Claude Code** | 自动合并 `.mcp.json` / `.claude/settings.local.json` | `hard_hook`（`PreToolUse`） | `.claude/skills/` + `CLAUDE.md` |
-| **Gemini CLI** | 自动合并 `.gemini/settings.json` | `hard_hook`（`BeforeTool`） | `.gemini/GEMINI.md` / skills |
-| **Codex / Cursor / Generic / DSH** | `ddp init --print-config` 输出标准 MCP stdio 配置 | `soft_rule_only`（`strict_unsupported`） | 导出标准 `SKILL.md` |
+| **Claude Code** | 自动合并 `.mcp.json` / `.claude/settings.local.json`（`--strict` 注册 `ddp hook claude`） | `hard_hook`（`PreToolUse`） | `.claude/skills/ddp/SKILL.md` + `CLAUDE.md` |
+| **Gemini CLI** | 自动合并 `.gemini/settings.json`（`--strict` 注册 `ddp hook gemini`） | `hard_hook`（`BeforeTool`） | `.gemini/skills/ddp/SKILL.md` + `.gemini/GEMINI.md` |
+| **Codex / Cursor / Generic / DSH** | `ddp init --print-config` 输出标准 MCP stdio JSON 片段 | `soft_rule_only`（`strict_unsupported`） | 手工接入 MCP + 参考仓库协议规范 |
 
 ### 安装卫生与密钥边界
 1. **默认 `--project` 作用域**：自动写配置前备份 `.bak`，临时文件 `fsync` + `rename` 原子替换；部分失败时自动回滚。
@@ -85,8 +87,8 @@ v1 收敛自动配置写入到具备标准 JSON 配置与硬拦截 Hook 的主�
 
 ## 5. 安全落盘不变式（`ddp unpack`）
 
-`ddp unpack <delivery.ddp> -o ./out (--target <#seq|hash> | --all-records) [--force]` MUST 严格执行以下顺序与不变式：
+`ddp unpack <bundle.ddp> -o ./out [--target <#seq|hash> | --all-records] [--force] [--rules-dir <dir>]` MUST 严格执行以下顺序与不变式：
 1. **消除 verify 与解包间 TOCTOU 及不可信日志模式防护**：跨平台统一先将输入 `delivery.ddp` 流式复制到私有 `0600` 临时文件（同时消除路径替换 TOCTOU 与同 UID 并发覆写原 inode 风险），并检查原文件同目录不附带 `-wal`/`-shm`；随后在该私有副本上校验 `journal_mode == 'delete'`、断言 `SELECT COUNT(*) FROM blobs WHERE storage = 'local'` 等于 `0` 并完整执行 `ddp verify`；任一校验失败直接退出且不创建输出文件；
-2. **解包范围与全量预检**：必须且仅可指定 `--target` 或 `--all-records` 之一，否则显式报错。对 `deliver`（或已闭合委托 `submit`）目标解包其 `delivered_refs`，对 `register` 目标直接提取其单个 `item`，**显式拒绝处于 `open` 状态的 `submit` 目标**；在创建首个输出文件**之前**完成全部目标路径的同名/大小写冲突、**文件与目录前缀冲突**（任意目标路径不得为另一目标路径的祖先目录前缀）及配额总计预检（任一失败直接退出不留半套文件；多目标同名冲突需改用 `--all-records` 按 `#seq` 目录隔离展开）；遇到 `external != null` 条目时默认跳过并输出清单摘要（不尝试外联拉取）；
+2. **解包范围与全量预检**：`--target` 与 `--all-records` 严格互斥；两者均省略时走安全默认范围（切片包默认解包 `meta.targets` 中声明的目标集合，全链包默认解包最新一条 `deliver` 记录；若全链包尚无已闭合的 `deliver` 记录则显式报错）。对 `deliver`（或已闭合委托 `submit`）目标解包其 `delivered_refs`，对 `register` 目标直接提取其单个 `item`，**显式拒绝处于 `open` 状态的 `submit` 目标**；在创建首个输出文件**之前**完成全部目标路径的同名/大小写冲突、**文件与目录前缀冲突**（任意目标路径不得为另一目标路径的祖先目录前缀）及配额总计预检（任一失败直接退出不留半套文件；多目标同名冲突需改用 `--all-records` 按 `#seq` 目录隔离展开）；遇到 `external != null` 条目时默认跳过并输出清单摘要（不尝试外联拉取）；
 3. **逐级防穿越与安全写入**：仅允许 Spec 02 定义的归一化安全相对路径，校验最终目标严格落在 `realpath(./out)` 内；中间目录逐级 `mkdirat`（忽略 `EEXIST`）+ `openat(..., O_DIRECTORY | O_NOFOLLOW)`；叶子文件默认以 `openat(..., O_NOFOLLOW | O_CREAT | O_EXCL)` 创建并强制非可执行权限（`0644`/`0600`），指定 `--force` 时先写同目录私有临时文件再 `renameat` 原子覆盖（拒绝覆盖目录）；
 4. **类型与配额防护**：禁止创建软链、硬链、FIFO、Unix Socket 或设备文件；强制默认配额上限（单文件 ≤ 512 MiB、总落盘 ≤ 2 GiB、文件数 ≤ 10,000，防磁盘耗尽 DoS）。
