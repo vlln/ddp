@@ -38,16 +38,34 @@ pub fn rules_dir(project_root: &Path) -> PathBuf {
 }
 
 pub fn project_registry(project_root: Option<&Path>) -> RuleRegistry {
+    project_registry_with_extra(project_root, None)
+}
+
+pub fn project_registry_with_extra(
+    project_root: Option<&Path>,
+    extra_rules_dir: Option<&Path>,
+) -> RuleRegistry {
     let mut dirs = Vec::new();
+    if let Some(extra) = extra_rules_dir {
+        if extra.is_dir() {
+            dirs.push(extra.to_path_buf());
+        }
+    }
+    if let Some(env_dir) = std::env::var_os("DDP_RULES_DIR") {
+        let p = PathBuf::from(env_dir);
+        if p.is_dir() && !dirs.contains(&p) {
+            dirs.push(p);
+        }
+    }
     if let Some(root) = project_root {
         let rd = rules_dir(root);
-        if rd.is_dir() {
+        if rd.is_dir() && !dirs.contains(&rd) {
             dirs.push(rd);
         }
     }
     if let Ok(home) = std::env::var("HOME") {
         let user_rules = PathBuf::from(home).join(".ddp").join("rules");
-        if user_rules.is_dir() {
+        if user_rules.is_dir() && !dirs.contains(&user_rules) {
             dirs.push(user_rules);
         }
     }
@@ -441,6 +459,15 @@ pub fn verify_target_path(
     expect_head: Option<&Hash32>,
     expect_target: Option<&Hash32>,
 ) -> Result<(StateView, Vec<crate::layer1::RecordRow>, VerifyMode)> {
+    verify_target_path_with_rules(target, expect_head, expect_target, None)
+}
+
+pub fn verify_target_path_with_rules(
+    target: &Path,
+    expect_head: Option<&Hash32>,
+    expect_target: Option<&Hash32>,
+    extra_rules_dir: Option<&Path>,
+) -> Result<(StateView, Vec<crate::layer1::RecordRow>, VerifyMode)> {
     let (db_path, blobs_dir, mode, reg_root) = if target.is_dir() {
         (
             chain_db_path(target),
@@ -466,7 +493,7 @@ pub fn verify_target_path(
         expect_head,
     )?;
     let chain_id = get_meta(&conn, "chain_id")?;
-    let reg = project_registry(reg_root);
+    let reg = project_registry_with_extra(reg_root, extra_rules_dir);
     let state = replay_and_verify_l2_l3(
         &records,
         &conn,

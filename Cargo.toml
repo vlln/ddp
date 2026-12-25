@@ -1,6 +1,6 @@
 [package]
 name = "ddp"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 description = "Verifiable Decision-Execution Provenance (DDP v2)"
 

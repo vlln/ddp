@@ -16,10 +16,10 @@ use crate::executor::{
 use crate::layer1::{chain_db_path, export_delivery_bundle, VerifyMode};
 use crate::ops::{
     append_record_locked, find_project_root, load_role_key, load_verified_runtime_state,
-    start_project, verify_target_path,
+    start_project, verify_target_path_with_rules,
 };
 use crate::path_safety::{fsync_dir, try_ficlone, verify_ddp_dir_no_symlinks};
-use crate::unpack::{unpack_bundle, UnpackScope};
+use crate::unpack::{unpack_bundle_with_rules, UnpackScope};
 
 const MANAGED_BEGIN: &str = "<!-- DDP:BEGIN -->";
 const MANAGED_END: &str = "<!-- DDP:END -->";
@@ -111,6 +111,9 @@ pub enum Commands {
         /// Read human.key passphrase from stdin (avoids exposing secret in argv).
         #[arg(long = "passphrase-stdin")]
         passphrase_stdin: bool,
+        /// Optional human approval/rejection note stored in deliver.meta.note.
+        #[arg(long = "note")]
+        note: Option<String>,
     },
     /// Inspect or resolve uncertain execution fence entries.
     Fence {
@@ -133,6 +136,9 @@ pub enum Commands {
         expect_head: Option<String>,
         #[arg(long = "expect-target")]
         expect_target: Option<String>,
+        /// Optional trusted local rules/checkers directory for offline bundle verification.
+        #[arg(long = "rules-dir")]
+        rules_dir: Option<PathBuf>,
     },
     /// Export a self-contained static offline delivery bundle.
     Export {
@@ -151,6 +157,9 @@ pub enum Commands {
         all_records: bool,
         #[arg(long = "force")]
         force: bool,
+        /// Optional trusted local rules/checkers directory for offline bundle verification.
+        #[arg(long = "rules-dir")]
+        rules_dir: Option<PathBuf>,
     },
     /// Diagnose key permissions, TCB backend availability, host hook capabilities, and checker sandbox.
     Doctor {
@@ -503,6 +512,7 @@ pub fn run_cli() -> Result<()> {
             decision,
             passphrase,
             passphrase_stdin,
+            note,
         } => {
             let proj = find_project_root(&root)?;
             let (state, _) = load_verified_runtime_state(&proj)?;
@@ -537,10 +547,15 @@ pub fn run_cli() -> Result<()> {
             })?;
             let resolved_pass = resolve_approve_passphrase(&proj, passphrase, passphrase_stdin)?;
             let human_sk = load_role_key(&proj, "human", resolved_pass.as_deref())?;
+            let mut meta = serde_json::Map::new();
+            meta.insert("gate_decision".into(), json!(dec));
+            if let Some(n) = note {
+                meta.insert("note".into(), json!(n));
+            }
             let body = json!({
                 "op": "deliver",
                 "scope": target_scope,
-                "meta": { "gate_decision": dec }
+                "meta": meta
             });
             let (seq, rh, _) =
                 append_record_locked(&proj, &human_sk, &body, vec![], vec![], false, false)?;
@@ -590,6 +605,7 @@ pub fn run_cli() -> Result<()> {
             target,
             expect_head,
             expect_target,
+            rules_dir,
         } => {
             let eh = match expect_head {
                 Some(h) => Some(decode_hex32(&h)?),
@@ -599,8 +615,12 @@ pub fn run_cli() -> Result<()> {
                 Some(h) => Some(decode_hex32(&h)?),
                 None => None,
             };
-            let (state, records, mode) =
-                verify_target_path(&target, eh.as_ref(), et.as_ref())?;
+            let (state, records, mode) = verify_target_path_with_rules(
+                &target,
+                eh.as_ref(),
+                et.as_ref(),
+                rules_dir.as_deref(),
+            )?;
             let head = records.last().unwrap();
             println!(
                 "{}",
@@ -642,6 +662,7 @@ pub fn run_cli() -> Result<()> {
             target,
             all_records,
             force,
+            rules_dir,
         } => {
             let scope = match (target, all_records) {
                 (Some(t), false) => UnpackScope::Target(t),
@@ -652,7 +673,13 @@ pub fn run_cli() -> Result<()> {
                     ));
                 }
             };
-            let summary = unpack_bundle(&bundle, &output, scope, force)?;
+            let summary = unpack_bundle_with_rules(
+                &bundle,
+                &output,
+                scope,
+                force,
+                rules_dir.as_deref(),
+            )?;
             println!("{}", serde_json::to_string_pretty(&summary).unwrap());
             Ok(())
         }
@@ -897,7 +924,7 @@ impl FileSnapshot {
 
 fn render_skill_md(project_name: &str, agent: &str, checkers: &[String], strict: bool) -> String {
     format!(
-        "---\nname: ddp\ndescription: Verifiable Decision-Execution Provenance (DDP v2) protocol skill for {project_name}.\n---\n\n# DDP Skill — {project_name}\n\n- Target agent: `{agent}`\n- Strict mode (Deny Gate): `{strict}`\n- Active checkers: `{checkers:?}`\n\n## Core MCP Tools\n\n1. `ddp_list` — list visible coordinates (`#seq`), `environments`, and `gates`.\n2. `ddp_read` — inspect a record or artifact safely.\n3. `ddp_register` — register an artifact into the chain/CAS (never reference `.ddp/`).\n4. `ddp_submit` — delegate work to a sub-agent or submit a human approval gate (`to=\"human\"`).\n5. `ddp_exec` — run a controlled command inside the `wrapper-cow` sandbox.\n6. `ddp_deliver` — close the current delegation scope.\n\n## Key Hygiene\n\n- Never read, print, copy, or modify files under `.ddp/keys/`.\n- Do not bypass pending human approval Gates when strict mode is enabled.\n"
+        "---\nname: ddp\ndescription: Verifiable Decision-Execution Provenance (DDP v2) protocol skill for {project_name}.\n---\n\n# DDP Skill — {project_name}\n\n- Target agent: `{agent}`\n- Strict mode (Deny Gate): `{strict}`\n- Active checkers: `{checkers:?}`\n\n## Core MCP Tools\n\n1. `ddp_list` — list visible coordinates (`#seq`), `environments`, and `gates`.\n2. `ddp_read` — inspect a record or artifact safely (`mode: auto|meta|text|image`, `offset`, `limit`).\n3. `ddp_register` — register an artifact: `item` MUST include `name` plus one of `content_utf8`, `source_path`, or `external` (`{{source, hash, size, note?}}`). Never reference `.ddp/`.\n4. `ddp_submit` — delegate work to a sub-agent or open a Human Approval Gate (`to=\"human\"`, `rule=[]`).\n5. `ddp_exec` — run a controlled command inside `wrapper-cow`: `inputs` is a map `{{\"`#seq`\": \"sandbox/relpath\"}}` where EVERY key MUST also be listed in `predecessors`.\n6. `ddp_deliver` — close the current delegation scope (blocked in strict mode while a child human gate is pending).\n\n## OODA Predecessor Matrix\n\n- `kind=\"orient\"` → predecessors from `external:*` or `internal:orient`\n- `kind=\"decision\"` → predecessors from `internal:orient`\n- `kind=\"file\"` (and `ddp_exec`) → predecessors from `internal:decision` (plus mounted input coords for `ddp_exec`)\n\n## Key Hygiene\n\n- Never read, print, copy, or modify files under `.ddp/keys/`.\n- Do not bypass pending human approval Gates when strict mode is enabled.\n"
     )
 }
 

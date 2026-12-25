@@ -15,7 +15,7 @@ use crate::layer1::{
 };
 use crate::layer2::{DelegationStatus, SpaceEntry};
 use crate::layer3::replay_and_verify_l2_l3;
-use crate::ops::project_registry;
+use crate::ops::project_registry_with_extra;
 use crate::path_safety::{has_prefix_conflict, validate_safe_relpath, MAX_LOCAL_BLOB_BYTES};
 
 pub const MAX_UNPACK_TOTAL_BYTES: u64 = 2 * 1024 * 1024 * 1024; // 2 GiB
@@ -44,6 +44,16 @@ pub fn unpack_bundle(
     out_dir: &Path,
     scope: UnpackScope,
     force: bool,
+) -> Result<UnpackSummary> {
+    unpack_bundle_with_rules(bundle_path, out_dir, scope, force, None)
+}
+
+pub fn unpack_bundle_with_rules(
+    bundle_path: &Path,
+    out_dir: &Path,
+    scope: UnpackScope,
+    force: bool,
+    extra_rules_dir: Option<&Path>,
 ) -> Result<UnpackSummary> {
     if !bundle_path.is_file() {
         return Err(DdpError::UnpackError(format!(
@@ -82,7 +92,7 @@ pub fn unpack_bundle(
         let conn = open_readonly(&tmp_copy_path)?;
         let records = verify_layer1(&conn, &tmp_copy_path, None, VerifyMode::OfflineBundle, None)?;
         let chain_id = get_meta(&conn, "chain_id")?;
-        let reg = project_registry(None);
+        let reg = project_registry_with_extra(None, extra_rules_dir);
         let state = replay_and_verify_l2_l3(&records, &conn, None, &reg, chain_id.as_deref())?;
 
         // 3. Resolve extraction list

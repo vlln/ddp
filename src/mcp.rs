@@ -175,15 +175,26 @@ pub fn tool_definitions() -> Value {
         },
         {
             "name": "ddp_register",
-            "description": "Register a single content item in an open delegation scope.",
+            "description": "Register a single content item in an open delegation scope. Under `ooda`, allowed kinds are: `orient` (predecessors: external:* or internal:orient), `decision` (internal:orient), and `file` (internal:decision).",
             "inputSchema": {
                 "type": "object",
                 "required": ["scope", "kind", "predecessors", "item"],
                 "properties": {
-                    "scope": { "type": "string" },
-                    "kind": { "type": "string" },
-                    "predecessors": { "type": "array", "items": { "type": "string" } },
-                    "item": { "type": "object" },
+                    "scope": { "type": "string", "description": "Open delegation coordinate (#seq or 64-hex)." },
+                    "kind": { "type": "string", "description": "Item kind (e.g. 'orient', 'decision', 'file' under ooda)." },
+                    "predecessors": { "type": "array", "items": { "type": "string" }, "description": "Causal predecessor coordinates (#seq or 64-hex)." },
+                    "item": {
+                        "type": "object",
+                        "required": ["name"],
+                        "description": "Item payload: MUST specify `name` plus exactly one of `content_utf8`, `source_path` (workspace file), or `external` ({source, hash, size, note?}).",
+                        "properties": {
+                            "name": { "type": "string", "description": "Safe relative path (e.g. 'targets.json', 'decisions/01.md')." },
+                            "content_utf8": { "type": "string", "description": "Inline UTF-8 content." },
+                            "source_path": { "type": "string", "description": "Workspace relative path to ingest into CAS." },
+                            "external": { "type": "object", "description": "External file pointer: {source, hash, size, note?}." },
+                            "mime": { "type": "string", "description": "Optional MIME type." }
+                        }
+                    },
                     "idempotency_key": { "type": "string" },
                     "validate_only": { "type": "boolean" }
                 }
@@ -191,16 +202,16 @@ pub fn tool_definitions() -> Value {
         },
         {
             "name": "ddp_submit",
-            "description": "Open a new delegation (human approval gate or sub-agent task).",
+            "description": "Open a new delegation: a Human Approval Gate (`to='human'`, recommended `rule=[]`) or a sub-agent task.",
             "inputSchema": {
                 "type": "object",
                 "required": ["to", "refs"],
                 "properties": {
-                    "parent_scope": { "type": "string" },
-                    "to": { "type": "string" },
-                    "to_role": { "type": "string" },
-                    "refs": { "type": "array", "items": { "type": "string" } },
-                    "rule": { "type": "array", "items": { "type": "string" } },
+                    "parent_scope": { "type": "string", "description": "Parent delegation coordinate (#seq or 64-hex)." },
+                    "to": { "type": "string", "description": "Recipient pubkey (64-hex) or 'human' for a Human Approval Gate." },
+                    "to_role": { "type": "string", "enum": ["agent", "human"] },
+                    "refs": { "type": "array", "items": { "type": "string" }, "description": "Input coordinates handed off to recipient." },
+                    "rule": { "type": "array", "items": { "type": "string" }, "description": "Rules for child scope (use [] for human approval gates)." },
                     "rule_pins": { "type": "object" },
                     "contract": { "type": "object" },
                     "instructions": { "type": "string" },
@@ -215,11 +226,15 @@ pub fn tool_definitions() -> Value {
                 "type": "object",
                 "required": ["scope", "predecessors", "argv", "inputs"],
                 "properties": {
-                    "scope": { "type": "string" },
-                    "predecessors": { "type": "array", "items": { "type": "string" } },
-                    "argv": { "type": "array", "items": { "type": "string" } },
-                    "inputs": { "type": "object" },
-                    "outputs": { "type": "array", "items": { "type": "string" } },
+                    "scope": { "type": "string", "description": "Open delegation coordinate (#seq or 64-hex)." },
+                    "predecessors": { "type": "array", "items": { "type": "string" }, "description": "Causal predecessors (MUST include all keys referenced in `inputs`, plus an internal decision under ooda)." },
+                    "argv": { "type": "array", "items": { "type": "string" }, "description": "Non-empty command argv (e.g. ['python3', '-c', '...'])." },
+                    "inputs": {
+                        "type": "object",
+                        "additionalProperties": { "type": "string" },
+                        "description": "Map of `{<coord '#seq' or 64-hex>: <sandbox_relpath>}` mounting read-only inputs into the sandbox. Every key MUST appear in `predecessors`."
+                    },
+                    "outputs": { "type": "array", "items": { "type": "string" }, "description": "Optional explicit relative output paths to collect; omit for ObservedDiff." },
                     "env_profile": { "type": "string" },
                     "env_vars": { "type": "object" },
                     "timeout": { "type": "integer" },
@@ -736,6 +751,21 @@ fn handle_deliver(project_root: &Path, args: &Value) -> Result<Vec<Value>> {
         .and_then(|v| v.as_str())
         .ok_or_else(|| DdpError::InvalidInput("ddp_deliver missing 'scope'".into()))?;
     let scope = state.resolve_coord(scope_str)?;
+
+    // In strict mode (deny-gate hook installed), refuse closing a scope while a direct child human gate is pending.
+    if project_root.join(".ddp/hooks/deny-gate.sh").is_file() {
+        for del in state.delegations.values() {
+            if del.parent_scope == Some(scope)
+                && del.status == crate::layer2::DelegationStatus::Open
+                && state.roles.get(&del.to) == Some(&crate::layer2::Role::Human)
+            {
+                return Err(DdpError::Layer2(format!(
+                    "strict mode: cannot close scope while child human approval gate #{} is still pending; run `ddp approve` first",
+                    del.seq
+                )));
+            }
+        }
+    }
 
     let refs_arr = args
         .get("refs")
