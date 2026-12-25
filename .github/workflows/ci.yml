@@ -54,3 +54,36 @@ jobs:
           name: ddp-${{ github.ref_name }}-${{ matrix.os }}
           path: target/release/ddp
           retention-days: 30
+
+  formal:
+    name: TLA+ Model Check & Rust Trace Check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Download tla2tools.jar
+        run: |
+          curl -fsSL -o /tmp/tla2tools.jar \
+            https://github.com/tlaplus/tlaplus/releases/latest/download/tla2tools.jar
+
+      - name: TLC exhaustive model checks
+        working-directory: formal
+        run: |
+          java -XX:+UseParallelGC -cp /tmp/tla2tools.jar tlc2.TLC \
+            -workers auto -cleanup -config DDPLayer2Slice.cfg DDPLayer2Slice.tla
+          java -XX:+UseParallelGC -cp /tmp/tla2tools.jar tlc2.TLC \
+            -workers auto -cleanup -config DDPFenceCrash.cfg DDPFenceCrash.tla
+
+      - name: Rust -> TLC Trace Checking (with mutation calibration)
+        env:
+          TLA2TOOLS_JAR: /tmp/tla2tools.jar
+        run: python3 scripts/trace-check.py
