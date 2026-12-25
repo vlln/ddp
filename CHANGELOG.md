@@ -4,7 +4,14 @@ All notable changes to DDP are documented in this file. Format follows [Keep a C
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-25
+
 ### Added
+- **Causal Slicing (`spine`) per Spec 01 §3.2**:
+  - `ddp export --targets <#seq|hash>...` computes the exact 6-rule reverse-BFS causal closure $C(T)$, keeping only causal ancestor records and their blobs in `records`/`blobs` while placing stripped sequence headers `(seq, record_hash, prev)` into the `spine` table.
+  - Offline `ddp verify` enforces disjoint `records ∪ spine = {1..head_seq}`, `#1 ∈ records`, `spine = ∅` for non-slice/runtime stores, per-hop `prev` hash continuity up to `head_hash`, and strict closure of `refs` inside `records` (rejecting any reference to a stripped `spine` hash).
+  - `ddp verify` JSON output reports `export_mode` (`full` | `slice` | `runtime`), `spine` count, and true `head_seq`/`head_hash` even when the chain head resides in `spine`.
+  - Adversarial test suite (`tests/v020_causal_slice_spine.rs`) covering multi-branch blob stripping, rejected human-gate pruning, tail-in-spine verification, and 6 Fail-Closed `spine` tamper cases.
 - Repository governance suite: `CONTRIBUTING.md`, `AGENTS.md`, `SECURITY.md`, `CHANGELOG.md`, `LICENSE` (MIT), and GitHub Actions CI/Release workflow.
 
 ## [0.1.1] - 2026-12-25

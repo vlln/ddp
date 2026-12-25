@@ -404,17 +404,17 @@ fn obs_r4_4_unpack_cli_open_submit_and_flag_conflicts() {
     assert!(!res_neither.status.success(), "CLI unpack must require exactly one scope flag");
     assert!(!out_neither.exists());
 
-    // 4. Confirm v2 causal slice flag (`export --targets`) is absent in v1 CLI
-    let res_slice = Command::new(bin())
+    // 4. Confirm CLI rejects conflicting `--full` + `--targets` together
+    let res_conflict = Command::new(bin())
         .args(["export"])
         .arg(root)
         .args(["-o"])
-        .arg(root.join("slice.ddp"))
-        .args(["--targets", &in_seq])
+        .arg(root.join("conflict.ddp"))
+        .args(["--full", "--targets", &in_seq])
         .output()
         .unwrap();
     assert!(
-        !res_slice.status.success(),
-        "expected v1 CLI to reject unimplemented --targets flag"
+        !res_conflict.status.success(),
+        "expected CLI to reject mutually exclusive --full and --targets flags"
     );
 }

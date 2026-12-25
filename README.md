@@ -21,9 +21,9 @@
 2. **命题 2（执行前决策时序与防事后回填）**：启用 `ooda` Checker 时，任意正式执行前必有同委托内 `orient → decision` 因果链，且事后追加的记录无法进入更早记录的 `refs`（拦截记录级 F2）。
 3. **命题 3（在线与离线校验等价）**：所有检查器均为无副作用纯函数，离线 `ddp verify` 对单文件 `delivery.ddp` 全链重放与在线写入判定完全等价（供审计暴露 F3/F4）。
 
-## v0.1.0 已实现能力与诚实安全边界
+## v0.2.0 已实现能力与诚实安全边界
 
-- **核心协议与存储**：完整实现 Layer 1（RFC 8032 严格模式验签、单文件 SQLite + `flock` 单写者、全链离线导出与 `ddp unpack` 安全解包）、Layer 2（角色不可变表 $\mathcal{I}$、空间可见性 $\mathcal{V}$、委托状态机 $\mathcal{D}$、幂等键与字符净化）、Layer 3（内置声明式微引擎 + 外部 Checker Linux FD 执行防 TOCTOU、原始 `body_bytes` `blob_dir` 物化、Unix 插件目录权限检查、`PR_SET_NO_NEW_PRIVS` + `rlimit` + Landlock 尽力隔离及真实内核探测）。
+- **核心协议与存储**：完整实现 Layer 1（RFC 8032 严格模式验签、单文件 SQLite + `flock` 单写者、全链离线导出 `--full` 与 **因果切片导出 `--targets` + `spine` 骨架表防断链核验**、`ddp verify/unpack --rules-dir` 外部插件离线验证与安全解包）、Layer 2（角色不可变表 $\mathcal{I}$、空间可见性 $\mathcal{V}$、委托状态机 $\mathcal{D}$、幂等键与字符净化）、Layer 3（内置声明式微引擎 + 外部 Checker Linux FD 执行防 TOCTOU、原始 `body_bytes` `blob_dir` 物化、Unix 插件目录权限检查、`PR_SET_NO_NEW_PRIVS` + `rlimit` + Landlock 尽力隔离及真实内核探测）。
 - **TCB 与运行期安全**：内置 `wrapper-cow`（Linux `FICLONE` / 独立 inode 流式复制、禁止硬链入 CAS）、三态执行围栏（`started` / `committed` / `uncertain` → `resolved`）、离线孤儿 CAS Blob 回收（`ddp gc [--dry-run]`）；同 UID 下诚实标注为 `dev-same-uid`，不构成同 UID 对抗性隔离边界。
 - **CLI / MCP / UI**：
   - `ddp init --strict` 为 Claude Code（`PreToolUse`）与 Gemini CLI（`BeforeTool`）生成并托管 `.ddp/hooks/deny-gate.sh` 与 `SKILL.md`，支持回滚、`--dry-run` 预览与 `--uninstall` 清理；
@@ -31,12 +31,11 @@
   - `ddp doctor` 对密钥权限、`FICLONE`、托管 manifest 漂移与 Linux 沙箱能力执行真实探测；
   - `ddp ui` 提供本地只读 SSE、交互式 SVG DAG 拓扑图、`/api/blob/<hash>` 安全预览（`nosniff` + `CSP: default-src 'none'; sandbox`、HTML/SVG 中和）、双节点并排 Diff 与加密 `human.key` 弹窗审批。
 
-## v0.2 显式延后路线图
+## 后续路线图（v0.3+）
 
-以下能力按规格明确延后至 v0.2，当前 v0.1.0 不宣称支持：
+以下能力按规格延后至后续版本，当前 v0.2.0 不宣称支持：
 - **强隔离 TCB 后端**：`overlayfs-ns`（Mount/PID/Net Namespace + `fanotify`）、`oci-isolated`（独立 OS UID 签名守护进程）与 Strict Mode Transparent Proxy；
 - **跨平台专项优化**：macOS APFS `clonefile` 原生 CoW、OS Keychain 密钥集成、Windows 保留设备名/NTFS ADS 与 Unicode NFC/NFD 冲突检测；
-- **因果切片导出**：`ddp export --targets` 与 `spine` 骨架表切片（v0.1.0 统一使用全链 `export_mode = 'full'`）。
 
 ## 文档索引
 

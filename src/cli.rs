@@ -15,7 +15,7 @@ use crate::executor::{
 };
 use crate::layer1::{chain_db_path, export_delivery_bundle, VerifyMode};
 use crate::ops::{
-    append_record_locked, find_project_root, load_role_key, load_verified_runtime_state,
+    append_record_locked, export_causal_slice, find_project_root, load_role_key, load_verified_runtime_state,
     start_project, verify_target_path_with_rules,
 };
 use crate::path_safety::{fsync_dir, try_ficlone, verify_ddp_dir_no_symlinks};
@@ -140,9 +140,15 @@ pub enum Commands {
         #[arg(long = "rules-dir")]
         rules_dir: Option<PathBuf>,
     },
-    /// Export a self-contained static offline delivery bundle.
+    /// Export a self-contained static offline delivery bundle (--full or causal slice --targets).
     Export {
         root: PathBuf,
+        /// Export full chain (default when --targets is omitted).
+        #[arg(long = "full")]
+        full: bool,
+        /// Export causal slice closure C(T) for one or more target coordinates (#seq or 64-hex).
+        #[arg(long = "targets", num_args = 1..)]
+        targets: Vec<String>,
         #[arg(short = 'o', long = "output")]
         output: PathBuf,
     },
@@ -621,7 +627,19 @@ pub fn run_cli() -> Result<()> {
                 et.as_ref(),
                 rules_dir.as_deref(),
             )?;
-            let head = records.last().unwrap();
+            let db_path = if target.is_dir() {
+                chain_db_path(&target)
+            } else {
+                target.clone()
+            };
+            let vconn = crate::layer1::open_readonly(&db_path)?;
+            let head_seq: i64 = crate::layer1::get_meta(&vconn, "head_seq")?
+                .and_then(|s| s.parse().ok())
+                .unwrap_or_else(|| records.last().map(|r| r.seq).unwrap_or(0));
+            let head_hash = crate::layer1::get_meta(&vconn, "head_hash")?
+                .unwrap_or_else(|| records.last().map(|r| hex_encode(&r.record_hash)).unwrap_or_default());
+            let export_mode = crate::layer1::get_meta(&vconn, "export_mode")?.unwrap_or_else(|| "runtime".into());
+            let spine_count = crate::layer1::load_all_spine(&vconn)?.len();
             println!(
                 "{}",
                 serde_json::to_string_pretty(&json!({
@@ -630,10 +648,12 @@ pub fn run_cli() -> Result<()> {
                         VerifyMode::OfflineBundle => "offline_bundle",
                         VerifyMode::RuntimeDir => "runtime_dir",
                     },
+                    "export_mode": export_mode,
                     "chain_id": state.bootstrap.as_ref().map(|b| b.chain_id.clone()),
                     "records": records.len(),
-                    "head_seq": head.seq,
-                    "head_hash": hex_encode(&head.record_hash),
+                    "spine": spine_count,
+                    "head_seq": head_seq,
+                    "head_hash": head_hash,
                     "delegations": state.delegations.len(),
                     "gates": state.gates().len()
                 }))
@@ -642,17 +662,44 @@ pub fn run_cli() -> Result<()> {
             Ok(())
         }
 
-        Commands::Export { root, output } => {
-            export_delivery_bundle(&root, &output)?;
-            println!(
-                "{}",
-                serde_json::to_string_pretty(&json!({
-                    "ok": true,
-                    "output": output.display().to_string(),
-                    "export_mode": "full"
-                }))
-                .unwrap()
-            );
+        Commands::Export {
+            root,
+            full,
+            targets,
+            output,
+        } => {
+            if full && !targets.is_empty() {
+                return Err(DdpError::InvalidInput(
+                    "cannot specify both --full and --targets".into(),
+                ));
+            }
+            if targets.is_empty() {
+                export_delivery_bundle(&root, &output)?;
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&json!({
+                        "ok": true,
+                        "output": output.display().to_string(),
+                        "export_mode": "full"
+                    }))
+                    .unwrap()
+                );
+            } else {
+                let report = export_causal_slice(&root, &targets, &output)?;
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&json!({
+                        "ok": true,
+                        "output": report.output,
+                        "export_mode": report.export_mode,
+                        "targets": report.targets,
+                        "records": report.records,
+                        "spine": report.spine,
+                        "blobs": report.blobs
+                    }))
+                    .unwrap()
+                );
+            }
             Ok(())
         }
 

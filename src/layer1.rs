@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::fs::{self, File, OpenOptions};
 use std::os::unix::fs::OpenOptionsExt;
 use std::os::unix::io::AsRawFd;
@@ -70,6 +70,12 @@ CREATE TABLE blobs (
     CHECK (data IS NULL OR length(data) = size)
 ) STRICT;
 
+CREATE TABLE spine (
+    seq         INTEGER PRIMARY KEY CHECK (seq >= 1),
+    record_hash BLOB    NOT NULL UNIQUE CHECK (length(record_hash) = 32),
+    prev        BLOB    NOT NULL CHECK (length(prev) = 32)
+) STRICT;
+
 CREATE TABLE meta (
     key   TEXT PRIMARY KEY,
     value TEXT NOT NULL
@@ -85,6 +91,13 @@ pub struct RecordRow {
     pub body: Hash32,
     pub refs: Vec<Hash32>,
     pub sig: Sig64,
+}
+
+#[derive(Debug, Clone)]
+pub struct SpineRow {
+    pub seq: i64,
+    pub record_hash: Hash32,
+    pub prev: Hash32,
 }
 
 #[derive(Debug, Clone)]
@@ -453,9 +466,9 @@ pub fn verify_layer1(
             )));
         }
         let export_mode = get_meta(conn, "export_mode")?;
-        if export_mode.as_deref() != Some("full") {
+        if !matches!(export_mode.as_deref(), Some("full") | Some("slice")) {
             return Err(DdpError::Layer1(format!(
-                "offline bundle meta.export_mode must be 'full', got {:?}",
+                "offline bundle meta.export_mode must be 'full' or 'slice', got {:?}",
                 export_mode
             )));
         }
@@ -482,8 +495,19 @@ pub fn verify_layer1(
     }
 
     let records = load_all_records(conn)?;
+    let spine = load_all_spine(conn)?;
     if records.is_empty() {
         return Err(DdpError::Layer1("chain has no records (head_seq < 1)".into()));
+    }
+
+    let export_mode = get_meta(conn, "export_mode")?;
+    if mode == VerifyMode::RuntimeDir || export_mode.as_deref() != Some("slice") {
+        if !spine.is_empty() {
+            return Err(DdpError::Layer1(format!(
+                "non-slice chain/bundle must have empty spine table, found {} rows",
+                spine.len()
+            )));
+        }
     }
 
     let schema_ver = get_meta(conn, "schema_version")?;
@@ -500,81 +524,145 @@ pub fn verify_layer1(
         .ok_or_else(|| DdpError::Layer1("missing meta.head_hash".into()))?;
     let meta_head_hash = decode_hex32(&meta_head_hash_str)?;
 
-    let last = records.last().unwrap();
-    if meta_head_seq < 1 || meta_head_seq != last.seq || records.len() as i64 != meta_head_seq {
-        return Err(DdpError::Layer1(format!(
-            "head_seq mismatch or seq gap: meta={meta_head_seq}, max={}, count={}",
-            last.seq,
-            records.len()
-        )));
+    if meta_head_seq < 1 {
+        return Err(DdpError::Layer1("meta.head_seq must be >= 1".into()));
     }
-    if meta_head_hash != last.record_hash {
+
+    // Build disjoint union of records and spine keyed by seq (Spec 01 §3.2 #3-#4)
+    let mut rec_by_seq: BTreeMap<i64, usize> = BTreeMap::new();
+    for (idx, r) in records.iter().enumerate() {
+        if rec_by_seq.insert(r.seq, idx).is_some() {
+            return Err(DdpError::Layer1(format!("duplicate seq #{} in records", r.seq)));
+        }
+    }
+    if !rec_by_seq.contains_key(&1) {
         return Err(DdpError::Layer1(
-            "meta.head_hash does not match record_hash(head_seq)".into(),
+            "genesis record #1 must reside in records table (never in spine)".into(),
         ));
     }
-    if let Some(expected) = expect_head {
-        if last.record_hash != *expected {
+    let mut spine_by_seq: BTreeMap<i64, usize> = BTreeMap::new();
+    for (idx, s) in spine.iter().enumerate() {
+        if rec_by_seq.contains_key(&s.seq) {
             return Err(DdpError::Layer1(format!(
-                "head hash mismatch: expected {}, got {}",
-                hex_encode(expected),
-                hex_encode(&last.record_hash)
+                "seq #{} appears in both records and spine (overlap forbidden)",
+                s.seq
             )));
         }
+        if spine_by_seq.insert(s.seq, idx).is_some() {
+            return Err(DdpError::Layer1(format!("duplicate seq #{} in spine", s.seq)));
+        }
+    }
+
+    let total_rows = (records.len() + spine.len()) as i64;
+    if total_rows != meta_head_seq {
+        return Err(DdpError::Layer1(format!(
+            "head_seq mismatch or seq gap: meta={meta_head_seq}, records={}, spine={}",
+            records.len(),
+            spine.len()
+        )));
     }
 
     let mut seen_hashes: HashSet<Hash32> = HashSet::with_capacity(records.len());
     let mut expected_prev = [0u8; 32];
 
-    for (idx, rec) in records.iter().enumerate() {
-        let expected_seq = (idx as i64) + 1;
-        if rec.seq != expected_seq {
-            return Err(DdpError::Layer1(format!(
-                "non-contiguous seq: expected {expected_seq}, got {}",
-                rec.seq
-            )));
-        }
-        if rec.prev != expected_prev {
-            return Err(DdpError::Layer1(format!(
-                "prev hash discontinuity at seq #{}",
-                rec.seq
-            )));
-        }
-        verify_refs_strictly_ascending(&rec.refs)?;
-        for r in &rec.refs {
-            if !seen_hashes.contains(r) {
+    for seq in 1..=meta_head_seq {
+        if let Some(&idx) = rec_by_seq.get(&seq) {
+            let rec = &records[idx];
+            if rec.prev != expected_prev {
                 return Err(DdpError::Layer1(format!(
-                    "seq #{} references unknown or non-earlier hash {}",
-                    rec.seq,
-                    hex_encode(r)
+                    "prev hash discontinuity at seq #{}",
+                    rec.seq
                 )));
             }
-        }
-        let frame = build_sign_frame(&rec.prev, &rec.writer, &rec.body, &rec.refs)?;
-        verify_sig_strict(&rec.writer, &frame, &rec.sig)?;
-        let computed = compute_record_hash(&frame, &rec.sig);
-        if computed != rec.record_hash {
+            verify_refs_strictly_ascending(&rec.refs)?;
+            for r in &rec.refs {
+                if !seen_hashes.contains(r) {
+                    return Err(DdpError::Layer1(format!(
+                        "seq #{} references unknown, non-earlier, or stripped spine hash {}",
+                        rec.seq,
+                        hex_encode(r)
+                    )));
+                }
+            }
+            let frame = build_sign_frame(&rec.prev, &rec.writer, &rec.body, &rec.refs)?;
+            verify_sig_strict(&rec.writer, &frame, &rec.sig)?;
+            let computed = compute_record_hash(&frame, &rec.sig);
+            if computed != rec.record_hash {
+                return Err(DdpError::Layer1(format!(
+                    "record_hash mismatch at seq #{}",
+                    rec.seq
+                )));
+            }
+            let _ = read_blob_verified(
+                conn,
+                if mode == VerifyMode::RuntimeDir {
+                    blobs_dir
+                } else {
+                    None
+                },
+                &rec.body,
+            )?;
+
+            seen_hashes.insert(rec.record_hash);
+            expected_prev = rec.record_hash;
+        } else if let Some(&idx) = spine_by_seq.get(&seq) {
+            let sp = &spine[idx];
+            if sp.prev != expected_prev {
+                return Err(DdpError::Layer1(format!(
+                    "spine prev hash discontinuity at seq #{}",
+                    sp.seq
+                )));
+            }
+            expected_prev = sp.record_hash;
+        } else {
             return Err(DdpError::Layer1(format!(
-                "record_hash mismatch at seq #{}",
-                rec.seq
+                "missing seq #{seq} in records ∪ spine"
             )));
         }
-        // Verify body blob integrity
-        let _ = read_blob_verified(
-            conn,
-            if mode == VerifyMode::RuntimeDir {
-                blobs_dir
-            } else {
-                None
-            },
-            &rec.body,
-        )?;
+    }
 
-        seen_hashes.insert(rec.record_hash);
-        expected_prev = rec.record_hash;
+    if meta_head_hash != expected_prev {
+        return Err(DdpError::Layer1(
+            "meta.head_hash does not match record_hash(head_seq)".into(),
+        ));
+    }
+    if let Some(expected) = expect_head {
+        if expected_prev != *expected {
+            return Err(DdpError::Layer1(format!(
+                "head hash mismatch: expected {}, got {}",
+                hex_encode(expected),
+                hex_encode(&expected_prev)
+            )));
+        }
     }
 
     Ok(records)
+}
+
+pub fn load_all_spine(conn: &Connection) -> Result<Vec<SpineRow>> {
+    let exists: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='spine'",
+        [],
+        |r| r.get(0),
+    )?;
+    if exists == 0 {
+        return Ok(Vec::new());
+    }
+    let mut stmt =
+        conn.prepare("SELECT seq, record_hash, prev FROM spine ORDER BY seq ASC")?;
+    let mut rows = stmt.query([])?;
+    let mut out = Vec::new();
+    while let Some(r) = rows.next()? {
+        let seq: i64 = r.get(0)?;
+        let rh: Vec<u8> = r.get(1)?;
+        let prev: Vec<u8> = r.get(2)?;
+        out.push(SpineRow {
+            seq,
+            record_hash: slice_to_32(&rh, "spine.record_hash")?,
+            prev: slice_to_32(&prev, "spine.prev")?,
+        });
+    }
+    Ok(out)
 }
 
 /// Export a self-contained static offline delivery bundle per Spec 01 §3.2:
@@ -714,6 +802,182 @@ pub fn export_delivery_bundle(project_root: &Path, output_path: &Path) -> Result
         let _ = fs::remove_file(&tmp_path);
     }
     result
+}
+
+
+/// Export a causal-slice static offline delivery bundle (Spec 01 §3.2):
+/// Layer 1 stays domain-agnostic: caller provides precomputed `keep_seqs` (must include 1),
+/// `keep_blob_hashes`, and `target_hashes`.
+pub fn export_sliced_bundle(
+    project_root: &Path,
+    output_path: &Path,
+    keep_seqs: &HashSet<i64>,
+    keep_blob_hashes: &HashSet<Hash32>,
+    target_hashes: &[Hash32],
+) -> Result<(usize, usize)> {
+    if !keep_seqs.contains(&1) {
+        return Err(DdpError::Layer1(
+            "causal slice must include genesis record #1".into(),
+        ));
+    }
+    let src_db = chain_db_path(project_root);
+    if !src_db.exists() {
+        return Err(DdpError::NotStarted("no .ddp/chain.ddp found".into()));
+    }
+    let src = open_readonly(&src_db)?;
+    let blobs_dir = blobs_dir_path(project_root);
+
+    let out_parent = output_path.parent().unwrap_or_else(|| Path::new("."));
+    fs::create_dir_all(out_parent)?;
+    let tmp_path = out_parent.join(format!(".ddp-export-{}.tmp", random_hex16()));
+    if tmp_path.exists() {
+        let _ = fs::remove_file(&tmp_path);
+    }
+
+    let mut kept_records = 0usize;
+    let mut spine_records = 0usize;
+
+    let result = (|| -> Result<()> {
+        let mut dst = Connection::open_with_flags(
+            &tmp_path,
+            OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_CREATE,
+        )?;
+        dst.execute_batch(
+            "PRAGMA foreign_keys = ON;
+             PRAGMA journal_mode = DELETE;
+             PRAGMA synchronous = FULL;",
+        )?;
+        dst.execute_batch(BUNDLE_SCHEMA_SQL)?;
+
+        src.execute_batch("BEGIN DEFERRED")?;
+        let copy_res = (|| -> Result<()> {
+            let tx = dst.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            // 1. Copy & materialize ONLY blobs referenced by kept records
+            {
+                let mut stmt = src.prepare("SELECT hash, size, storage, data FROM blobs")?;
+                let mut rows = stmt.query([])?;
+                while let Some(r) = rows.next()? {
+                    let hash_vec: Vec<u8> = r.get(0)?;
+                    let hash = slice_to_32(&hash_vec, "blob hash")?;
+                    if !keep_blob_hashes.contains(&hash) {
+                        continue;
+                    }
+                    let size: i64 = r.get(1)?;
+                    let storage: String = r.get(2)?;
+                    let data_opt: Option<Vec<u8>> = r.get(3)?;
+                    let bytes = match storage.as_str() {
+                        "inline" => data_opt.ok_or_else(|| {
+                            DdpError::Layer1("inline blob NULL data".into())
+                        })?,
+                        "local" => {
+                            let hex = hex_encode(&hash);
+                            let p = blobs_dir.join(&hex[0..2]).join(&hex);
+                            fs::read(&p).map_err(|e| {
+                                DdpError::Layer1(format!(
+                                    "failed to materialize local blob {hex}: {e}"
+                                ))
+                            })?
+                        }
+                        other => {
+                            return Err(DdpError::Layer1(format!("unknown storage {other}")));
+                        }
+                    };
+                    if bytes.len() as i64 != size || sha256(&bytes) != hash {
+                        return Err(DdpError::Layer1(format!(
+                            "corrupt blob {} during slice export",
+                            hex_encode(&hash)
+                        )));
+                    }
+                    tx.execute(
+                        "INSERT INTO blobs (hash, size, storage, data) VALUES (?1, ?2, 'inline', ?3)",
+                        params![hash.as_slice(), size, bytes.as_slice()],
+                    )?;
+                }
+            }
+            // 2. Partition records into `records` (in C(T)) and `spine` (stripped)
+            {
+                let mut stmt = src.prepare(
+                    "SELECT seq, record_hash, prev, writer, body, refs, sig FROM records ORDER BY seq ASC",
+                )?;
+                let mut rows = stmt.query([])?;
+                while let Some(r) = rows.next()? {
+                    let seq: i64 = r.get(0)?;
+                    let rh: Vec<u8> = r.get(1)?;
+                    let prev: Vec<u8> = r.get(2)?;
+                    if keep_seqs.contains(&seq) {
+                        let writer: Vec<u8> = r.get(3)?;
+                        let body: Vec<u8> = r.get(4)?;
+                        let refs: Vec<u8> = r.get(5)?;
+                        let sig: Vec<u8> = r.get(6)?;
+                        tx.execute(
+                            "INSERT INTO records (seq, record_hash, prev, writer, body, refs, sig)
+                             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                            params![seq, rh, prev, writer, body, refs, sig],
+                        )?;
+                        kept_records += 1;
+                    } else {
+                        tx.execute(
+                            "INSERT INTO spine (seq, record_hash, prev) VALUES (?1, ?2, ?3)",
+                            params![seq, rh, prev],
+                        )?;
+                        spine_records += 1;
+                    }
+                }
+            }
+            // 3. Copy meta + set export_mode='slice' and targets JSON array
+            {
+                let mut stmt = src.prepare("SELECT key, value FROM meta")?;
+                let mut rows = stmt.query([])?;
+                while let Some(r) = rows.next()? {
+                    let k: String = r.get(0)?;
+                    let v: String = r.get(1)?;
+                    tx.execute(
+                        "INSERT INTO meta (key, value) VALUES (?1, ?2)",
+                        params![k, v],
+                    )?;
+                }
+                tx.execute(
+                    "INSERT INTO meta (key, value) VALUES ('export_mode', 'slice')
+                     ON CONFLICT(key) DO UPDATE SET value = 'slice'",
+                    [],
+                )?;
+                let targets_json = format!(
+                    "[{}]",
+                    target_hashes
+                        .iter()
+                        .map(|h| format!("\"{}\"", hex_encode(h)))
+                        .collect::<Vec<_>>()
+                        .join(",")
+                );
+                tx.execute(
+                    "INSERT INTO meta (key, value) VALUES ('targets', ?1)
+                     ON CONFLICT(key) DO UPDATE SET value = ?1",
+                    params![targets_json],
+                )?;
+            }
+            tx.commit()?;
+            Ok(())
+        })();
+        let _ = src.execute_batch("ROLLBACK");
+        copy_res?;
+
+        dst.execute_batch("DROP TABLE IF EXISTS fence; PRAGMA journal_mode = DELETE; VACUUM;")?;
+        let check: String = dst.query_row("PRAGMA integrity_check", [], |r| r.get(0))?;
+        if check != "ok" {
+            return Err(DdpError::Layer1(format!(
+                "exported slice bundle failed integrity_check: {check}"
+            )));
+        }
+        drop(dst);
+        fs::rename(&tmp_path, output_path)?;
+        Ok(())
+    })();
+
+    if result.is_err() {
+        let _ = fs::remove_file(&tmp_path);
+    }
+    result?;
+    Ok((kept_records, spine_records))
 }
 
 fn slice_to_32(s: &[u8], name: &str) -> Result<[u8; 32]> {
