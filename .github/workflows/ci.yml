@@ -27,6 +27,14 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
 
+      - name: Release & compatibility sunset gate
+        run: |
+          if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
+            python3 scripts/release-check.py --release
+          else
+            python3 scripts/release-check.py
+          fi
+
       - name: Check formatting
         run: cargo fmt --all -- --check
 

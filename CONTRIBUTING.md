@@ -39,7 +39,17 @@ Use [Conventional Commits](https://www.conventionalcommits.org/):
 - Update `README.md` whenever CLI flags, supported hosts, or security boundaries change.
 - Update `CHANGELOG.md` under `[Unreleased]` for every user-visible change.
 
-## 5. Release Process (SemVer)
+## 5. Compatibility Sunset Policy (Anti-Bloat)
+
+To prevent compatibility shims from accumulating indefinitely:
+- Every backward-compatibility shim or legacy fallback in `src/` or `plugins/` **must** carry a machine-parseable sunset tag:
+  ```rust
+  // DDP-COMPAT(remove-in: X.Y.Z): <concise reason and replacement>
+  ```
+- During `0.x`, `remove-in` should be at most `+2` minor versions ahead.
+- `scripts/release-check.py` runs in CI and before every release; it fails closed on any malformed marker or any shim where `current_version >= remove-in`.
+
+## 6. Release Process (SemVer)
 
 During `0.x.y`, patch releases (`0.1.x`) must preserve Layer 1 `SignFrame` and `.ddp` SQLite schema compatibility.
 
@@ -47,6 +57,7 @@ During `0.x.y`, patch releases (`0.1.x`) must preserve Layer 1 `SignFrame` and `
 2. Bump `version` in `Cargo.toml` and refresh `Cargo.lock`.
 3. Run the full verification gate:
    ```bash
+   python3 scripts/release-check.py --release
    cargo fmt --all -- --check
    cargo clippy --all-targets -- -D warnings
    cargo test --offline

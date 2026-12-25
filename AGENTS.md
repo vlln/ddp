@@ -26,3 +26,8 @@ cargo fmt --all -- --check
 cargo clippy --all-targets -- -D warnings
 cargo test --offline
 ```
+
+## Compatibility Sunset Rule
+
+- Every backward-compatibility shim in `src/` or `plugins/` must include `// DDP-COMPAT(remove-in: X.Y.Z): <reason>`.
+- Run `python3 scripts/release-check.py` before committing or tagging; expired shims (`version >= remove-in`) must be deleted rather than bumped silently.

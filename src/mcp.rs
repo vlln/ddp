@@ -304,6 +304,7 @@ fn handle_list(project_root: &Path, args: &Value) -> Result<Vec<Value>> {
             .map(|g| {
                 let mut v = serde_json::to_value(&g).unwrap();
                 if let Some(obj) = v.as_object_mut() {
+                    // DDP-COMPAT(remove-in: 0.4.0): unify gates seq to "#N" string and drop duplicate seq_ref
                     obj.insert("seq_ref".into(), json!(format!("#{}", g.seq)));
                 }
                 v
@@ -775,6 +776,7 @@ fn handle_exec(project_root: &Path, args: &Value) -> Result<Vec<Value>> {
 
     let mut val = serde_json::to_value(&res).unwrap();
     if let Some(obj) = val.as_object_mut() {
+        // DDP-COMPAT(remove-in: 0.4.0): unify ddp_exec seq fields to "#N" strings and drop duplicate *_ref fields
         obj.insert("submit_ref".into(), json!(format!("#{}", res.submit_seq)));
         obj.insert("deliver_ref".into(), json!(format!("#{}", res.deliver_seq)));
         let reg_refs: Vec<Value> = res

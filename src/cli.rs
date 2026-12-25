@@ -1055,6 +1055,7 @@ fi
 DB_PATH=""
 if [ -f ".ddp/chain.ddp" ]; then
     DB_PATH=".ddp/chain.ddp"
+# DDP-COMPAT(remove-in: 0.3.0): drop legacy .ddp/chain.db filename fallback; only .ddp/chain.ddp is canonical
 elif [ -f ".ddp/chain.db" ]; then
     DB_PATH=".ddp/chain.db"
 fi
