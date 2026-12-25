@@ -1,102 +1,268 @@
 <!doctype html>
-<html><head><meta charset="utf-8"><title>DDP v2 Live Decision Graph</title>
+<html lang="en"><head><meta charset="utf-8"><title>DDP v2 Decision Graph</title>
 <style>
+:root{
+  --bg:#0c0e12;
+  --surface:#12151c;
+  --surface-2:#181c26;
+  --well:#090b0f;
+  --border:#222733;
+  --border-strong:#313849;
+  --text:#e4e7ee;
+  --text-muted:#8c94a8;
+  --text-dim:#5c6476;
+  --accent-submit:#5b8def;
+  --accent-register:#8c7ae6;
+  --accent-deliver:#2ea89a;
+  --accent-pending:#d4943a;
+  --accent-approved:#3fa36c;
+  --accent-rejected:#d45b5b;
+  --accent-in:#67a9f5;
+  --accent-out:#e09f4a;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;
+  --sans:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+}
 *{box-sizing:border-box}
-body{font-family:system-ui,-apple-system,sans-serif;margin:0;background:#0f172a;color:#e2e8f0;display:flex;flex-direction:column;height:100vh}
-header{display:flex;align-items:center;justify-content:space-between;padding:10px 16px;background:#0b1120;border-bottom:1px solid #334155;gap:12px}
-header h2{margin:0;font-size:16px;font-weight:600}
-.hdr-meta{display:flex;align-items:center;gap:8px;font-size:12px;color:#94a3b8}
-.pill{padding:2px 8px;border-radius:999px;font-size:11px;font-weight:600;background:#1e293b;color:#cbd5e1;border:1px solid #334155}
-.pill.ro{background:#3f1d1d;color:#fca5a5;border-color:#7f1d1d}
-.pill.rw{background:#052e16;color:#86efac;border-color:#166534}
-.pill.enc{background:#451a03;color:#fcd34d;border-color:#92400e}
+html,body{height:100%;margin:0;background:var(--bg);color:var(--text);font-family:var(--sans);font-size:13px;-webkit-font-smoothing:antialiased}
+body{display:flex;flex-direction:column;overflow:hidden}
+::-webkit-scrollbar{width:7px;height:7px}
+::-webkit-scrollbar-track{background:transparent}
+::-webkit-scrollbar-thumb{background:#282f3e;border-radius:4px}
+::-webkit-scrollbar-thumb:hover{background:#3a4358}
+*{scrollbar-width:thin;scrollbar-color:#282f3e transparent}
+
+header{
+  display:flex;align-items:center;justify-content:space-between;
+  padding:8px 16px;min-height:44px;
+  background:var(--surface);border-bottom:1px solid var(--border);gap:12px;flex-shrink:0;
+}
+.brand{display:flex;align-items:center;gap:8px;white-space:nowrap}
+.brand-tag{
+  font-family:var(--mono);font-size:11px;font-weight:700;letter-spacing:0.06em;
+  padding:2px 6px;border-radius:4px;background:var(--surface-2);color:var(--text);
+  border:1px solid var(--border-strong);
+}
+header h2{margin:0;font-size:14px;font-weight:600;letter-spacing:-0.01em;color:var(--text)}
+.hdr-meta{display:flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:flex-end;font-size:11px;color:var(--text-muted)}
+.pill{
+  display:inline-flex;align-items:center;gap:5px;
+  padding:2px 8px;border-radius:4px;font-size:11px;font-weight:500;font-family:var(--mono);
+  background:var(--surface-2);color:var(--text-muted);border:1px solid var(--border);
+  white-space:nowrap;
+}
+.pill.clickable{cursor:pointer}
+.pill.clickable:hover{border-color:var(--border-strong);color:var(--text)}
+.pill.ro{background:rgba(212,91,91,0.1);color:#e69b9b;border-color:rgba(212,91,91,0.3)}
+.pill.rw{background:rgba(63,163,108,0.1);color:#8ad4aa;border-color:rgba(63,163,108,0.3)}
+.pill.enc{background:rgba(212,148,58,0.1);color:#e6bc7c;border-color:rgba(212,148,58,0.3)}
+.status-dot{width:6px;height:6px;border-radius:50%;display:inline-block;flex-shrink:0}
+
 #main{display:flex;flex:1;min-height:0}
-#left{width:54%;display:flex;flex-direction:column;border-right:1px solid #334155;min-height:0}
-#right{width:46%;overflow:auto;padding:14px 16px;min-height:0}
-#gates{padding:8px 12px 0 12px}
-#dagWrap{flex:0 0 46%;overflow:auto;margin:8px 12px;background:#020617;border:1px solid #334155;border-radius:8px;position:relative}
-#dagSvg{display:block;min-width:100%;min-height:100%}
-.dag-edge{fill:none;stroke:#475569;stroke-width:1.6;opacity:0.75;transition:opacity 0.15s,stroke 0.15s,stroke-width 0.15s}
-.dag-edge.in{stroke:#38bdf8;stroke-width:2.6;opacity:1}
-.dag-edge.out{stroke:#f59e0b;stroke-width:2.6;opacity:1}
-.dag-edge.dim{opacity:0.15}
-.dag-node{cursor:pointer}
-.dag-node rect{stroke-width:1.6;transition:stroke 0.15s,opacity 0.15s}
-.dag-node.sel rect{stroke:#f8fafc;stroke-width:2.6}
-.dag-node.hl-in rect{stroke:#38bdf8;stroke-width:2.2}
-.dag-node.hl-out rect{stroke:#f59e0b;stroke-width:2.2}
-.dag-node.dim{opacity:0.25}
-.dag-node text{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;fill:#f8fafc;pointer-events:none}
-.dag-node .sub{font-size:10px;fill:#cbd5e1}
-.legend{display:flex;flex-wrap:wrap;gap:8px;padding:0 12px 6px 12px;font-size:11px;color:#94a3b8}
+#left{width:54%;display:flex;flex-direction:column;border-right:1px solid var(--border);min-height:0;background:var(--bg)}
+#right{width:46%;display:flex;flex-direction:column;min-height:0;background:var(--surface)}
+
+#gates{padding:10px 12px 0 12px;flex-shrink:0}
+#gates:empty{display:none}
+.gate-banner{
+  display:flex;align-items:center;justify-content:space-between;gap:12px;
+  padding:9px 12px;margin-bottom:4px;border-radius:6px;
+  background:rgba(212,148,58,0.08);border:1px solid rgba(212,148,58,0.32);
+  border-left:3px solid var(--accent-pending);
+}
+.gate-info{display:flex;align-items:center;gap:8px;min-width:0;flex:1;flex-wrap:wrap}
+.gate-title{font-family:var(--mono);font-size:12px;font-weight:600;color:#f0c98d;white-space:nowrap}
+.gate-inst{color:var(--text);font-size:12px;overflow:hidden;text-overflow:ellipsis}
+.gate-btns{display:flex;gap:6px;flex-shrink:0}
+
+.dag-panel{
+  flex:0 0 46%;display:flex;flex-direction:column;
+  margin:10px 12px 8px 12px;background:var(--well);
+  border:1px solid var(--border);border-radius:6px;min-height:170px;overflow:hidden;
+}
+.dag-bar{
+  display:flex;align-items:center;justify-content:space-between;gap:8px;
+  padding:5px 10px;background:var(--surface);border-bottom:1px solid var(--border);
+  font-size:11px;color:var(--text-muted);flex-shrink:0;
+}
+.dag-bar-title{font-weight:600;letter-spacing:0.02em;color:var(--text-muted);text-transform:uppercase;font-size:10px}
+.legend{display:flex;flex-wrap:wrap;align-items:center;gap:10px;font-size:10px;color:var(--text-muted)}
 .legend span{display:inline-flex;align-items:center;gap:4px}
-.dot{width:9px;height:9px;border-radius:2px;display:inline-block}
-#nodes{flex:1;overflow:auto;padding:4px 12px 12px 12px}
-.node{padding:8px 10px;margin:6px 0;border-radius:8px;background:#1e293b;cursor:pointer;border:1px solid #334155;font-size:13px}
-.node.hl{border-color:#38bdf8;background:#0c4a6e}
-.node.hl-out{border-color:#f59e0b;background:#451a03}
-.node.sel{border-color:#f8fafc;background:#1e3a5f}
-.node-row{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.dot{width:7px;height:7px;border-radius:2px;display:inline-block}
+.legend-sep{color:var(--border-strong)}
+
+#dagWrap{flex:1;overflow:auto;position:relative;background:var(--well)}
+#dagSvg{display:block;min-width:100%;min-height:100%}
+.dag-edge{fill:none;stroke:#384154;stroke-width:1.4;opacity:0.8;transition:opacity 0.15s,stroke 0.15s,stroke-width 0.15s}
+.dag-edge.in{stroke:var(--accent-in);stroke-width:2.1;opacity:1}
+.dag-edge.out{stroke:var(--accent-out);stroke-width:2.1;opacity:1}
+.dag-edge.dim{opacity:0.14}
+.dag-node{cursor:pointer}
+.dag-node .card-bg{fill:#151922;stroke:#293142;stroke-width:1.2;transition:stroke 0.15s,fill 0.15s,opacity 0.15s}
+.dag-node:hover .card-bg{fill:#1a202c;stroke:#3e4960}
+.dag-node.sel .card-bg{fill:#1b2333;stroke:#dce3f0;stroke-width:1.8}
+.dag-node.hl-in .card-bg{stroke:var(--accent-in);stroke-width:1.5}
+.dag-node.hl-out .card-bg{stroke:var(--accent-out);stroke-width:1.5}
+.dag-node.dim{opacity:0.42}
+.dag-node text{font-family:var(--mono);font-size:10.5px;fill:var(--text);pointer-events:none}
+.dag-node .sub{font-family:var(--sans);font-size:10.5px;fill:var(--text-muted)}
+.dag-node .gate-tag{font-family:var(--mono);font-size:9.5px;font-weight:600}
+
+.list-bar{
+  display:flex;align-items:center;justify-content:space-between;
+  padding:4px 14px 4px 14px;font-size:10px;font-weight:600;
+  text-transform:uppercase;letter-spacing:0.04em;color:var(--text-dim);flex-shrink:0;
+}
+#nodes{flex:1;overflow:auto;padding:2px 12px 12px 12px}
+.node{
+  padding:6px 10px;margin:4px 0;border-radius:5px;
+  background:var(--surface);cursor:pointer;
+  border:1px solid var(--border);border-left:3px solid var(--border-strong);
+  font-size:12.5px;transition:background 0.12s,border-color 0.12s;
+}
+.node:hover{background:var(--surface-2);border-color:var(--border-strong)}
+.node.hl{border-color:rgba(103,169,245,0.45);background:rgba(103,169,245,0.07)}
+.node.hl-out{border-color:rgba(224,159,74,0.45);background:rgba(224,159,74,0.07)}
+.node.sel{border-color:#9fb0cf;background:#1a2130}
+.node.is-log{opacity:0.62}
+.node.is-log:hover,.node.is-log.sel{opacity:1}
+.node-row{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0}
+.node-main{display:flex;align-items:center;gap:8px;min-width:0;flex:1}
+.node-seq{font-family:var(--mono);font-size:11px;color:var(--text-muted);width:26px;flex-shrink:0}
+.node-op{font-family:var(--mono);font-size:11px;color:var(--text-muted);width:58px;flex-shrink:0}
+.node-lbl{color:var(--text);font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:0}
+.node-role{font-family:var(--mono);font-size:10.5px;color:var(--text-dim);flex-shrink:0}
 .node-actions{display:flex;gap:4px;flex-shrink:0}
-.badge{display:inline-block;padding:2px 6px;border-radius:4px;font-size:11px;margin-right:6px;background:#334155;color:#e2e8f0}
-.badge.gate-pending{background:#b45309;color:#fef3c7}
-.badge.gate-approved{background:#15803d;color:#dcfce7}
-.badge.gate-rejected{background:#b91c1c;color:#fee2e2}
-.tabs{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;border-bottom:1px solid #334155;padding-bottom:8px}
-.tab-group{display:flex;gap:6px}
-button{padding:5px 10px;border-radius:6px;border:1px solid #334155;background:#1e293b;color:#e2e8f0;cursor:pointer;font-size:12px}
-button:hover{background:#334155}
-button.active{background:#0284c7;border-color:#38bdf8;color:#fff}
-button.approve{background:#16a34a;border-color:#22c55e;color:#fff}
-button.reject{background:#dc2626;border-color:#ef4444;color:#fff}
-button.mini{padding:2px 6px;font-size:11px}
-.ab-chips{display:flex;align-items:center;gap:6px;font-size:11px;color:#cbd5e1}
-pre{background:#020617;padding:10px;border-radius:8px;overflow:auto;font-size:12px;border:1px solid #1e293b;white-space:pre-wrap;word-break:break-word}
-.preview-box{margin-top:10px;padding:10px;background:#020617;border:1px solid #334155;border-radius:8px}
-.preview-box img{max-width:100%;max-height:360px;border-radius:4px;display:block;margin-top:6px;background:#0f172a}
-.trunc-warn{color:#fcd34d;background:#451a03;border:1px solid #92400e;padding:4px 8px;border-radius:4px;font-size:11px;margin-bottom:6px}
-table.diff{width:100%;border-collapse:collapse;font-size:12px;margin-top:8px}
-table.diff th,table.diff td{border:1px solid #334155;padding:6px 8px;text-align:left;vertical-align:top;word-break:break-word;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
-table.diff th{background:#1e293b;color:#f8fafc;position:sticky;top:0}
-tr.diff-added td{background:#052e16;color:#bbf7d0}
-tr.diff-removed td{background:#450a0a;color:#fecaca}
-tr.diff-changed td{background:#422006;color:#fef08a}
-tr.diff-same td{color:#94a3b8}
+
+.badge{
+  display:inline-block;padding:1px 6px;border-radius:3px;font-size:10px;font-weight:600;
+  font-family:var(--mono);background:var(--surface-2);color:var(--text-muted);border:1px solid var(--border);
+  white-space:nowrap;
+}
+.badge.gate-pending{background:rgba(212,148,58,0.16);color:#f0c98d;border-color:rgba(212,148,58,0.4)}
+.badge.gate-approved{background:rgba(63,163,108,0.16);color:#8ad4aa;border-color:rgba(63,163,108,0.4)}
+.badge.gate-rejected{background:rgba(212,91,91,0.16);color:#e69b9b;border-color:rgba(212,91,91,0.4)}
+
+.tabs{
+  display:flex;align-items:center;justify-content:space-between;gap:8px;
+  padding:8px 14px;border-bottom:1px solid var(--border);background:var(--surface);flex-shrink:0;
+}
+.tab-group{display:flex;gap:4px}
+button{
+  padding:5px 10px;border-radius:5px;border:1px solid var(--border-strong);
+  background:var(--surface-2);color:var(--text);cursor:pointer;font-size:12px;font-family:var(--sans);
+  transition:background 0.12s,border-color 0.12s;
+}
+button:hover{background:#222836;border-color:#424c63}
+button.active{background:#25324a;border-color:#5b8def;color:#eef3ff}
+button.approve{background:#1c4d35;border-color:#3fa36c;color:#e6faef}
+button.approve:hover{background:#236143}
+button.reject{background:#522024;border-color:#d45b5b;color:#fdecec}
+button.reject:hover{background:#66282d}
+button.mini{padding:2px 6px;font-size:10.5px;font-family:var(--mono)}
+.ab-chips{display:flex;align-items:center;gap:5px;font-size:11px;color:var(--text-muted)}
+
+#inspectorPane,#diffPane{flex:1;overflow:auto;padding:14px 16px;min-height:0}
+.empty-hint{
+  padding:24px 16px;border:1px dashed var(--border-strong);border-radius:6px;
+  color:var(--text-muted);font-size:12.5px;text-align:center;background:var(--well);
+}
+.insp-card{
+  background:var(--well);border:1px solid var(--border);border-radius:6px;
+  padding:12px 14px;margin-bottom:10px;
+}
+.insp-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;padding-bottom:8px;border-bottom:1px solid var(--border)}
+.insp-title{display:flex;align-items:center;gap:8px;min-width:0;flex-wrap:wrap}
+.insp-title-seq{font-family:var(--mono);font-size:14px;font-weight:700;color:var(--text)}
+.insp-title-op{font-family:var(--mono);font-size:12px;color:var(--text-muted)}
+.kv-grid{display:grid;grid-template-columns:86px 1fr;gap:6px 10px;font-size:12px;align-items:baseline}
+.kv-k{color:var(--text-dim);font-size:11px;font-family:var(--mono)}
+.kv-v{color:var(--text);word-break:break-word;min-width:0}
+.kv-v.mono{font-family:var(--mono);font-size:11.5px;color:var(--text-muted)}
+.ref-chip{
+  display:inline-block;padding:1px 6px;margin-right:4px;margin-bottom:2px;border-radius:3px;
+  font-family:var(--mono);font-size:11px;background:var(--surface-2);color:var(--accent-in);
+  border:1px solid var(--border-strong);cursor:pointer;
+}
+.ref-chip:hover{background:#232b3c;border-color:var(--accent-in)}
+
+.blob-bar{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.preview-box{margin-top:8px;padding:10px;background:var(--well);border:1px solid var(--border);border-radius:6px}
+.preview-box img{max-width:100%;max-height:360px;border-radius:4px;display:block;margin-top:6px;background:var(--bg)}
+.trunc-warn{color:#f0c98d;background:rgba(212,148,58,0.12);border:1px solid rgba(212,148,58,0.35);padding:4px 8px;border-radius:4px;font-size:11px;margin-bottom:6px}
+
+details.raw-json{margin-top:10px;border:1px solid var(--border);border-radius:6px;background:var(--well)}
+details.raw-json summary{
+  padding:7px 10px;cursor:pointer;font-size:11px;font-family:var(--mono);
+  color:var(--text-muted);user-select:none;list-style:none;display:flex;align-items:center;justify-content:space-between;
+}
+details.raw-json summary::-webkit-details-marker{display:none}
+details.raw-json summary:hover{color:var(--text)}
+details.raw-json[open] summary{border-bottom:1px solid var(--border)}
+pre{
+  background:transparent;padding:10px 12px;margin:0;overflow:auto;
+  font-family:var(--mono);font-size:11.5px;line-height:1.45;color:#c9d1e0;
+  white-space:pre-wrap;word-break:break-word;
+}
+.preview-box pre{padding:8px 0 0 0}
+
+table.diff{width:100%;border-collapse:collapse;font-size:11.5px;margin-top:8px}
+table.diff th,table.diff td{border:1px solid var(--border);padding:6px 8px;text-align:left;vertical-align:top;word-break:break-word;font-family:var(--mono)}
+table.diff th{background:var(--surface-2);color:var(--text);position:sticky;top:0;font-weight:600}
+tr.diff-added td{background:rgba(63,163,108,0.12);color:#a7e3c0}
+tr.diff-removed td{background:rgba(212,91,91,0.12);color:#f0b2b2}
+tr.diff-changed td{background:rgba(212,148,58,0.12);color:#f2d29b}
+tr.diff-same td{color:var(--text-muted)}
+
 .hidden{display:none !important}
-.modal-backdrop{position:fixed;inset:0;background:rgba(2,6,23,0.75);display:flex;align-items:center;justify-content:center;z-index:1000}
-.modal-card{background:#1e293b;border:1px solid #475569;border-radius:10px;padding:18px;width:360px;max-width:92vw;box-shadow:0 20px 50px rgba(0,0,0,0.5)}
-.modal-card h3{margin:0 0 8px 0;font-size:15px}
-.modal-card p{margin:0 0 10px 0;font-size:12px;color:#cbd5e1}
-.modal-card input[type=password]{width:100%;padding:8px 10px;border-radius:6px;border:1px solid #475569;background:#0f172a;color:#f8fafc;font-size:13px;margin-bottom:10px}
-.modal-err{color:#fca5a5;font-size:12px;margin-bottom:8px;min-height:16px}
+.modal-backdrop{position:fixed;inset:0;background:rgba(5,7,11,0.78);display:flex;align-items:center;justify-content:center;z-index:1000}
+.modal-card{background:var(--surface);border:1px solid var(--border-strong);border-radius:8px;padding:18px;width:380px;max-width:92vw;box-shadow:0 20px 50px rgba(0,0,0,0.55)}
+.modal-card h3{margin:0 0 8px 0;font-size:14px;font-weight:600}
+.modal-card p{margin:0 0 10px 0;font-size:12px;color:var(--text-muted);line-height:1.45}
+.modal-card code{font-family:var(--mono);font-size:11px;background:var(--well);padding:1px 4px;border-radius:3px;color:var(--text)}
+.modal-card input[type=password],.modal-card textarea{
+  width:100%;padding:8px 10px;border-radius:5px;border:1px solid var(--border-strong);
+  background:var(--well);color:var(--text);font-size:12px;font-family:var(--mono);margin-bottom:10px;
+}
+.modal-err{color:#e69b9b;font-size:12px;margin-bottom:8px;min-height:16px}
 .modal-actions{display:flex;justify-content:flex-end;gap:8px}
 </style></head>
 <body>
 <header>
-  <h2>DDP v2 Decision DAG</h2>
+  <div class="brand">
+    <span class="brand-tag">DDP v2</span>
+    <h2>Decision Graph</h2>
+  </div>
   <div class="hdr-meta">
     <span id="verifyBadge" class="pill rw hidden">L1/L2/L3 verified</span>
     <span id="sliceBadge" class="pill hidden">slice</span>
-    <span id="chainIdBadge" class="pill">chain: ...</span>
+    <span id="chainIdBadge" class="pill clickable" title="Click to copy full chain_id">chain: ...</span>
     <span id="modeBadge" class="pill">mode: ...</span>
-    <span id="encBadge" class="pill enc hidden">Encrypted human.key</span>
-    <span id="offlineBadge" class="pill enc hidden">Offline human.key</span>
+    <span id="encBadge" class="pill enc hidden">encrypted key</span>
+    <span id="offlineBadge" class="pill enc hidden">offline key</span>
   </div>
 </header>
 <div id="main">
   <div id="left">
     <div id="gates"></div>
-    <div id="dagWrap">
-      <svg id="dagSvg" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Causal Decision DAG"></svg>
+    <div class="dag-panel">
+      <div class="dag-bar">
+        <span class="dag-bar-title">Causal DAG</span>
+        <div class="legend">
+          <span><i class="dot" style="background:var(--accent-submit)"></i>submit</span>
+          <span><i class="dot" style="background:var(--accent-register)"></i>register</span>
+          <span><i class="dot" style="background:var(--accent-deliver)"></i>deliver</span>
+          <span><i class="dot" style="background:var(--accent-pending)"></i>gate</span>
+          <span class="legend-sep">·</span>
+          <span><b style="color:var(--accent-in);font-weight:600">in</b>/<b style="color:var(--accent-out);font-weight:600">out</b></span>
+        </div>
+      </div>
+      <div id="dagWrap">
+        <svg id="dagSvg" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Causal Decision DAG"></svg>
+      </div>
     </div>
-    <div class="legend">
-      <span><i class="dot" style="background:#d97706"></i>Open Gate</span>
-      <span><i class="dot" style="background:#16a34a"></i>Approved</span>
-      <span><i class="dot" style="background:#dc2626"></i>Rejected</span>
-      <span><i class="dot" style="background:#2563eb"></i>submit</span>
-      <span><i class="dot" style="background:#7c3aed"></i>register</span>
-      <span><i class="dot" style="background:#0d9488"></i>deliver</span>
-      <span>| Edge click highlight: <b style="color:#38bdf8">incoming</b> / <b style="color:#f59e0b">outgoing</b></span>
+    <div class="list-bar">
+      <span>Records</span>
+      <span id="nodeCountLabel"></span>
     </div>
     <div id="nodes"></div>
   </div>
@@ -113,12 +279,24 @@ tr.diff-same td{color:#94a3b8}
       </div>
     </div>
     <div id="inspectorPane">
-      <div id="inspectorActions" style="margin-bottom:8px"></div>
-      <pre id="detail">Select a node in the SVG DAG or list to inspect, preview blobs, and highlight causal edges.</pre>
-      <div id="blobPreview"></div>
+      <div id="inspectorEmpty" class="empty-hint">Select a node in the DAG or record list to inspect metadata, preview blobs, and trace causal edges.</div>
+      <div id="inspectorBody" class="hidden">
+        <div class="insp-card">
+          <div class="insp-head">
+            <div id="inspectorTitle" class="insp-title"></div>
+            <div id="inspectorActions"></div>
+          </div>
+          <div id="inspectorMeta" class="kv-grid"></div>
+        </div>
+        <div id="blobPreview"></div>
+        <details id="rawJsonDetails" class="raw-json">
+          <summary><span>Raw Record JSON</span><span style="color:var(--text-dim)">toggle</span></summary>
+          <pre id="detail"></pre>
+        </details>
+      </div>
     </div>
     <div id="diffPane" class="hidden">
-      <div id="diffSummary" style="font-size:12px;color:#cbd5e1;margin-bottom:6px">Select Node A and Node B using the "A" / "B" buttons on cards or inside the Inspector.</div>
+      <div id="diffSummary" style="font-size:12px;color:var(--text-muted);margin-bottom:6px">Select Node A and Node B using the A / B buttons on records or inside the Inspector.</div>
       <div id="diffContent"></div>
     </div>
   </div>
@@ -142,8 +320,8 @@ tr.diff-same td{color:#94a3b8}
     <h3 id="offlineModalTitle">Off-Host Human Approval Signature</h3>
     <p id="offlineModalDesc">Copy the unsigned approval JSON below, sign it on your trusted machine with <code>ddp approve --sign - --key ~/.ddp/human.key</code>, and paste the signed JSON back.</p>
     <div id="offlineError" class="modal-err"></div>
-    <textarea id="offlineReqJson" readonly rows="6" style="width:100%;background:#0f172a;color:#cbd5e1;border:1px solid #475569;border-radius:6px;padding:8px;font-family:ui-monospace,monospace;font-size:11px;margin-bottom:8px"></textarea>
-    <textarea id="offlineSignedJson" rows="6" placeholder="Paste SignedApproval JSON here..." style="width:100%;background:#0f172a;color:#f8fafc;border:1px solid #475569;border-radius:6px;padding:8px;font-family:ui-monospace,monospace;font-size:11px;margin-bottom:10px"></textarea>
+    <textarea id="offlineReqJson" readonly rows="6"></textarea>
+    <textarea id="offlineSignedJson" rows="6" placeholder="Paste SignedApproval JSON here..."></textarea>
     <div class="modal-actions">
       <button id="offlineCopy">Copy Request</button>
       <button id="offlineCancel">Cancel</button>
@@ -174,6 +352,13 @@ async function load() {
   if (ACTIVE_TAB === 'diff') renderDiff();
 }
 
+function shortId(s, head = 8, tail = 4) {
+  if (!s) return 'unknown';
+  const str = String(s);
+  if (str.length <= head + tail + 2) return str;
+  return `${str.slice(0, head)}…${str.slice(-tail)}`;
+}
+
 function updateHeaderBadges() {
   if (!DATA) return;
   const vb = document.getElementById('verifyBadge');
@@ -183,11 +368,14 @@ function updateHeaderBadges() {
   sb.classList.toggle('hidden', !isSlice);
   if (isSlice) {
     const cnt = (DATA.slice_targets || []).length;
-    sb.textContent = `slice: ${cnt} target(s)`;
+    sb.textContent = `slice (${cnt})`;
   }
-  document.getElementById('chainIdBadge').textContent = `chain: ${DATA.chain_id || 'unknown'}`;
+  const cid = DATA.chain_id || 'unknown';
+  const cb = document.getElementById('chainIdBadge');
+  cb.textContent = shortId(cid, 10, 4);
+  cb.title = `Chain ID: ${cid} (click to copy)`;
   const mb = document.getElementById('modeBadge');
-  mb.textContent = DATA.read_only ? `mode: read-only (${DATA.export_mode || 'bundle'})` : 'mode: runtime';
+  mb.textContent = DATA.read_only ? `read-only · ${DATA.export_mode || 'bundle'}` : 'runtime';
   mb.className = 'pill ' + (DATA.read_only ? 'ro' : 'rw');
   const eb = document.getElementById('encBadge');
   eb.classList.toggle('hidden', !DATA.human_key_encrypted);
@@ -218,28 +406,31 @@ function gateStatusMap() {
   return m;
 }
 
-function nodeColors(n, gMap) {
+function nodeAccent(n, gMap) {
   const gs = gMap.get(n.seq);
-  if (gs === 'pending') return { fill: '#78350f', stroke: '#f59e0b' };
-  if (gs === 'approved') return { fill: '#14532d', stroke: '#22c55e' };
-  if (gs === 'rejected') return { fill: '#7f1d1d', stroke: '#ef4444' };
-  if (n.body && n.body.meta && n.body.meta.gate_decision === 'approved') {
-    return { fill: '#14532d', stroke: '#22c55e' };
-  }
-  if (n.body && n.body.meta && n.body.meta.gate_decision === 'rejected') {
-    return { fill: '#7f1d1d', stroke: '#ef4444' };
-  }
-  if (n.op === 'submit') return { fill: '#1e3a8a', stroke: '#3b82f6' };
-  if (n.op === 'register') return { fill: '#4c1d95', stroke: '#8b5cf6' };
-  if (n.op === 'deliver') return { fill: '#134e4a', stroke: '#14b8a6' };
-  return { fill: '#1e293b', stroke: '#64748b' };
+  if (gs === 'pending') return '#d4943a';
+  if (gs === 'approved') return '#3fa36c';
+  if (gs === 'rejected') return '#d45b5b';
+  if (n.body && n.body.meta && n.body.meta.gate_decision === 'approved') return '#3fa36c';
+  if (n.body && n.body.meta && n.body.meta.gate_decision === 'rejected') return '#d45b5b';
+  if (n.op === 'submit') return '#5b8def';
+  if (n.op === 'register') return '#8c7ae6';
+  if (n.op === 'deliver') return '#2ea89a';
+  return '#5c6476';
 }
 
 function nodeLabel(n) {
   if (n.body && n.body.item && n.body.item.name) return String(n.body.item.name);
   if (n.body && n.body.meta && n.body.meta.instructions) return String(n.body.meta.instructions);
   if (n.body && n.body.meta && n.body.meta.gate_decision) return `gate: ${n.body.meta.gate_decision}`;
-  return String(n.op || '');
+  if (n.seq === 1) return 'genesis';
+  if (n.op === 'deliver') return 'delivery';
+  return n.writer_role ? `(${n.writer_role})` : '—';
+}
+
+function isLogNode(n) {
+  const lbl = nodeLabel(n);
+  return lbl.startsWith('.ddp_logs/') || lbl.endsWith('.log');
 }
 
 function computeAncestorsAndDescendants(seq) {
@@ -279,7 +470,6 @@ function renderDagSvg(hlInfo) {
   const nodes = (DATA && DATA.nodes) || [];
   if (!nodes.length) return;
 
-  const bySeq = new Map(nodes.map(n => [n.seq, n]));
   const depth = new Map();
   const sorted = [...nodes].sort((a, b) => a.seq - b.seq);
   for (const n of sorted) {
@@ -296,31 +486,38 @@ function renderDagSvg(hlInfo) {
     cols.get(d).push(n);
   }
 
-  const nodeW = 148;
-  const nodeH = 44;
-  const colGap = 54;
-  const rowGap = 20;
-  const padX = 24;
-  const padY = 24;
+  const nodeW = 136;
+  const nodeH = 42;
+  const colGap = 36;
+  const rowGap = 14;
+  const padX = 18;
+  const padY = 18;
 
   const maxDepth = Math.max(0, ...cols.keys());
   let maxRows = 1;
   for (const list of cols.values()) maxRows = Math.max(maxRows, list.length);
 
-  const width = Math.max(480, padX * 2 + (maxDepth + 1) * nodeW + maxDepth * colGap);
-  const height = Math.max(200, padY * 2 + maxRows * nodeH + (maxRows - 1) * rowGap);
+  const width = Math.max(440, padX * 2 + (maxDepth + 1) * nodeW + maxDepth * colGap);
+  const height = Math.max(180, padY * 2 + maxRows * nodeH + (maxRows - 1) * rowGap);
   svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
   svg.setAttribute('width', String(width));
   svg.setAttribute('height', String(height));
 
   const defs = svgEl('defs');
-  for (const [id, color] of [['arrow-def', '#475569'], ['arrow-in', '#38bdf8'], ['arrow-out', '#f59e0b']]) {
+  for (const [id, color] of [['arrow-def', '#384154'], ['arrow-in', '#67a9f5'], ['arrow-out', '#e09f4a']]) {
     const mk = svgEl('marker', {
-      id, viewBox: '0 0 10 10', refX: 9, refY: 5, markerWidth: 6, markerHeight: 6, orient: 'auto-start-reverse'
+      id, viewBox: '0 0 10 10', refX: 9, refY: 5, markerWidth: 5.5, markerHeight: 5.5, orient: 'auto-start-reverse'
     });
-    mk.appendChild(svgEl('path', { d: 'M 0 0 L 10 5 L 0 10 z', fill: color }));
+    mk.appendChild(svgEl('path', { d: 'M 0 1 L 10 5 L 0 9 z', fill: color }));
     defs.appendChild(mk);
   }
+  const cardClip = svgEl('clipPath', { id: 'dag-card-clip' });
+  cardClip.appendChild(svgEl('rect', { x: 0, y: 0, width: nodeW, height: nodeH, rx: 6, ry: 6 }));
+  defs.appendChild(cardClip);
+
+  const textClip = svgEl('clipPath', { id: 'dag-text-clip' });
+  textClip.appendChild(svgEl('rect', { x: 8, y: 0, width: nodeW - 14, height: nodeH }));
+  defs.appendChild(textClip);
   svg.appendChild(defs);
 
   const pos = new Map();
@@ -346,7 +543,7 @@ function renderDagSvg(hlInfo) {
       const y1 = src.y + nodeH / 2;
       const x2 = target.x;
       const y2 = target.y + nodeH / 2;
-      const dx = Math.max(28, (x2 - x1) * 0.5);
+      const dx = Math.max(20, (x2 - x1) * 0.5);
       const dStr = `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`;
       let cls = 'dag-edge';
       let marker = 'url(#arrow-def)';
@@ -367,7 +564,7 @@ function renderDagSvg(hlInfo) {
   for (const n of sorted) {
     const p = pos.get(n.seq);
     if (!p) continue;
-    const c = nodeColors(n, gMap);
+    const accent = nodeAccent(n, gMap);
     let cls = 'dag-node';
     if (SELECTED_SEQ !== null) {
       if (n.seq === SELECTED_SEQ) cls += ' sel';
@@ -376,22 +573,52 @@ function renderDagSvg(hlInfo) {
       else cls += ' dim';
     }
     const g = svgEl('g', { class: cls, transform: `translate(${p.x}, ${p.y})`, 'data-seq': n.seq });
-    g.appendChild(svgEl('rect', {
-      width: nodeW, height: nodeH, rx: 8, ry: 8, fill: c.fill, stroke: c.stroke
+    const cardGroup = svgEl('g', { 'clip-path': 'url(#dag-card-clip)' });
+    cardGroup.appendChild(svgEl('rect', {
+      class: 'card-bg', width: nodeW, height: nodeH, rx: 6, ry: 6
     }));
-    const t1 = svgEl('text', { x: 10, y: 17 });
+    cardGroup.appendChild(svgEl('rect', {
+      x: 0, y: 0, width: 3.5, height: nodeH, fill: accent
+    }));
+    g.appendChild(cardGroup);
+    g.appendChild(svgEl('rect', {
+      class: 'card-bg', width: nodeW, height: nodeH, rx: 6, ry: 6, style: 'fill:none'
+    }));
+
+    const tg = svgEl('g', { 'clip-path': 'url(#dag-text-clip)' });
     const gs = gMap.get(n.seq);
-    t1.textContent = `#${n.seq} ${n.op}${gs ? ' [' + gs + ']' : ''}`;
-    const t2 = svgEl('text', { x: 10, y: 34, class: 'sub' });
+    const t1 = svgEl('text', { x: 10, y: 16 });
+    t1.textContent = `#${n.seq} ${n.op}`;
+    tg.appendChild(t1);
+    if (gs) {
+      const gt = svgEl('text', { x: nodeW - 8, y: 16, 'text-anchor': 'end', class: 'gate-tag', fill: accent });
+      gt.textContent = gs === 'pending' ? 'GATE' : gs.toUpperCase();
+      tg.appendChild(gt);
+    }
+    const t2 = svgEl('text', { x: 10, y: 32, class: 'sub' });
     const rawLbl = nodeLabel(n);
-    t2.textContent = rawLbl.length > 18 ? rawLbl.slice(0, 17) + '…' : rawLbl;
-    g.appendChild(t1);
-    g.appendChild(t2);
+    t2.textContent = rawLbl.length > 17 ? rawLbl.slice(0, 16) + '…' : rawLbl;
+    tg.appendChild(t2);
+    g.appendChild(tg);
     g.addEventListener('click', () => selectNode(n.seq));
     nodesLayer.appendChild(g);
   }
   svg.appendChild(nodesLayer);
-  void bySeq;
+
+  if (SELECTED_SEQ !== null && pos.has(SELECTED_SEQ)) {
+    const wrap = document.getElementById('dagWrap');
+    const p = pos.get(SELECTED_SEQ);
+    if (wrap) {
+      const targetLeft = Math.max(0, p.x - wrap.clientWidth / 2 + nodeW / 2);
+      const targetTop = Math.max(0, p.y - wrap.clientHeight / 2 + nodeH / 2);
+      if (p.x < wrap.scrollLeft || p.x + nodeW > wrap.scrollLeft + wrap.clientWidth) {
+        wrap.scrollLeft = targetLeft;
+      }
+      if (p.y < wrap.scrollTop || p.y + nodeH > wrap.scrollTop + wrap.clientHeight) {
+        wrap.scrollTop = targetTop;
+      }
+    }
+  }
 }
 
 function selectNode(seq) {
@@ -428,40 +655,118 @@ function setDiffSlot(slot, seq) {
   }
 }
 
+function appendKv(grid, key, valNodeOrText, mono) {
+  const k = document.createElement('div');
+  k.className = 'kv-k';
+  k.textContent = key;
+  const v = document.createElement('div');
+  v.className = 'kv-v' + (mono ? ' mono' : '');
+  if (typeof valNodeOrText === 'string') {
+    v.textContent = valNodeOrText;
+  } else {
+    v.appendChild(valNodeOrText);
+  }
+  grid.appendChild(k);
+  grid.appendChild(v);
+}
+
 function showInspector(n) {
+  document.getElementById('inspectorEmpty').classList.add('hidden');
+  document.getElementById('inspectorBody').classList.remove('hidden');
+
+  const gMap = gateStatusMap();
+  const gs = gMap.get(n.seq);
+
+  const titleEl = document.getElementById('inspectorTitle');
+  titleEl.replaceChildren();
+  const seqSpan = document.createElement('span');
+  seqSpan.className = 'insp-title-seq';
+  seqSpan.textContent = `#${n.seq}`;
+  titleEl.appendChild(seqSpan);
+  const opSpan = document.createElement('span');
+  opSpan.className = 'insp-title-op';
+  opSpan.textContent = String(n.op || '');
+  titleEl.appendChild(opSpan);
+  titleEl.appendChild(makeBadge(String(n.writer_role || 'unknown')));
+  if (gs) titleEl.appendChild(makeBadge(gs, `gate-${gs}`));
+
   const act = document.getElementById('inspectorActions');
   act.replaceChildren();
   const btnA = document.createElement('button');
-  btnA.className = 'mini';
-  btnA.textContent = 'Set as A';
+  btnA.className = 'mini' + (DIFF_A === n.seq ? ' active' : '');
+  btnA.textContent = 'Set A';
   btnA.addEventListener('click', () => setDiffSlot('A', n.seq));
   const btnB = document.createElement('button');
-  btnB.className = 'mini';
-  btnB.textContent = 'Set as B';
+  btnB.className = 'mini' + (DIFF_B === n.seq ? ' active' : '');
+  btnB.textContent = 'Set B';
   btnB.addEventListener('click', () => setDiffSlot('B', n.seq));
   act.appendChild(btnA);
   act.appendChild(document.createTextNode(' '));
   act.appendChild(btnB);
+
+  const meta = document.getElementById('inspectorMeta');
+  meta.replaceChildren();
+  const item = n.body && n.body.item;
+  if (item && item.name) {
+    const extra = item.size !== undefined ? ` (${item.size} B)` : '';
+    appendKv(meta, 'artifact', `${item.name}${extra}`, false);
+  } else {
+    appendKv(meta, 'label', nodeLabel(n), false);
+  }
+  if (n.body && n.body.meta && n.body.meta.instructions) {
+    appendKv(meta, 'gate', String(n.body.meta.instructions), false);
+  }
+  const refs = n.refs || [];
+  if (refs.length) {
+    const refWrap = document.createElement('div');
+    for (const r of refs) {
+      const chip = document.createElement('span');
+      chip.className = 'ref-chip';
+      chip.textContent = `#${r}`;
+      chip.addEventListener('click', () => selectNode(r));
+      refWrap.appendChild(chip);
+    }
+    appendKv(meta, 'refs', refWrap, false);
+  } else {
+    appendKv(meta, 'refs', 'none (root)', true);
+  }
+  const scopeVal = n.scope ?? (n.body && n.body.scope);
+  if (scopeVal) {
+    const s = document.createElement('span');
+    s.textContent = shortId(scopeVal, 12, 6);
+    s.title = String(scopeVal);
+    appendKv(meta, 'scope', s, true);
+  }
+  if (n.body_hash) {
+    const s = document.createElement('span');
+    s.textContent = shortId(n.body_hash, 12, 6);
+    s.title = String(n.body_hash);
+    appendKv(meta, 'body_hash', s, true);
+  }
+  if (item && item.hash) {
+    const s = document.createElement('span');
+    s.textContent = shortId(item.hash, 12, 6) + (item.external ? ' (external)' : '');
+    s.title = String(item.hash);
+    appendKv(meta, 'item_hash', s, true);
+  }
 
   document.getElementById('detail').textContent = JSON.stringify(n, null, 2);
 
   const pv = document.getElementById('blobPreview');
   pv.replaceChildren();
   const hashes = [];
-  const item = n.body && n.body.item;
   if (item && item.hash && !item.external) {
-    hashes.push({ label: `Preview item blob (${item.name || item.hash.slice(0, 12)})`, hash: item.hash });
+    hashes.push({ label: `Preview ${item.name || shortId(item.hash, 8, 4)}`, hash: item.hash });
   }
   if (n.body_hash) {
-    hashes.push({ label: `Preview record body blob (${n.body_hash.slice(0, 12)}…)`, hash: n.body_hash });
+    hashes.push({ label: `Preview record body (${n.body_hash.slice(0, 10)}…)`, hash: n.body_hash });
   }
   if (hashes.length) {
     const hdr = document.createElement('div');
-    hdr.style.marginTop = '8px';
+    hdr.className = 'blob-bar';
     for (const h of hashes) {
       const b = document.createElement('button');
       b.className = 'mini';
-      b.style.marginRight = '6px';
       b.textContent = h.label;
       b.addEventListener('click', () => loadBlobPreview(h.hash));
       hdr.appendChild(b);
@@ -481,7 +786,8 @@ async function loadBlobPreview(hash) {
   wrap.className = 'preview-box';
   const title = document.createElement('div');
   title.style.fontSize = '11px';
-  title.style.color = '#94a3b8';
+  title.style.fontFamily = 'var(--mono)';
+  title.style.color = 'var(--text-muted)';
   title.textContent = `Blob ${hash}`;
   wrap.appendChild(title);
   box.appendChild(wrap);
@@ -605,14 +911,22 @@ function render() {
   for (const g of DATA.gates || []) {
     if (g.status === 'pending') {
       const d = document.createElement('div');
-      d.className = 'node';
-      d.style.borderColor = '#d97706';
-      const b = document.createElement('b');
+      d.className = 'gate-banner';
+      const info = document.createElement('div');
+      info.className = 'gate-info';
+      const b = document.createElement('span');
+      b.className = 'gate-title';
       b.textContent = `Gate #${g.seq}`;
-      d.appendChild(b);
-      d.appendChild(makeBadge(g.status, 'gate-pending'));
-      d.appendChild(document.createTextNode(` ${g.instructions || ''} `));
+      info.appendChild(b);
+      info.appendChild(makeBadge(g.status, 'gate-pending'));
+      const inst = document.createElement('span');
+      inst.className = 'gate-inst';
+      inst.textContent = g.instructions || '';
+      info.appendChild(inst);
+      d.appendChild(info);
       if (!DATA.read_only) {
+        const btns = document.createElement('div');
+        btns.className = 'gate-btns';
         const appBtn = document.createElement('button');
         appBtn.className = 'approve';
         appBtn.textContent = 'Approve';
@@ -621,39 +935,60 @@ function render() {
         rejBtn.className = 'reject';
         rejBtn.textContent = 'Reject';
         rejBtn.addEventListener('click', () => decide(g.scope, 'rejected'));
-        d.appendChild(appBtn);
-        d.appendChild(rejBtn);
+        btns.appendChild(appBtn);
+        btns.appendChild(rejBtn);
+        d.appendChild(btns);
       }
       gEl.appendChild(d);
     }
   }
 
   const gMap = gateStatusMap();
+  const nodesList = DATA.nodes || [];
+  const cntEl = document.getElementById('nodeCountLabel');
+  if (cntEl) cntEl.textContent = `${nodesList.length} records`;
+
   const nEl = document.getElementById('nodes');
   nEl.replaceChildren();
-  for (const n of DATA.nodes || []) {
+  for (const n of nodesList) {
     const d = document.createElement('div');
     let cls = 'node';
     if (SELECTED_SEQ === n.seq) cls += ' sel';
     else if (hlInfo.incoming.has(n.seq)) cls += ' hl';
     else if (hlInfo.outgoing.has(n.seq)) cls += ' hl-out';
+    if (isLogNode(n)) cls += ' is-log';
     d.className = cls;
+    d.style.borderLeftColor = nodeAccent(n, gMap);
 
     const row = document.createElement('div');
     row.className = 'node-row';
 
     const left = document.createElement('div');
-    left.appendChild(makeBadge(`#${n.seq}`));
-    left.appendChild(makeBadge(String(n.op)));
-    left.appendChild(makeBadge(String(n.writer_role)));
+    left.className = 'node-main';
+    const sSeq = document.createElement('span');
+    sSeq.className = 'node-seq';
+    sSeq.textContent = `#${n.seq}`;
+    left.appendChild(sSeq);
+
+    const sOp = document.createElement('span');
+    sOp.className = 'node-op';
+    sOp.textContent = String(n.op || '');
+    left.appendChild(sOp);
+
     const gs = gMap.get(n.seq);
     if (gs) left.appendChild(makeBadge(gs, `gate-${gs}`));
-    left.appendChild(document.createTextNode(` ${nodeLabel(n)} `));
-    const sm = document.createElement('small');
-    sm.style.color = '#94a3b8';
-    sm.textContent = `refs: ${JSON.stringify(n.refs)}`;
-    left.appendChild(sm);
-    left.style.flex = '1';
+
+    const sLbl = document.createElement('span');
+    sLbl.className = 'node-lbl';
+    sLbl.textContent = nodeLabel(n);
+    sLbl.title = nodeLabel(n);
+    left.appendChild(sLbl);
+
+    const sRole = document.createElement('span');
+    sRole.className = 'node-role';
+    sRole.textContent = String(n.writer_role || '');
+    left.appendChild(sRole);
+
     left.addEventListener('click', () => selectNode(n.seq));
 
     const actions = document.createElement('div');
@@ -775,6 +1110,11 @@ async function decide(scope, decision, passphrase) {
   load();
 }
 
+document.getElementById('chainIdBadge').addEventListener('click', () => {
+  if (DATA && DATA.chain_id && navigator.clipboard) {
+    navigator.clipboard.writeText(DATA.chain_id).catch(() => {});
+  }
+});
 document.getElementById('tabInspector').addEventListener('click', () => setTab('inspector'));
 document.getElementById('tabDiff').addEventListener('click', () => setTab('diff'));
 document.getElementById('btnClearAB').addEventListener('click', () => {
@@ -808,6 +1148,11 @@ document.getElementById('passInput').addEventListener('keydown', (e) => {
     decide(PENDING_DECISION.scope, PENDING_DECISION.decision, pass);
   } else if (e.key === 'Escape') {
     closePassModal();
+  }
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && !document.getElementById('offlineModal').classList.contains('hidden')) {
+    closeOfflineModal();
   }
 });
 
