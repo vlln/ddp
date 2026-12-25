@@ -34,8 +34,8 @@ fn release_check_gate_enforces_positive_invariants() {
     assert!(!v030_res.status.success());
     let stderr_030 = String::from_utf8_lossy(&v030_res.stderr);
     assert!(
-        stderr_030.contains("[EXPIRED]") && stderr_030.contains("src/cli.rs"),
-        "expected expired src/cli.rs shim at 0.3.0, got:\n{stderr_030}"
+        stderr_030.contains("[EXPIRED]") && stderr_030.contains("src/harness.rs"),
+        "expected expired src/harness.rs shim at 0.3.0, got:\n{stderr_030}"
     );
 
     // 3. Simulating target-version 0.4.0 must fail on both 0.3.0 and 0.4.0 shims
@@ -52,8 +52,8 @@ fn release_check_gate_enforces_positive_invariants() {
     assert!(!v040_res.status.success());
     let stderr_040 = String::from_utf8_lossy(&v040_res.stderr);
     assert!(
-        stderr_040.contains("src/cli.rs") && stderr_040.contains("src/mcp.rs"),
-        "expected expired shims in cli.rs and mcp.rs at 0.4.0, got:\n{stderr_040}"
+        stderr_040.contains("src/harness.rs") && stderr_040.contains("src/mcp.rs"),
+        "expected expired shims in harness.rs and mcp.rs at 0.4.0, got:\n{stderr_040}"
     );
 
     // 4. Temp fixture exercising all 4 failure modes:

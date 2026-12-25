@@ -6,7 +6,7 @@
 - `src/layer2.rs`: 3-op semantic state machine (`submit`, `register`, `deliver`), visibility, gates.
 - `src/layer3.rs`: Built-in TOML rule micro-engine (3a) and external JSONL Filter ABI (3b).
 - `src/executor.rs`: Controlled execution backend and execution fence.
-- `src/mcp.rs` / `src/cli.rs` / `src/ui.rs` / `src/unpack.rs` / `src/ops.rs`: Interfaces and operations.
+- `src/mcp.rs` / `src/cli.rs` / `src/harness.rs` / `src/ui.rs` (`assets/ui.html`) / `src/unpack.rs` / `src/ops.rs` / `src/slice.rs`: Interfaces, host integrations, UI asset, and operations.
 - `plugins/`: Standalone external Layer 3b checker plugins (`manifest.json` + executable `checker`).
 - `tests/`: Integration, E2E, and adversarial behavioral test suites.
 
