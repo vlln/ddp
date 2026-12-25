@@ -546,9 +546,10 @@ pub fn run_cli() -> Result<()> {
             let scope = match (target, all_records) {
                 (Some(t), false) => UnpackScope::Target(t),
                 (None, true) => UnpackScope::AllRecords,
-                _ => {
+                (None, false) => UnpackScope::Default,
+                (Some(_), true) => {
                     return Err(DdpError::InvalidInput(
-                        "must specify exactly one of --target or --all-records".into(),
+                        "cannot specify both --target and --all-records".into(),
                     ));
                 }
             };

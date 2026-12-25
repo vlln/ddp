@@ -4,30 +4,64 @@
 
 项目以 **Kolmogorov 极简架构** 为目标，将整套系统压缩为不可约的三层协议栈 + 两条正交扩展轴（Checker 与 Executor），以单静态二进制分发，零运行时外部依赖。
 
-## 30 秒快速上手（Quickstart）
+## 工作方式：像 RTK 一样 *Install & Forget*
+
+使用 `ddp` 时，**你留在自己的 AI Agent 对话框里正常干活和改稿**，只在密码学人机边界（首次起链、人工审批 Gate、离线验收收包）露面：
+
+### 1. 一次接入与起链（人做一次）
 
 ```bash
-# 1. 编译单静态二进制
+# 编译单静态二进制并加入 PATH
 cargo build --release
 export PATH="$PWD/target/release:$PATH"
 
-# 2. 在目标项目初始化 MCP 与 Agent 规则（支持 claude / gemini / codex / cursor / generic）
+# 在目标项目注入 MCP、托管 SKILL.md 与 Strict Deny Gate Hook
+# （支持 claude / gemini / codex / cursor / generic）
 ddp init --project --agent claude --strict
 
-# 3. 显式初始化账本并导入初始输入材料
+# 显式初始化账本并导入初始输入材料（如论文、数据或代码）
 ddp start --input README.md --checker ooda
+```
 
-# 4. 启动本地实时决策图 UI（127.0.0.1 只读 SSE + SVG DAG + 人类审批）
+运行 `ddp doctor` 可即时检查私钥权限、CoW 支持、托管 `SKILL.md` 漂移与沙箱能力。
+
+### 2. 在你的 Agent 里正常对话干活与改稿（日常 95% 时间）
+
+重启或打开 Claude Code / Gemini CLI 后，直接用自然语言提需求，Agent 会按托管 `SKILL.md` 自动通过 MCP（`ddp_list` / `ddp_read` / `ddp_register` / `ddp_exec` / `ddp_submit` / `ddp_deliver`）把决策、受控执行与产出写入签名链：
+
+- **干活**：“分析 `README.md`，写脚本跑一下统计并生成 `report.md`。”
+- **改稿 / 补材料**：“第 2 节数字不对，我新放了 `extra.csv`，重算再改一版。”——Agent 在当前未闭合委托内继续多轮 `orient → decision → ddp_exec` 迭代，无需你切到终端手工开单。
+- **封箱交付**：“这版没问题，可以交付了。”——此时 Agent 调用 `ddp_deliver` 永久闭合委托。
+
+### 3. 实时看图、人工审批与离线收包
+
+```bash
+# 本地实时决策图 UI（127.0.0.1 只读 SSE + SVG DAG + 弹窗审批 Gate）
 ddp ui .
 
-# 5. 导出全链或因果切片单文件包，并离线核验 / 安全解包
+# 导出全链包或因果切片单文件包
 ddp export . --full -o delivery.ddp
-ddp export . --targets "#4" -o slice.ddp
+ddp export . --targets "#2" -o slice.ddp
+
+# 离线核验并安全解包（切片包默认解包 meta.targets；全链包默认解包最新 deliver）
 ddp verify slice.ddp
 ddp unpack slice.ddp -o ./verified-out
 ```
 
-运行 `ddp doctor` 可即时检查私钥权限、CoW 支持、托管 `SKILL.md` 漂移与 Linux 沙箱能力。
+> 审计者收到 `delivery.ddp` 或 `slice.ddp` 后，也可直接 `ddp ui slice.ddp` 只读浏览因果图，或传 `--all-records` 按 `#seq` 目录展开全部记录。
+
+## 领域插件（零内核改动）
+
+`plugins/` 提供两个开箱即用的参考插件（复制目录到目标项目的 `.ddp/rules/<name>/` 即可启用）：
+
+- **`plugins/code-audit/`（纯 Layer 3a 声明式规则）**：通过单个 `rule.toml` 强制 `audit/plan.md → audit/findings.json → audit/report.md` 槽位顺序与交付门禁。
+- **`plugins/paper-repro/`（Layer 3b 外部 Checker）**：跨文件对账 `targets.json`、`scope.json` 与 `results/*.json`。
+
+```bash
+mkdir -p .ddp/rules && cp -r /path/to/ddp-v2/plugins/code-audit .ddp/rules/
+ddp init --project --agent claude --strict --checker ooda --checker code-audit
+ddp start --input README.md --checker ooda --checker code-audit
+```
 
 ## 核心架构一览
 
@@ -48,21 +82,22 @@ ddp unpack slice.ddp -o ./verified-out
 
 ## v0.2.1 已实现能力与诚实安全边界
 
-- **核心协议与存储**：完整实现 Layer 1（RFC 8032 严格模式验签、单文件 SQLite + `flock` 单写者、全链离线导出 `--full` 与 **因果切片导出 `--targets` + `spine` 骨架表防断链核验**、`ddp verify/unpack --rules-dir` 外部插件离线验证与安全解包）、Layer 2（角色不可变表 $\mathcal{I}$、空间可见性 $\mathcal{V}$、委托状态机 $\mathcal{D}$、幂等键与字符净化）、Layer 3（内置声明式微引擎 + 外部 Checker Linux FD 执行防 TOCTOU、原始 `body_bytes` `blob_dir` 物化、Unix 插件目录权限检查、`PR_SET_NO_NEW_PRIVS` + `rlimit` + Landlock 尽力隔离及真实内核探测）。
+- **核心协议与存储**：完整实现 Layer 1（RFC 8032 严格模式验签、单文件 SQLite + `flock` 单写者、全链离线导出 `--full` 与 **因果切片导出 `--targets` + `spine` 骨架表防断链核验**、`meta.targets` 完整性校验、`ddp verify/unpack --rules-dir` 外部插件离线验证与安全解包）、Layer 2（角色不可变表 $\mathcal{I}$、空间可见性 $\mathcal{V}$、委托状态机 $\mathcal{D}$、幂等键与字符净化）、Layer 3（内置声明式微引擎 + 外部 Checker Linux FD 执行防 TOCTOU、原始 `body_bytes` `blob_dir` 物化、Unix 插件目录权限检查、`PR_SET_NO_NEW_PRIVS` + `rlimit` + Landlock 尽力隔离及真实内核探测）。
 - **TCB 与运行期安全**：内置 `wrapper-cow`（Linux `FICLONE` / 独立 inode 流式复制、禁止硬链入 CAS）、三态执行围栏（`started` / `committed` / `uncertain` → `resolved`）、离线孤儿 CAS Blob 回收（`ddp gc [--dry-run]`）；同 UID 下诚实标注为 `dev-same-uid`，不构成同 UID 对抗性隔离边界。
 - **CLI / MCP / UI**：
-  - `ddp init --strict` 为 Claude Code（`PreToolUse`）与 Gemini CLI（`BeforeTool`）生成并托管 `.ddp/hooks/deny-gate.sh` 与 `SKILL.md`（自动注入外部 Checker 契约与 OODA 循环指引），支持回滚、`--dry-run` 预览与 `--uninstall` 清理；
-  - `ddp_list` 支持 `kind` / `exclude_logs` 过滤，`ddp_read` 支持分页元信息，`ddp_exec` 与 `gates` 返回统一 `#N` 引用坐标；
+  - `ddp init --strict` 为 Claude Code（`PreToolUse`）与 Gemini CLI（`BeforeTool`）生成并托管 Deny Gate Hook 与 `SKILL.md`（自动注入并清洗外部 Checker 契约、OODA 循环与多轮迭代交付纪律），支持回滚、`--dry-run` 预览与 `--uninstall` 清理；
+  - `ddp_list` / `ddp_read` / `ddp_exec` 严格校验分页与超时参数边界（防 `limit=0` 死循环与整数截断），支持 `kind` / `exclude_logs` 过滤与 PNG/JPEG/WebP/GIF 图片读取；
   - `.ddp/keys/` 与单个 `*.key` 加载时强制 `O_NOFOLLOW` + `0700`/`0600` 校验；`ddp approve` 支持 `--passphrase-stdin`、`DDP_PASSPHRASE` 与 Unix TTY 无回显口令输入；
-  - `ddp ui` 提供本地只读 SSE、交互式 SVG DAG 拓扑图、`/api/blob/<hash>` 安全预览（`nosniff` + `CSP: default-src 'none'; sandbox`、HTML/SVG 中和）、双节点并排 Diff 与加密 `human.key` 弹窗审批。
+  - `ddp ui` 提供本地只读 SSE、交互式 SVG DAG 拓扑图、`/api/blob/<hash>` 安全预览（`nosniff` + `CSP: default-src 'none'; sandbox`、HTML/SVG 中和）、双节点并排 Diff、切片包强制只读与加密 `human.key` 弹窗审批。
 - **形式化验证与质量门禁**：
   - **无界归纳证明**：[`docs/06-formal-guarantees.md`](docs/06-formal-guarantees.md) 证明切片重放等价性（及 `spine` 不抗隐瞒的反面边界）、权限与规则单调性、在线/离线等价与围栏至多一次提交。
   - **TLA+ / TLC 穷举检验与 Trace Checking**：[`formal/`](formal/README.md) 包含 `DDPLayer2Slice`（30,609 状态）、`DDPFenceCrash`（1,918 状态）、防伪绿色变异校准与 Rust → TLC 轨迹校验（`scripts/trace-check.py`）。
-  - **随机属性与对抗测试**：`tests/prop_causal_slice_and_l2.rs`（支持 `DDP_PROP_CHAINS=100` 跑 100 链 / 600 切片压测）+ `scripts/release-check.py` 正向架构不变量与兼容日落门禁。
+  - **随机属性与对抗测试**：87+ 项集成与属性测试（含 `tests/prop_causal_slice_and_l2.rs` 支持 `DDP_PROP_CHAINS=100` 压测）+ `scripts/release-check.py` 正向架构不变量与兼容日落门禁。
 
 ## 后续路线图（v0.3+）
 
 以下能力按规格延后至后续版本，当前 v0.2.1 不宣称支持：
+- **原生二进制 Hook 与零记忆接入**：`ddp hook <agent>` 替代外挂 shell 脚本，以及自动探测本机 Agent 环境的 `ddp init`；
 - **强隔离 TCB 后端**：`overlayfs-ns`（Mount/PID/Net Namespace + `fanotify`）、`oci-isolated`（独立 OS UID 签名守护进程）与 Strict Mode Transparent Proxy；
 - **跨平台专项优化**：macOS APFS `clonefile` 原生 CoW、OS Keychain 密钥集成、Windows 保留设备名/NTFS ADS 与 Unicode NFC/NFD 冲突检测。
 

@@ -209,3 +209,153 @@ fn v021_mcp_list_filters_read_pagination_seq_refs_and_tex_mime() {
     let g0 = &gates.as_array().unwrap()[0];
     assert_eq!(g0["seq_ref"], gate["seq"]);
 }
+
+#[test]
+fn p0_agent_first_revision_loop_and_default_unpack_e2e() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    fs::write(root.join("README.md"), "# Demo\n").unwrap();
+
+    // 1. ddp init generates SKILL.md with Delivery & Revision Discipline
+    let init_out = Command::new(bin())
+        .current_dir(root)
+        .args(["init", "--project", "--agent", "claude", "--strict"])
+        .output()
+        .unwrap();
+    assert!(init_out.status.success());
+    let skill_md = fs::read_to_string(root.join(".claude/skills/ddp/SKILL.md")).unwrap();
+    assert!(
+        skill_md.contains("## Delivery & Revision Discipline")
+            && skill_md.contains("Do NOT call `ddp_deliver` on a first draft"),
+        "SKILL.md must instruct Agent to keep scope open across user revisions:\n{skill_md}"
+    );
+
+    // 2. ddp start + draft v1 + user-requested revision v2 inside the same open scope + final deliver
+    let start = start_project(
+        root,
+        &["README.md".to_string()],
+        &["ooda".to_string()],
+        "default",
+        Some("draft -> revise -> deliver"),
+        None,
+    )
+    .unwrap();
+    let scope = format!("#{}", start.task_scope_seq);
+    let seed = format!("#{}", start.registered_inputs[0].0);
+
+    let o1 = call_tool(
+        root,
+        "ddp_register",
+        json!({
+            "scope": scope,
+            "kind": "orient",
+            "predecessors": [seed],
+            "item": { "name": "notes/o1.md", "content_utf8": "draft plan" }
+        }),
+    );
+    let d1 = call_tool(
+        root,
+        "ddp_register",
+        json!({
+            "scope": scope,
+            "kind": "decision",
+            "predecessors": [o1["seq"]],
+            "item": { "name": "notes/d1.md", "content_utf8": "produce v1" }
+        }),
+    );
+    let v1 = call_tool(
+        root,
+        "ddp_register",
+        json!({
+            "scope": scope,
+            "kind": "file",
+            "predecessors": [d1["seq"]],
+            "item": { "name": "report.md", "content_utf8": "v1 draft" }
+        }),
+    );
+
+    // User asks for a revision while scope is still open
+    let o2 = call_tool(
+        root,
+        "ddp_register",
+        json!({
+            "scope": scope,
+            "kind": "orient",
+            "predecessors": [o1["seq"]],
+            "item": { "name": "notes/o2.md", "content_utf8": "revise v1 per user feedback" }
+        }),
+    );
+    let d2 = call_tool(
+        root,
+        "ddp_register",
+        json!({
+            "scope": scope,
+            "kind": "decision",
+            "predecessors": [o2["seq"]],
+            "item": { "name": "notes/d2.md", "content_utf8": "produce v2 final" }
+        }),
+    );
+    let v2 = call_tool(
+        root,
+        "ddp_register",
+        json!({
+            "scope": scope,
+            "kind": "file",
+            "predecessors": [d2["seq"]],
+            "item": { "name": "report.md", "content_utf8": "v2 final approved" }
+        }),
+    );
+    let _ = v1;
+
+    // User confirms -> Agent calls ddp_deliver with v2
+    let del = call_tool(
+        root,
+        "ddp_deliver",
+        json!({ "scope": scope, "refs": [v2["seq"]] }),
+    );
+    let del_seq = del["seq"].as_str().unwrap().to_string();
+
+    // 3. Export both --full and --targets slice, then run `ddp unpack <bundle> -o ./out` WITHOUT --target
+    let full_bundle = tmp.path().join("delivery.ddp");
+    let slice_bundle = tmp.path().join("slice.ddp");
+    assert!(Command::new(bin())
+        .args(["export", root.to_str().unwrap(), "--full", "-o", full_bundle.to_str().unwrap()])
+        .status()
+        .unwrap()
+        .success());
+    assert!(Command::new(bin())
+        .args(["export", root.to_str().unwrap(), "--targets", &del_seq, "-o", slice_bundle.to_str().unwrap()])
+        .status()
+        .unwrap()
+        .success());
+
+    let out_full = tmp.path().join("out_full");
+    let u_full = Command::new(bin())
+        .args(["unpack", full_bundle.to_str().unwrap(), "-o", out_full.to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert!(
+        u_full.status.success(),
+        "default unpack on full bundle with deliver must succeed: {}",
+        String::from_utf8_lossy(&u_full.stderr)
+    );
+    assert_eq!(
+        fs::read_to_string(out_full.join("report.md")).unwrap(),
+        "v2 final approved"
+    );
+
+    let out_slice = tmp.path().join("out_slice");
+    let u_slice = Command::new(bin())
+        .args(["unpack", slice_bundle.to_str().unwrap(), "-o", out_slice.to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert!(
+        u_slice.status.success(),
+        "default unpack on sliced bundle must succeed: {}",
+        String::from_utf8_lossy(&u_slice.stderr)
+    );
+    assert_eq!(
+        fs::read_to_string(out_slice.join("report.md")).unwrap(),
+        "v2 final approved"
+    );
+}

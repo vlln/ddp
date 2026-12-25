@@ -23,6 +23,8 @@ pub const MAX_UNPACK_FILE_COUNT: usize = 10_000;
 
 #[derive(Debug, Clone)]
 pub enum UnpackScope {
+    /// Default scope: unpack `meta.targets` for sliced bundles, or the latest `deliver` record for full bundles.
+    Default,
     Target(String),
     AllRecords,
 }
@@ -99,22 +101,44 @@ pub fn unpack_bundle_with_rules(
         let mut plan: Vec<(String, SpaceEntry)> = Vec::new();
         let mut skipped_external: Vec<(i64, String, String)> = Vec::new();
 
-        match scope {
-            UnpackScope::Target(target_str) => {
-                let target_hash = state.resolve_coord(&target_str)?;
-                if let Some(entry) = state.entries_by_coord.get(&target_hash) {
-                    if let Some(ext) = &entry.item.external {
-                        skipped_external.push((entry.seq, entry.item.name.clone(), ext.source.clone()));
+        let collect_target = |target_hash: [u8; 32],
+                              plan: &mut Vec<(String, SpaceEntry)>,
+                              skipped_external: &mut Vec<(i64, String, String)>|
+         -> Result<()> {
+            if let Some(entry) = state.entries_by_coord.get(&target_hash) {
+                if let Some(ext) = &entry.item.external {
+                    skipped_external.push((entry.seq, entry.item.name.clone(), ext.source.clone()));
+                } else {
+                    plan.push((entry.item.name.clone(), entry.clone()));
+                }
+            } else if let Some(del) = state.delegations.get(&target_hash) {
+                if del.status == DelegationStatus::Open {
+                    return Err(DdpError::UnpackError(format!(
+                        "cannot unpack open submit delegation #{}",
+                        del.seq
+                    )));
+                }
+                for r in &del.delivered_refs {
+                    let e = state.entries_by_coord.get(r).ok_or_else(|| {
+                        DdpError::UnpackError("delivered ref entry missing".into())
+                    })?;
+                    if let Some(ext) = &e.item.external {
+                        skipped_external.push((e.seq, e.item.name.clone(), ext.source.clone()));
                     } else {
-                        plan.push((entry.item.name.clone(), entry.clone()));
+                        plan.push((e.item.name.clone(), e.clone()));
                     }
-                } else if let Some(del) = state.delegations.get(&target_hash) {
-                    if del.status == DelegationStatus::Open {
-                        return Err(DdpError::UnpackError(format!(
-                            "cannot unpack open submit delegation #{}",
-                            del.seq
-                        )));
-                    }
+                }
+            } else {
+                let rec = records
+                    .iter()
+                    .find(|r| r.record_hash == target_hash)
+                    .ok_or_else(|| DdpError::UnpackError("target record not found".into()))?;
+                let body_bytes = read_blob_verified(&conn, None, &rec.body)?;
+                let (_, op) = crate::layer2::parse_body_op(&body_bytes)?;
+                if let crate::layer2::ParsedOp::Deliver { scope: del_scope, .. } = op {
+                    let del = state.delegations.get(&del_scope).ok_or_else(|| {
+                        DdpError::UnpackError("deliver scope not found".into())
+                    })?;
                     for r in &del.delivered_refs {
                         let e = state.entries_by_coord.get(r).ok_or_else(|| {
                             DdpError::UnpackError("delivered ref entry missing".into())
@@ -126,34 +150,49 @@ pub fn unpack_bundle_with_rules(
                         }
                     }
                 } else {
-                    // Could be a deliver record -> look up which delegation has delivered_refs?
-                    // Find record row and parse its scope
-                    let rec = records
-                        .iter()
-                        .find(|r| r.record_hash == target_hash)
-                        .ok_or_else(|| DdpError::UnpackError("target record not found".into()))?;
-                    let body_bytes = read_blob_verified(&conn, None, &rec.body)?;
-                    let (_, op) = crate::layer2::parse_body_op(&body_bytes)?;
-                    if let crate::layer2::ParsedOp::Deliver { scope: del_scope, .. } = op {
-                        let del = state.delegations.get(&del_scope).ok_or_else(|| {
-                            DdpError::UnpackError("deliver scope not found".into())
-                        })?;
-                        for r in &del.delivered_refs {
-                            let e = state.entries_by_coord.get(r).ok_or_else(|| {
-                                DdpError::UnpackError("delivered ref entry missing".into())
-                            })?;
-                            if let Some(ext) = &e.item.external {
-                                skipped_external.push((e.seq, e.item.name.clone(), ext.source.clone()));
-                            } else {
-                                plan.push((e.item.name.clone(), e.clone()));
-                            }
-                        }
-                    } else {
-                        return Err(DdpError::UnpackError(
-                            "unsupported target record type".into(),
-                        ));
-                    }
+                    return Err(DdpError::UnpackError(
+                        "unsupported target record type".into(),
+                    ));
                 }
+            }
+            Ok(())
+        };
+
+        match scope {
+            UnpackScope::Default => {
+                let export_mode = get_meta(&conn, "export_mode")?;
+                if export_mode.as_deref() == Some("slice") {
+                    let targets_raw = get_meta(&conn, "targets")?.ok_or_else(|| {
+                        DdpError::UnpackError("sliced bundle missing meta.targets".into())
+                    })?;
+                    let target_strs: Vec<String> = serde_json::from_str(&targets_raw)
+                        .map_err(|e| DdpError::UnpackError(format!("invalid meta.targets: {e}")))?;
+                    for ts in &target_strs {
+                        let th = decode_hex32(ts)?;
+                        collect_target(th, &mut plan, &mut skipped_external)?;
+                    }
+                } else {
+                    let mut latest_deliver: Option<[u8; 32]> = None;
+                    for rec in records.iter().rev() {
+                        let body_bytes = read_blob_verified(&conn, None, &rec.body)?;
+                        if let Ok((_, crate::layer2::ParsedOp::Deliver { .. })) =
+                            crate::layer2::parse_body_op(&body_bytes)
+                        {
+                            latest_deliver = Some(rec.record_hash);
+                            break;
+                        }
+                    }
+                    let dh = latest_deliver.ok_or_else(|| {
+                        DdpError::UnpackError(
+                            "no delivered target found in bundle; specify --target <#seq> or --all-records".into(),
+                        )
+                    })?;
+                    collect_target(dh, &mut plan, &mut skipped_external)?;
+                }
+            }
+            UnpackScope::Target(target_str) => {
+                let target_hash = state.resolve_coord(&target_str)?;
+                collect_target(target_hash, &mut plan, &mut skipped_external)?;
             }
             UnpackScope::AllRecords => {
                 let mut entries: Vec<&SpaceEntry> = state.entries_by_coord.values().collect();
