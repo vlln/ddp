@@ -65,3 +65,14 @@ java -XX:+UseParallelGC \
 | --- | --- | --- | ---: | ---: | ---: | ---: | ---: |
 | `DDPLayer2Slice` | Omit `PriorRegistersInScopeEdge(S)` from `ClosureStep(S)` | `InvSliceCompleteness` (State 3) | 12 | 38 | 38 | 4 | 00s |
 | `DDPFenceCrash` | Allow `SpawnChild` when `phase[i] \in {"idle", "fence_written"}` (skip `fence = "started"` guard) | `InvNoSilentLoss` (State 3) | 12 | 17 | 15 | 3 | 00s |
+
+## 4. Rust → TLC Trace Checking (`DDPLayer2Trace.tla` + `scripts/trace-check.py`)
+
+Prevents specification–implementation drift by exporting a live, verified 10-record Rust workflow (`tests/trace_export_for_tlc.rs`: genesis → input → root `ooda` submit → `orient` → `decision` → `file` → child `Env` execution `submit`/`register`/`deliver` → multi-ref final `deliver`) and replaying it step-by-step through `DDPLayer2Slice`'s exact `Submit`/`Register`/`Deliver` actions with all 5 invariants (including `InvSliceCompleteness` over all $2^{10}-1$ target subsets).
+
+```bash
+TLA2TOOLS_JAR=/path/to/tla2tools.jar python3 scripts/trace-check.py
+```
+
+- **Valid Rust trace**: PASS (exit 0, all 9 transitions + all 5 invariants verified)
+- **Anti-false-green mutated trace** (`file` referencing `orient` #4 instead of `decision` #5): FAIL (exit 11, deadlock caught by TLC)
