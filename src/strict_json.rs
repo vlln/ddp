@@ -134,11 +134,18 @@ impl<'de> Visitor<'de> for StrictValueVisitor {
         }
         let mut out = Map::new();
         while let Some(k) = map.next_key::<String>()? {
-            if out.contains_key(&k) {
-                return Err(de::Error::custom(format!("duplicate JSON key: {k}")));
+            match out.entry(k) {
+                serde_json::map::Entry::Occupied(occ) => {
+                    return Err(de::Error::custom(format!(
+                        "duplicate JSON key: {}",
+                        occ.key()
+                    )));
+                }
+                serde_json::map::Entry::Vacant(vac) => {
+                    let v = map.next_value_seed(StrictValueSeed { depth: next_depth })?;
+                    vac.insert(v);
+                }
             }
-            let v = map.next_value_seed(StrictValueSeed { depth: next_depth })?;
-            out.insert(k, v);
         }
         Ok(Value::Object(out))
     }

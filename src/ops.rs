@@ -351,7 +351,6 @@ pub fn append_record_locked(
         );
     }
     let writer = sk.verifying_key().to_bytes();
-    let refs_norm = normalize_refs(raw_refs.clone())?;
     append_record_with_signer(
         project_root,
         writer,
@@ -360,17 +359,17 @@ pub fn append_record_locked(
         extra_blobs,
         validate_only,
         allow_reserved_idemp_prefix,
-        |_next_seq, prev, body_bytes| {
+        |_next_seq, prev, body_bytes, refs_norm| {
             let bh = sha256(body_bytes);
-            let frame = build_sign_frame(prev, &writer, &bh, &refs_norm)?;
+            let frame = build_sign_frame(prev, &writer, &bh, refs_norm)?;
             Ok(sign_frame(sk, &frame))
         },
     )
 }
 
 /// Core single-record commit path shared by direct local mode and `ddp daemon` (zero duplication).
-/// `sign_fn(next_seq, prev_hash, body_bytes)` returns the Ed25519 signature over `SignFrame`
-/// without exposing the writer's private key to the daemon.
+/// `sign_fn(next_seq, prev_hash, body_bytes, refs_norm)` returns the Ed25519 signature over
+/// `SignFrame` without exposing the writer's private key to the daemon.
 pub(crate) fn append_record_with_signer<F>(
     project_root: &Path,
     writer: PubKey32,
@@ -382,7 +381,7 @@ pub(crate) fn append_record_with_signer<F>(
     sign_fn: F,
 ) -> Result<(i64, Hash32, bool)>
 where
-    F: FnOnce(i64, &Hash32, &[u8]) -> Result<Sig64>,
+    F: FnOnce(i64, &Hash32, &[u8], &[Hash32]) -> Result<Sig64>,
 {
     verify_ddp_dir_no_symlinks(project_root)?;
     let refs = normalize_refs(raw_refs)?;
@@ -488,7 +487,7 @@ where
         return Ok((dry_rec.seq, dry_rec.record_hash, false));
     }
 
-    let sig = sign_fn(next_seq, &prev_hash, &body_bytes)?;
+    let sig = sign_fn(next_seq, &prev_hash, &body_bytes, &refs)?;
     verify_sig_strict(&writer, &frame, &sig)?;
     let record_hash = compute_record_hash(&frame, &sig);
     let rec = crate::layer1::RecordRow {

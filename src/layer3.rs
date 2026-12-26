@@ -8,6 +8,7 @@ use std::os::unix::io::{AsRawFd, RawFd};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use rusqlite::Connection;
@@ -52,7 +53,7 @@ pub(crate) struct TomlRule {
 
 #[derive(Debug, Clone)]
 pub(crate) enum LoadedRule {
-    Declarative(TomlRule),
+    Declarative(Arc<TomlRule>),
     ExternalChecker {
         name: String,
         exe_path: PathBuf,
@@ -73,8 +74,8 @@ pub(crate) struct SlotHead {
 
 #[derive(Debug, Clone)]
 pub struct RuleRegistry {
-    builtin_toml: HashMap<String, (TomlRule, String)>, // name -> (pre-parsed TomlRule, sha256_hex)
-    toml_cache: std::sync::Arc<std::sync::Mutex<HashMap<(String, String), TomlRule>>>,
+    builtin_toml: HashMap<String, (Arc<TomlRule>, String)>, // name -> (pre-parsed TomlRule, sha256_hex)
+    toml_cache: Arc<std::sync::Mutex<HashMap<(String, String), Arc<TomlRule>>>>,
     search_dirs: Vec<PathBuf>,
 }
 
@@ -84,20 +85,20 @@ impl RuleRegistry {
         builtin_toml.insert(
             "ooda".to_string(),
             (
-                parse_toml_rule(BUILTIN_OODA_TOML).expect("valid builtin ooda.toml"),
+                Arc::new(parse_toml_rule(BUILTIN_OODA_TOML).expect("valid builtin ooda.toml")),
                 hex_encode(&sha256(BUILTIN_OODA_TOML.as_bytes())),
             ),
         );
         builtin_toml.insert(
             "execution".to_string(),
             (
-                parse_toml_rule(BUILTIN_EXECUTION_TOML).expect("valid builtin execution.toml"),
+                Arc::new(parse_toml_rule(BUILTIN_EXECUTION_TOML).expect("valid builtin execution.toml")),
                 hex_encode(&sha256(BUILTIN_EXECUTION_TOML.as_bytes())),
             ),
         );
         Self {
             builtin_toml,
-            toml_cache: std::sync::Arc::new(std::sync::Mutex::new(HashMap::new())),
+            toml_cache: Arc::new(std::sync::Mutex::new(HashMap::new())),
             search_dirs: extra_dirs,
         }
     }
@@ -136,13 +137,13 @@ impl RuleRegistry {
     pub(crate) fn load_pinned(&self, name: &str, expected_pin_hex: &str) -> Result<LoadedRule> {
         if let Some((parsed, h)) = self.builtin_toml.get(name) {
             if h == expected_pin_hex {
-                return Ok(LoadedRule::Declarative(parsed.clone()));
+                return Ok(LoadedRule::Declarative(Arc::clone(parsed)));
             }
         }
         let cache_key = (name.to_string(), expected_pin_hex.to_string());
         if let Ok(cache) = self.toml_cache.lock() {
             if let Some(parsed) = cache.get(&cache_key) {
-                return Ok(LoadedRule::Declarative(parsed.clone()));
+                return Ok(LoadedRule::Declarative(Arc::clone(parsed)));
             }
         }
         for dir in &self.search_dirs {
@@ -160,9 +161,9 @@ impl RuleRegistry {
                                 hint: sanitize_hint(&format!("rule '{name}' invalid UTF-8: {e}")),
                             }
                         })?;
-                        let parsed = parse_toml_rule(&raw)?;
+                        let parsed = Arc::new(parse_toml_rule(&raw)?);
                         if let Ok(mut cache) = self.toml_cache.lock() {
-                            cache.insert(cache_key, parsed.clone());
+                            cache.insert(cache_key, Arc::clone(&parsed));
                         }
                         return Ok(LoadedRule::Declarative(parsed));
                     }
@@ -787,21 +788,21 @@ fn check_layer3a(
                             hint: "referenced predecessor not found in state".into(),
                         }
                     })?;
-                    let origin = StateView::origin_in_scope(entry, scope, &rec.writer);
-                    let tag = format!("{}:{}", origin.as_str(), entry.kind);
+                    let origin_str = StateView::origin_in_scope(entry, scope, &rec.writer).as_str();
                     let matched = allowed_pats.iter().any(|pat| {
-                        pat == &tag
-                            || pat == &format!("{}:*", origin.as_str())
-                            || pat == "*:*"
+                        pat.split_once(':').is_some_and(|(o, k)| {
+                            (o == "*" || o == origin_str) && (k == "*" || k == entry.kind)
+                        })
                     });
                     if !matched {
                         return Err(DdpError::Layer3 {
                             code: "invalid_predecessor".into(),
                             hint: sanitize_hint(&format!(
-                                "rule '{}' rejected predecessor {} ({}) for kind '{}'; expected one of {:?}",
+                                "rule '{}' rejected predecessor {} ({}:{}) for kind '{}'; expected one of {:?}",
                                 rule.name,
                                 entry.seq,
-                                tag,
+                                origin_str,
+                                entry.kind,
                                 kind,
                                 allowed_pats
                             )),
@@ -1042,7 +1043,6 @@ fn check_layer3b(
                 .mode(0o400)
                 .open(&p)?;
             f.write_all(&data)?;
-            f.sync_all()?;
         }
         fs::set_permissions(&tmp_blob_dir, fs::Permissions::from_mode(0o500))?;
 
@@ -1199,6 +1199,7 @@ fn check_layer3b(
         });
 
         let deadline = Instant::now() + Duration::from_secs(CHECKER_TIMEOUT_SECS);
+        let mut poll_ms = 1u64;
         let status = loop {
             if let Some(st) = child.try_wait()? {
                 break st;
@@ -1221,7 +1222,8 @@ fn check_layer3b(
                     )),
                 });
             }
-            std::thread::sleep(Duration::from_millis(10));
+            std::thread::sleep(Duration::from_millis(poll_ms));
+            poll_ms = (poll_ms * 2).min(10);
         };
         if let Some(h) = stdin_handle {
             let _ = h.join();

@@ -1,7 +1,9 @@
 use std::fs::{self, OpenOptions};
 use std::io::Write;
+use std::ops::{Deref, DerefMut};
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::Path;
+use std::sync::atomic::{compiler_fence, Ordering};
 
 use argon2::Argon2;
 use chacha20poly1305::aead::{Aead, KeyInit};
@@ -133,30 +135,76 @@ pub enum StoredKey {
     },
 }
 
+/// Volatile byte-slice zeroization with compiler fence (prevents dead-store elimination).
+#[inline(never)]
+fn zeroize_bytes(buf: &mut [u8]) {
+    for b in buf.iter_mut() {
+        unsafe { std::ptr::write_volatile(b, 0) };
+    }
+    compiler_fence(Ordering::SeqCst);
+}
+
+/// RAII guard that volatile-zeroizes sensitive byte buffers on drop (including early `?` exits).
+struct ZeroizeGuard<T: AsMut<[u8]>>(T);
+
+impl<T: AsMut<[u8]>> Deref for ZeroizeGuard<T> {
+    type Target = T;
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+impl<T: AsMut<[u8]>> DerefMut for ZeroizeGuard<T> {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.0
+    }
+}
+
+impl<T: AsMut<[u8]>> Drop for ZeroizeGuard<T> {
+    fn drop(&mut self) {
+        zeroize_bytes(self.0.as_mut());
+    }
+}
+
+fn read_stored_key(path: &Path) -> Result<StoredKey> {
+    if fs::symlink_metadata(path).is_err() {
+        return Err(DdpError::KeyMissing(format!(
+            "key file not found: {}",
+            path.file_name().and_then(|n| n.to_str()).unwrap_or("key")
+        )));
+    }
+    let mut file = crate::path_safety::open_key_file_nofollow(path)?;
+    let mut data = ZeroizeGuard(Vec::new());
+    std::io::Read::read_to_end(&mut file, &mut data)?;
+    serde_json::from_slice(&data)
+        .map_err(|e| DdpError::KeyMissing(format!("corrupt key file: {e}")))
+}
+
 pub fn save_key_file(path: &Path, sk: &SigningKey, passphrase: Option<&str>) -> Result<()> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
         fs::set_permissions(parent, fs::Permissions::from_mode(0o700))?;
     }
     let pk_hex = hex_encode(sk.verifying_key().as_bytes());
+    let sk_raw = ZeroizeGuard(sk.to_bytes());
     let stored = match passphrase {
         None => StoredKey::Plaintext {
             public_key: pk_hex,
-            secret_key: hex_encode(&sk.to_bytes()),
+            secret_key: hex_encode(sk_raw.as_slice()),
         },
         Some(pass) => {
             let mut salt = [0u8; 16];
             let mut nonce_bytes = [0u8; 12];
             OsRng.fill_bytes(&mut salt);
             OsRng.fill_bytes(&mut nonce_bytes);
-            let mut derived = [0u8; 32];
+            let mut derived = ZeroizeGuard([0u8; 32]);
             Argon2::default()
-                .hash_password_into(pass.as_bytes(), &salt, &mut derived)
+                .hash_password_into(pass.as_bytes(), &salt, &mut *derived)
                 .map_err(|e| DdpError::InvalidInput(format!("argon2id KDF failed: {e}")))?;
-            let cipher = ChaCha20Poly1305::new_from_slice(&derived)
+            let cipher = ChaCha20Poly1305::new_from_slice(&*derived)
                 .map_err(|e| DdpError::InvalidInput(format!("cipher init failed: {e}")))?;
             let ciphertext = cipher
-                .encrypt(Nonce::from_slice(&nonce_bytes), sk.to_bytes().as_ref())
+                .encrypt(Nonce::from_slice(&nonce_bytes), sk_raw.as_slice())
                 .map_err(|e| DdpError::InvalidInput(format!("key encryption failed: {e}")))?;
             StoredKey::Encrypted {
                 public_key: pk_hex,
@@ -166,8 +214,13 @@ pub fn save_key_file(path: &Path, sk: &SigningKey, passphrase: Option<&str>) -> 
             }
         }
     };
-    let json = serde_json::to_vec_pretty(&stored)
-        .map_err(|e| DdpError::InvalidInput(format!("serialize key failed: {e}")))?;
+    let json = ZeroizeGuard(
+        serde_json::to_vec_pretty(&stored)
+            .map_err(|e| DdpError::InvalidInput(format!("serialize key failed: {e}")))?,
+    );
+    if let StoredKey::Plaintext { secret_key, .. } = stored {
+        let _guard = ZeroizeGuard(secret_key.into_bytes());
+    }
     let mut file = OpenOptions::new()
         .write(true)
         .create(true)
@@ -181,23 +234,15 @@ pub fn save_key_file(path: &Path, sk: &SigningKey, passphrase: Option<&str>) -> 
 }
 
 pub fn load_key_file(path: &Path, passphrase: Option<&str>) -> Result<SigningKey> {
-    if fs::symlink_metadata(path).is_err() {
-        return Err(DdpError::KeyMissing(format!(
-            "key file not found: {}",
-            path.file_name().and_then(|n| n.to_str()).unwrap_or("key")
-        )));
-    }
-    let mut file = crate::path_safety::open_key_file_nofollow(path)?;
-    let mut data = Vec::new();
-    std::io::Read::read_to_end(&mut file, &mut data)?;
-    let stored: StoredKey = serde_json::from_slice(&data)
-        .map_err(|e| DdpError::KeyMissing(format!("corrupt key file: {e}")))?;
-    match stored {
+    match read_stored_key(path)? {
         StoredKey::Plaintext {
             public_key,
             secret_key,
         } => {
-            let sk_bytes = decode_hex32(&secret_key)?;
+            let secret_guard = ZeroizeGuard(secret_key.into_bytes());
+            let secret_str = std::str::from_utf8(&secret_guard)
+                .map_err(|e| DdpError::KeyMissing(format!("invalid utf8 secret key: {e}")))?;
+            let sk_bytes = ZeroizeGuard(decode_hex32(secret_str)?);
             let sk = SigningKey::from_bytes(&sk_bytes);
             if hex_encode(sk.verifying_key().as_bytes()) != public_key {
                 return Err(DdpError::KeyMissing("keypair public/secret mismatch".into()));
@@ -222,19 +267,21 @@ pub fn load_key_file(path: &Path, passphrase: Option<&str>) -> Result<SigningKey
             if nonce_bytes.len() != 12 {
                 return Err(DdpError::KeyMissing("invalid nonce length".into()));
             }
-            let mut derived = [0u8; 32];
+            let mut derived = ZeroizeGuard([0u8; 32]);
             Argon2::default()
-                .hash_password_into(pass.as_bytes(), &salt, &mut derived)
+                .hash_password_into(pass.as_bytes(), &salt, &mut *derived)
                 .map_err(|e| DdpError::KeyMissing(format!("argon2id KDF failed: {e}")))?;
-            let cipher = ChaCha20Poly1305::new_from_slice(&derived)
+            let cipher = ChaCha20Poly1305::new_from_slice(&*derived)
                 .map_err(|e| DdpError::KeyMissing(format!("cipher init failed: {e}")))?;
-            let plain = cipher
-                .decrypt(Nonce::from_slice(&nonce_bytes), ciphertext.as_ref())
-                .map_err(|_| DdpError::KeyMissing("wrong passphrase or corrupt key".into()))?;
+            let plain = ZeroizeGuard(
+                cipher
+                    .decrypt(Nonce::from_slice(&nonce_bytes), ciphertext.as_ref())
+                    .map_err(|_| DdpError::KeyMissing("wrong passphrase or corrupt key".into()))?,
+            );
             if plain.len() != 32 {
                 return Err(DdpError::KeyMissing("invalid decrypted key length".into()));
             }
-            let mut sk_bytes = [0u8; 32];
+            let mut sk_bytes = ZeroizeGuard([0u8; 32]);
             sk_bytes.copy_from_slice(&plain);
             let sk = SigningKey::from_bytes(&sk_bytes);
             if hex_encode(sk.verifying_key().as_bytes()) != public_key {
@@ -246,16 +293,11 @@ pub fn load_key_file(path: &Path, passphrase: Option<&str>) -> Result<SigningKey
 }
 
 pub fn load_pubkey_from_file(path: &Path) -> Result<PubKey32> {
-    if fs::symlink_metadata(path).is_err() {
-        return Err(DdpError::KeyMissing("key file not found".into()));
-    }
-    let mut file = crate::path_safety::open_key_file_nofollow(path)?;
-    let mut data = Vec::new();
-    std::io::Read::read_to_end(&mut file, &mut data)?;
-    let stored: StoredKey = serde_json::from_slice(&data)
-        .map_err(|e| DdpError::KeyMissing(format!("corrupt key file: {e}")))?;
-    let pk_hex = match stored {
-        StoredKey::Plaintext { public_key, .. } => public_key,
+    let pk_hex = match read_stored_key(path)? {
+        StoredKey::Plaintext { public_key, secret_key } => {
+            let _guard = ZeroizeGuard(secret_key.into_bytes());
+            public_key
+        }
         StoredKey::Encrypted { public_key, .. } => public_key,
     };
     let pk = decode_hex32(&pk_hex)?;

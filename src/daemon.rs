@@ -506,7 +506,7 @@ fn handle_append_record(
         extra_blobs,
         validate_only,
         false,
-        |next_seq, prev, body_bytes| {
+        |next_seq, prev, body_bytes, _refs_norm| {
             let body_hash = sha256(body_bytes);
             write_frame(
                 stream,

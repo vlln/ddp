@@ -481,7 +481,6 @@ where
                         src.seek(std::io::SeekFrom::Start(0))?;
                         std::io::copy(&mut src, &mut dst)?;
                     }
-                    dst.sync_all()?;
                 }
                 fs::set_permissions(&dst_path, fs::Permissions::from_mode(0o444))?;
                 Ok(())
@@ -499,7 +498,6 @@ where
                     let _ = fs::remove_file(&dst_path);
                     return Err(e);
                 }
-                dst.sync_all()?;
                 drop(dst);
                 fs::set_permissions(&dst_path, fs::Permissions::from_mode(0o444))?;
                 Ok(())
@@ -651,6 +649,7 @@ where
     let pid = child.id() as libc::pid_t;
     let deadline = Instant::now() + Duration::from_secs(req.timeout_sec as u64);
     let mut timed_out = false;
+    let mut poll_ms = 1u64;
     let exit_code = loop {
         match child.try_wait()? {
             Some(st) => break st.code().unwrap_or(-1),
@@ -663,7 +662,8 @@ where
                     let _ = child.wait();
                     break -9;
                 }
-                std::thread::sleep(Duration::from_millis(20));
+                std::thread::sleep(Duration::from_millis(poll_ms));
+                poll_ms = (poll_ms * 2).min(20);
             }
         }
     };

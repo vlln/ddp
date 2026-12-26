@@ -17,7 +17,9 @@ use crate::error::{DdpError, Result};
 
 pub(crate) const SCHEMA_VERSION: &str = "2";
 
-pub(crate) const SCHEMA_SQL: &str = r#"
+macro_rules! common_tables_sql {
+    () => {
+        r#"
 CREATE TABLE IF NOT EXISTS records (
     seq         INTEGER PRIMARY KEY CHECK (seq >= 1),
     record_hash BLOB    NOT NULL UNIQUE CHECK (length(record_hash) = 32),
@@ -37,6 +39,17 @@ CREATE TABLE IF NOT EXISTS blobs (
     CHECK (data IS NULL OR length(data) = size)
 ) STRICT;
 
+CREATE TABLE IF NOT EXISTS meta (
+    key   TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+) STRICT;
+"#
+    };
+}
+
+pub(crate) const SCHEMA_SQL: &str = concat!(
+    common_tables_sql!(),
+    r#"
 CREATE TABLE IF NOT EXISTS fence (
     intent_id    TEXT    PRIMARY KEY,
     state        TEXT    NOT NULL CHECK (state IN ('uncertain', 'committed', 'resolved')),
@@ -45,44 +58,19 @@ CREATE TABLE IF NOT EXISTS fence (
     updated_at   INTEGER NOT NULL,
     CHECK ((state = 'committed') = (record_hash IS NOT NULL))
 ) STRICT;
+"#
+);
 
-CREATE TABLE IF NOT EXISTS meta (
-    key   TEXT PRIMARY KEY,
-    value TEXT NOT NULL
-) STRICT;
-"#;
-
-pub(crate) const BUNDLE_SCHEMA_SQL: &str = r#"
-CREATE TABLE records (
-    seq         INTEGER PRIMARY KEY CHECK (seq >= 1),
-    record_hash BLOB    NOT NULL UNIQUE CHECK (length(record_hash) = 32),
-    prev        BLOB    NOT NULL CHECK (length(prev) = 32),
-    writer      BLOB    NOT NULL CHECK (length(writer) = 32),
-    body        BLOB    NOT NULL CHECK (length(body) = 32) REFERENCES blobs(hash),
-    refs        BLOB    NOT NULL CHECK (length(refs) % 32 = 0 AND length(refs) <= 4096 * 32),
-    sig         BLOB    NOT NULL CHECK (length(sig) = 64)
-) STRICT;
-
-CREATE TABLE blobs (
-    hash        BLOB    PRIMARY KEY CHECK (length(hash) = 32),
-    size        INTEGER NOT NULL CHECK (size >= 0),
-    storage     TEXT    NOT NULL CHECK (storage IN ('inline', 'local')),
-    data        BLOB,
-    CHECK ((storage = 'inline') = (data IS NOT NULL)),
-    CHECK (data IS NULL OR length(data) = size)
-) STRICT;
-
-CREATE TABLE spine (
+pub(crate) const BUNDLE_SCHEMA_SQL: &str = concat!(
+    common_tables_sql!(),
+    r#"
+CREATE TABLE IF NOT EXISTS spine (
     seq         INTEGER PRIMARY KEY CHECK (seq >= 1),
     record_hash BLOB    NOT NULL UNIQUE CHECK (length(record_hash) = 32),
     prev        BLOB    NOT NULL CHECK (length(prev) = 32)
 ) STRICT;
-
-CREATE TABLE meta (
-    key   TEXT PRIMARY KEY,
-    value TEXT NOT NULL
-) STRICT;
-"#;
+"#
+);
 
 #[derive(Debug, Clone)]
 pub struct RecordRow {
@@ -1048,7 +1036,26 @@ fn copy_blob_row_to_bundle(
     Ok(())
 }
 
-pub fn export_delivery_bundle(project_root: &Path, output_path: &Path) -> Result<()> {
+fn row_blob<'a>(r: &'a rusqlite::Row<'_>, idx: usize) -> Result<&'a [u8]> {
+    Ok(r.get_ref(idx)?.as_blob().map_err(|e| rusqlite::Error::FromSqlConversionFailure(idx, rusqlite::types::Type::Blob, Box::new(e)))?)
+}
+
+fn row_str<'a>(r: &'a rusqlite::Row<'_>, idx: usize) -> Result<&'a str> {
+    Ok(r.get_ref(idx)?.as_str().map_err(|e| rusqlite::Error::FromSqlConversionFailure(idx, rusqlite::types::Type::Text, Box::new(e)))?)
+}
+
+fn export_bundle_impl(
+    project_root: &Path,
+    output_path: &Path,
+    slice_spec: Option<(&HashSet<i64>, &HashSet<Hash32>, &[Hash32])>,
+) -> Result<(usize, usize)> {
+    if let Some((keep_seqs, _, _)) = slice_spec {
+        if !keep_seqs.contains(&1) {
+            return Err(DdpError::Layer1(
+                "causal slice must include genesis record #1".into(),
+            ));
+        }
+    }
     let src_db = chain_db_path(project_root);
     if !src_db.exists() {
         return Err(DdpError::NotStarted("no .ddp/chain.ddp found".into()));
@@ -1063,6 +1070,10 @@ pub fn export_delivery_bundle(project_root: &Path, output_path: &Path) -> Result
         let _ = fs::remove_file(&tmp_path);
     }
 
+    let ctx_label = if slice_spec.is_some() { "slice export" } else { "export" };
+    let mut kept_records = 0usize;
+    let mut spine_records = 0usize;
+
     let result = (|| -> Result<()> {
         let mut dst = Connection::open_with_flags(
             &tmp_path,
@@ -1075,11 +1086,10 @@ pub fn export_delivery_bundle(project_root: &Path, output_path: &Path) -> Result
         )?;
         dst.execute_batch(BUNDLE_SCHEMA_SQL)?;
 
-        // Consistent read-only snapshot on source
         src.execute_batch("BEGIN DEFERRED")?;
         let copy_res = (|| -> Result<()> {
             let tx = dst.transaction_with_behavior(TransactionBehavior::Immediate)?;
-            // 1. Stream-copy & materialize all blobs (constant memory for >64 KiB blobs)
+            // 1. Stream-copy & materialize blobs (constant memory for >64 KiB blobs)
             {
                 let mut stmt = src.prepare(
                     "SELECT rowid, hash, size, storage, CASE WHEN storage = 'inline' AND size <= ?1 THEN data ELSE NULL END FROM blobs",
@@ -1087,11 +1097,15 @@ pub fn export_delivery_bundle(project_root: &Path, output_path: &Path) -> Result
                 let mut rows = stmt.query(params![SMALL_INLINE_FASTPATH])?;
                 while let Some(r) = rows.next()? {
                     let src_rowid: i64 = r.get(0)?;
-                    let hash_vec: Vec<u8> = r.get(1)?;
+                    let hash = slice_to_32(row_blob(r, 1)?, "blob hash")?;
+                    if let Some((_, keep_blobs, _)) = slice_spec {
+                        if !keep_blobs.contains(&hash) {
+                            continue;
+                        }
+                    }
                     let size: i64 = r.get(2)?;
-                    let storage: String = r.get(3)?;
+                    let storage = row_str(r, 3)?;
                     let data_opt: Option<Vec<u8>> = r.get(4)?;
-                    let hash = slice_to_32(&hash_vec, "blob hash")?;
                     copy_blob_row_to_bundle(
                         &src,
                         &blobs_dir,
@@ -1099,50 +1113,75 @@ pub fn export_delivery_bundle(project_root: &Path, output_path: &Path) -> Result
                         src_rowid,
                         &hash,
                         size,
-                        &storage,
+                        storage,
                         data_opt,
-                        "export",
+                        ctx_label,
                     )?;
                 }
             }
-            // 2. Copy all records
+            // 2. Copy records (full) or partition into records + spine (slice) with prepared INSERTs
             {
                 let mut stmt = src.prepare(
                     "SELECT seq, record_hash, prev, writer, body, refs, sig FROM records ORDER BY seq ASC",
                 )?;
+                let mut ins_rec = tx.prepare(
+                    "INSERT INTO records (seq, record_hash, prev, writer, body, refs, sig)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                )?;
+                let mut ins_spine = tx.prepare(
+                    "INSERT INTO spine (seq, record_hash, prev) VALUES (?1, ?2, ?3)",
+                )?;
                 let mut rows = stmt.query([])?;
                 while let Some(r) = rows.next()? {
                     let seq: i64 = r.get(0)?;
-                    let rh: Vec<u8> = r.get(1)?;
-                    let prev: Vec<u8> = r.get(2)?;
-                    let writer: Vec<u8> = r.get(3)?;
-                    let body: Vec<u8> = r.get(4)?;
-                    let refs: Vec<u8> = r.get(5)?;
-                    let sig: Vec<u8> = r.get(6)?;
-                    tx.execute(
-                        "INSERT INTO records (seq, record_hash, prev, writer, body, refs, sig)
-                         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-                        params![seq, rh, prev, writer, body, refs, sig],
-                    )?;
+                    let rh = row_blob(r, 1)?;
+                    let prev = row_blob(r, 2)?;
+                    if slice_spec.is_none_or(|(keep_seqs, _, _)| keep_seqs.contains(&seq)) {
+                        ins_rec.execute(params![
+                            seq,
+                            rh,
+                            prev,
+                            row_blob(r, 3)?,
+                            row_blob(r, 4)?,
+                            row_blob(r, 5)?,
+                            row_blob(r, 6)?,
+                        ])?;
+                        kept_records += 1;
+                    } else {
+                        ins_spine.execute(params![seq, rh, prev])?;
+                        spine_records += 1;
+                    }
                 }
             }
-            // 3. Copy meta + set export_mode='full'
+            // 3. Copy meta + set export_mode (and targets for slice)
             {
                 let mut stmt = src.prepare("SELECT key, value FROM meta")?;
+                let mut ins_meta = tx.prepare("INSERT INTO meta (key, value) VALUES (?1, ?2)")?;
                 let mut rows = stmt.query([])?;
                 while let Some(r) = rows.next()? {
-                    let k: String = r.get(0)?;
-                    let v: String = r.get(1)?;
+                    ins_meta.execute(params![row_str(r, 0)?, row_str(r, 1)?])?;
+                }
+                let mode = if slice_spec.is_some() { "slice" } else { "full" };
+                tx.execute(
+                    "INSERT INTO meta (key, value) VALUES ('export_mode', ?1)
+                     ON CONFLICT(key) DO UPDATE SET value = ?1",
+                    params![mode],
+                )?;
+                if let Some((_, _, target_hashes)) = slice_spec {
+                    let targets_json = format!(
+                        "[{}]",
+                        target_hashes
+                            .iter()
+                            .map(|h| format!("\"{}\"", hex_encode(h)))
+                            .collect::<Vec<_>>()
+                            .join(",")
+                    );
                     tx.execute(
-                        "INSERT INTO meta (key, value) VALUES (?1, ?2)",
-                        params![k, v],
+                        "INSERT INTO meta (key, value) VALUES ('targets', ?1)
+                         ON CONFLICT(key) DO UPDATE SET value = ?1",
+                        params![targets_json],
                     )?;
                 }
-                tx.execute(
-                    "INSERT INTO meta (key, value) VALUES ('export_mode', 'full')
-                     ON CONFLICT(key) DO UPDATE SET value = 'full'",
-                    [],
-                )?;
             }
             tx.commit()?;
             Ok(())
@@ -1165,9 +1204,14 @@ pub fn export_delivery_bundle(project_root: &Path, output_path: &Path) -> Result
     if result.is_err() {
         let _ = fs::remove_file(&tmp_path);
     }
-    result
+    result?;
+    Ok((kept_records, spine_records))
 }
 
+pub fn export_delivery_bundle(project_root: &Path, output_path: &Path) -> Result<()> {
+    export_bundle_impl(project_root, output_path, None)?;
+    Ok(())
+}
 
 /// Export a causal-slice static offline delivery bundle (Spec 01 §3.2):
 /// Layer 1 stays domain-agnostic: caller provides precomputed `keep_seqs` (must include 1),
@@ -1179,156 +1223,11 @@ pub fn export_sliced_bundle(
     keep_blob_hashes: &HashSet<Hash32>,
     target_hashes: &[Hash32],
 ) -> Result<(usize, usize)> {
-    if !keep_seqs.contains(&1) {
-        return Err(DdpError::Layer1(
-            "causal slice must include genesis record #1".into(),
-        ));
-    }
-    let src_db = chain_db_path(project_root);
-    if !src_db.exists() {
-        return Err(DdpError::NotStarted("no .ddp/chain.ddp found".into()));
-    }
-    let src = open_readonly(&src_db)?;
-    let blobs_dir = blobs_dir_path(project_root);
-
-    let out_parent = output_path.parent().unwrap_or_else(|| Path::new("."));
-    fs::create_dir_all(out_parent)?;
-    let tmp_path = out_parent.join(format!(".ddp-export-{}.tmp", random_hex16()));
-    if tmp_path.exists() {
-        let _ = fs::remove_file(&tmp_path);
-    }
-
-    let mut kept_records = 0usize;
-    let mut spine_records = 0usize;
-
-    let result = (|| -> Result<()> {
-        let mut dst = Connection::open_with_flags(
-            &tmp_path,
-            OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_CREATE,
-        )?;
-        dst.execute_batch(
-            "PRAGMA foreign_keys = ON;
-             PRAGMA journal_mode = DELETE;
-             PRAGMA synchronous = FULL;",
-        )?;
-        dst.execute_batch(BUNDLE_SCHEMA_SQL)?;
-
-        src.execute_batch("BEGIN DEFERRED")?;
-        let copy_res = (|| -> Result<()> {
-            let tx = dst.transaction_with_behavior(TransactionBehavior::Immediate)?;
-            // 1. Stream-copy & materialize ONLY blobs referenced by kept records
-            {
-                let mut stmt = src.prepare(
-                    "SELECT rowid, hash, size, storage, CASE WHEN storage = 'inline' AND size <= ?1 THEN data ELSE NULL END FROM blobs",
-                )?;
-                let mut rows = stmt.query(params![SMALL_INLINE_FASTPATH])?;
-                while let Some(r) = rows.next()? {
-                    let src_rowid: i64 = r.get(0)?;
-                    let hash_vec: Vec<u8> = r.get(1)?;
-                    let hash = slice_to_32(&hash_vec, "blob hash")?;
-                    if !keep_blob_hashes.contains(&hash) {
-                        continue;
-                    }
-                    let size: i64 = r.get(2)?;
-                    let storage: String = r.get(3)?;
-                    let data_opt: Option<Vec<u8>> = r.get(4)?;
-                    copy_blob_row_to_bundle(
-                        &src,
-                        &blobs_dir,
-                        &tx,
-                        src_rowid,
-                        &hash,
-                        size,
-                        &storage,
-                        data_opt,
-                        "slice export",
-                    )?;
-                }
-            }
-            // 2. Partition records into `records` (in C(T)) and `spine` (stripped)
-            {
-                let mut stmt = src.prepare(
-                    "SELECT seq, record_hash, prev, writer, body, refs, sig FROM records ORDER BY seq ASC",
-                )?;
-                let mut rows = stmt.query([])?;
-                while let Some(r) = rows.next()? {
-                    let seq: i64 = r.get(0)?;
-                    let rh: Vec<u8> = r.get(1)?;
-                    let prev: Vec<u8> = r.get(2)?;
-                    if keep_seqs.contains(&seq) {
-                        let writer: Vec<u8> = r.get(3)?;
-                        let body: Vec<u8> = r.get(4)?;
-                        let refs: Vec<u8> = r.get(5)?;
-                        let sig: Vec<u8> = r.get(6)?;
-                        tx.execute(
-                            "INSERT INTO records (seq, record_hash, prev, writer, body, refs, sig)
-                             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-                            params![seq, rh, prev, writer, body, refs, sig],
-                        )?;
-                        kept_records += 1;
-                    } else {
-                        tx.execute(
-                            "INSERT INTO spine (seq, record_hash, prev) VALUES (?1, ?2, ?3)",
-                            params![seq, rh, prev],
-                        )?;
-                        spine_records += 1;
-                    }
-                }
-            }
-            // 3. Copy meta + set export_mode='slice' and targets JSON array
-            {
-                let mut stmt = src.prepare("SELECT key, value FROM meta")?;
-                let mut rows = stmt.query([])?;
-                while let Some(r) = rows.next()? {
-                    let k: String = r.get(0)?;
-                    let v: String = r.get(1)?;
-                    tx.execute(
-                        "INSERT INTO meta (key, value) VALUES (?1, ?2)",
-                        params![k, v],
-                    )?;
-                }
-                tx.execute(
-                    "INSERT INTO meta (key, value) VALUES ('export_mode', 'slice')
-                     ON CONFLICT(key) DO UPDATE SET value = 'slice'",
-                    [],
-                )?;
-                let targets_json = format!(
-                    "[{}]",
-                    target_hashes
-                        .iter()
-                        .map(|h| format!("\"{}\"", hex_encode(h)))
-                        .collect::<Vec<_>>()
-                        .join(",")
-                );
-                tx.execute(
-                    "INSERT INTO meta (key, value) VALUES ('targets', ?1)
-                     ON CONFLICT(key) DO UPDATE SET value = ?1",
-                    params![targets_json],
-                )?;
-            }
-            tx.commit()?;
-            Ok(())
-        })();
-        let _ = src.execute_batch("ROLLBACK");
-        copy_res?;
-
-        dst.execute_batch("DROP TABLE IF EXISTS fence; PRAGMA journal_mode = DELETE; VACUUM;")?;
-        let check: String = dst.query_row("PRAGMA integrity_check", [], |r| r.get(0))?;
-        if check != "ok" {
-            return Err(DdpError::Layer1(format!(
-                "exported slice bundle failed integrity_check: {check}"
-            )));
-        }
-        drop(dst);
-        fs::rename(&tmp_path, output_path)?;
-        Ok(())
-    })();
-
-    if result.is_err() {
-        let _ = fs::remove_file(&tmp_path);
-    }
-    result?;
-    Ok((kept_records, spine_records))
+    export_bundle_impl(
+        project_root,
+        output_path,
+        Some((keep_seqs, keep_blob_hashes, target_hashes)),
+    )
 }
 
 fn slice_to_32(s: &[u8], name: &str) -> Result<[u8; 32]> {

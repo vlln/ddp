@@ -290,6 +290,42 @@ impl StateView {
         Ok(None)
     }
 
+    pub(crate) fn check_idempotency_unused(
+        &self,
+        scope: Hash32,
+        writer: PubKey32,
+        idempotency_key: &Option<String>,
+    ) -> Result<()> {
+        if let Some(key) = idempotency_key {
+            let tuple = (scope, writer, key.clone());
+            if self.idempotency.contains_key(&tuple) {
+                return Err(DdpError::IdempotencyConflict(format!(
+                    "duplicate idempotency_key '{key}' on chain"
+                )));
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn record_idempotency(
+        &mut self,
+        scope: Hash32,
+        rec: &RecordRow,
+        idempotency_key: &Option<String>,
+    ) {
+        if let Some(key) = idempotency_key {
+            self.idempotency.insert(
+                (scope, rec.writer, key.clone()),
+                IdempotencyRecord {
+                    seq: rec.seq,
+                    record_hash: rec.record_hash,
+                    body_hash: rec.body,
+                    refs: rec.refs.clone(),
+                },
+            );
+        }
+    }
+
     /// Resolve a `#seq` shorthand or 64-hex hash into a record_hash.
     pub fn resolve_coord(&self, s: &str) -> Result<Hash32> {
         if let Some(num_str) = s.strip_prefix('#') {
@@ -904,15 +940,7 @@ where
                 Some(ps) => *ps,
             };
 
-            // Idempotency uniqueness check on-chain
-            if let Some(key) = idempotency_key {
-                let tuple = (eff_parent, rec.writer, key.clone());
-                if state.idempotency.contains_key(&tuple) {
-                    return Err(DdpError::IdempotencyConflict(format!(
-                        "duplicate idempotency_key '{key}' on chain"
-                    )));
-                }
-            }
+            state.check_idempotency_unused(eff_parent, rec.writer, idempotency_key)?;
 
             let parent_del = state.delegations.get(&eff_parent).ok_or_else(|| {
                 DdpError::Layer2("parent_scope does not exist in delegations".into())
@@ -1019,17 +1047,7 @@ where
                     state.environments.push(env_entry);
                 }
             }
-            if let Some(key) = idempotency_key {
-                state.idempotency.insert(
-                    (eff_parent, rec.writer, key.clone()),
-                    IdempotencyRecord {
-                        seq: rec.seq,
-                        record_hash: rec.record_hash,
-                        body_hash: rec.body,
-                        refs: rec.refs.clone(),
-                    },
-                );
-            }
+            state.record_idempotency(eff_parent, rec, idempotency_key);
             let to_space = state.spaces.entry(*to).or_default();
             to_space.extend(rec.refs.iter().copied());
             state.delegations.insert(
@@ -1072,14 +1090,7 @@ where
                 .genesis_hash
                 .ok_or_else(|| DdpError::Layer2("missing genesis record".into()))?;
 
-            if let Some(key) = idempotency_key {
-                let tuple = (*scope, rec.writer, key.clone());
-                if state.idempotency.contains_key(&tuple) {
-                    return Err(DdpError::IdempotencyConflict(format!(
-                        "duplicate idempotency_key '{key}' on chain"
-                    )));
-                }
-            }
+            state.check_idempotency_unused(*scope, rec.writer, idempotency_key)?;
 
             let del = state
                 .delegations
@@ -1149,17 +1160,7 @@ where
             after_l2_validate(&*state)?;
 
             // Apply mutations
-            if let Some(key) = idempotency_key {
-                state.idempotency.insert(
-                    (*scope, rec.writer, key.clone()),
-                    IdempotencyRecord {
-                        seq: rec.seq,
-                        record_hash: rec.record_hash,
-                        body_hash: rec.body,
-                        refs: rec.refs.clone(),
-                    },
-                );
-            }
+            state.record_idempotency(*scope, rec, idempotency_key);
             let entry = SpaceEntry {
                 coord: rec.record_hash,
                 seq: rec.seq,
@@ -1202,14 +1203,7 @@ where
                 ));
             }
 
-            if let Some(key) = idempotency_key {
-                let tuple = (*scope, rec.writer, key.clone());
-                if state.idempotency.contains_key(&tuple) {
-                    return Err(DdpError::IdempotencyConflict(format!(
-                        "duplicate idempotency_key '{key}' on chain"
-                    )));
-                }
-            }
+            state.check_idempotency_unused(*scope, rec.writer, idempotency_key)?;
 
             let del = state
                 .delegations
@@ -1307,17 +1301,7 @@ where
             after_l2_validate(&*state)?;
 
             // Apply mutations
-            if let Some(key) = idempotency_key {
-                state.idempotency.insert(
-                    (*scope, rec.writer, key.clone()),
-                    IdempotencyRecord {
-                        seq: rec.seq,
-                        record_hash: rec.record_hash,
-                        body_hash: rec.body,
-                        refs: rec.refs.clone(),
-                    },
-                );
-            }
+            state.record_idempotency(*scope, rec, idempotency_key);
             let caller_space = state.spaces.entry(del_caller).or_default();
             caller_space.extend(rec.refs.iter().copied());
             let parent_opt = {

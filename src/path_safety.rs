@@ -179,19 +179,16 @@ fn segment_match(pat: &str, seg: &str) -> bool {
     pi == p.len()
 }
 
-/// Open a regular file strictly inside `project_root` using component-wise `openat(..., O_NOFOLLOW)`.
-/// Hard-rejects `.ddp` directory and any symlink/non-regular file.
-pub(crate) fn open_workspace_file_nofollow(project_root: &Path, relpath: &str) -> Result<File> {
-    validate_safe_relpath(relpath)?;
-    let segs: Vec<&str> = relpath.split('/').collect();
-    if segs.first() == Some(&".ddp") {
-        return Err(DdpError::InvalidInput(
-            "access to .ddp/ internal directory is strictly forbidden".into(),
-        ));
-    }
-
-    let root_cstr = CString::new(project_root.as_os_str().as_bytes())
-        .map_err(|_| DdpError::InvalidInput("invalid project root path".into()))?;
+/// Traverse `dirs` under `root` via component-wise `openat(..., O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)`.
+/// When `allow_enoent` is true, returns `Ok(None)` on `ENOENT`; otherwise maps errors via `make_err`.
+fn open_dir_chain_nofollow(
+    root: &Path,
+    dirs: &[&str],
+    allow_enoent: bool,
+    make_err: impl Fn(String) -> DdpError,
+) -> Result<Option<OwnedFd>> {
+    let root_cstr = CString::new(root.as_os_str().as_bytes())
+        .map_err(|_| make_err("invalid root path".into()))?;
     let root_fd = unsafe {
         libc::open(
             root_cstr.as_ptr(),
@@ -202,10 +199,9 @@ pub(crate) fn open_workspace_file_nofollow(project_root: &Path, relpath: &str) -
         return Err(DdpError::Io(std::io::Error::last_os_error()));
     }
     let mut cur_dir = unsafe { OwnedFd::from_raw_fd(root_fd) };
-
-    for &dir_seg in &segs[..segs.len() - 1] {
+    for &dir_seg in dirs {
         let seg_c = CString::new(dir_seg.as_bytes())
-            .map_err(|_| DdpError::InvalidInput("invalid path segment".into()))?;
+            .map_err(|_| make_err("invalid path segment".into()))?;
         let next_fd = unsafe {
             libc::openat(
                 cur_dir.as_raw_fd(),
@@ -214,16 +210,38 @@ pub(crate) fn open_workspace_file_nofollow(project_root: &Path, relpath: &str) -
             )
         };
         if next_fd < 0 {
-            return Err(DdpError::InvalidInput(format!(
-                "failed to traverse directory component '{dir_seg}' (symlink or missing): {}",
-                std::io::Error::last_os_error()
+            let err = std::io::Error::last_os_error();
+            if allow_enoent && err.raw_os_error() == Some(libc::ENOENT) {
+                return Ok(None);
+            }
+            return Err(make_err(format!(
+                "failed to traverse directory component '{dir_seg}' (symlink or non-directory): {err}"
             )));
         }
         cur_dir = unsafe { OwnedFd::from_raw_fd(next_fd) };
     }
+    Ok(Some(cur_dir))
+}
 
-    let leaf = segs[segs.len() - 1];
-    let leaf_c = CString::new(leaf.as_bytes())
+/// Open a regular file strictly inside `project_root` using component-wise `openat(..., O_NOFOLLOW)`.
+/// Hard-rejects `.ddp` directory and any symlink/non-regular file.
+pub(crate) fn open_workspace_file_nofollow(project_root: &Path, relpath: &str) -> Result<File> {
+    validate_safe_relpath(relpath)?;
+    let segs: Vec<&str> = relpath.split('/').collect();
+    if segs.first() == Some(&".ddp") {
+        return Err(DdpError::InvalidInput(
+            "access to .ddp/ internal directory is strictly forbidden".into(),
+        ));
+    }
+    let cur_dir = open_dir_chain_nofollow(
+        project_root,
+        &segs[..segs.len() - 1],
+        false,
+        DdpError::InvalidInput,
+    )?
+    .expect("allow_enoent=false always returns Some");
+
+    let leaf_c = CString::new(segs[segs.len() - 1].as_bytes())
         .map_err(|_| DdpError::InvalidInput("invalid leaf filename".into()))?;
     let leaf_fd = unsafe {
         libc::openat(
@@ -239,15 +257,13 @@ pub(crate) fn open_workspace_file_nofollow(project_root: &Path, relpath: &str) -
         )));
     }
     let file = unsafe { File::from_raw_fd(leaf_fd) };
-    let meta = file.metadata()?;
-    if !meta.file_type().is_file() {
+    if !file.metadata()?.file_type().is_file() {
         return Err(DdpError::InvalidInput(format!(
             "path '{relpath}' is not a regular file"
         )));
     }
     Ok(file)
 }
-
 
 /// Open a regular, non-hardlinked output file strictly inside `sandbox_dir` using component-wise
 /// `openat(..., O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)`.
@@ -258,44 +274,16 @@ pub(crate) fn open_workspace_file_nofollow(project_root: &Path, relpath: &str) -
 pub(crate) fn open_sandbox_output_nofollow(sandbox_dir: &Path, relpath: &str) -> Result<Option<File>> {
     validate_safe_relpath(relpath)?;
     let segs: Vec<&str> = relpath.split('/').collect();
-
-    let root_cstr = CString::new(sandbox_dir.as_os_str().as_bytes())
-        .map_err(|_| DdpError::ExecError("invalid sandbox root path".into()))?;
-    let root_fd = unsafe {
-        libc::open(
-            root_cstr.as_ptr(),
-            libc::O_RDONLY | libc::O_DIRECTORY | libc::O_CLOEXEC,
-        )
+    let Some(cur_dir) = open_dir_chain_nofollow(
+        sandbox_dir,
+        &segs[..segs.len() - 1],
+        true,
+        |m| DdpError::ExecError(format!("command output '{relpath}': {m}")),
+    )? else {
+        return Ok(None);
     };
-    if root_fd < 0 {
-        return Err(DdpError::Io(std::io::Error::last_os_error()));
-    }
-    let mut cur_dir = unsafe { OwnedFd::from_raw_fd(root_fd) };
 
-    for &dir_seg in &segs[..segs.len() - 1] {
-        let seg_c = CString::new(dir_seg.as_bytes())
-            .map_err(|_| DdpError::ExecError("invalid output directory segment".into()))?;
-        let next_fd = unsafe {
-            libc::openat(
-                cur_dir.as_raw_fd(),
-                seg_c.as_ptr(),
-                libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
-            )
-        };
-        if next_fd < 0 {
-            let err = std::io::Error::last_os_error();
-            if err.raw_os_error() == Some(libc::ENOENT) {
-                return Ok(None);
-            }
-            return Err(DdpError::ExecError(format!(
-                "command output '{relpath}' traversed forbidden directory component '{dir_seg}' (symlink or non-directory): {err}"
-            )));
-        }
-        cur_dir = unsafe { OwnedFd::from_raw_fd(next_fd) };
-    }
-
-    let leaf = segs[segs.len() - 1];
-    let leaf_c = CString::new(leaf.as_bytes())
+    let leaf_c = CString::new(segs[segs.len() - 1].as_bytes())
         .map_err(|_| DdpError::ExecError("invalid output leaf filename".into()))?;
     let leaf_fd = unsafe {
         libc::openat(
