@@ -150,14 +150,17 @@ fn v021_mcp_list_filters_read_pagination_seq_refs_and_tex_mime() {
             "outputs": ["out.txt"]
         }),
     );
-    let submit_seq = exec_res["submit_seq"].as_i64().unwrap();
-    let deliver_seq = exec_res["deliver_seq"].as_i64().unwrap();
-    assert_eq!(exec_res["submit_ref"], format!("#{submit_seq}"));
-    assert_eq!(exec_res["deliver_ref"], format!("#{deliver_seq}"));
-    let reg_refs = exec_res["registered_refs"].as_array().unwrap();
+    let submit_seq = exec_res["submit_seq"].as_str().unwrap();
+    let deliver_seq = exec_res["deliver_seq"].as_str().unwrap();
+    assert!(submit_seq.starts_with('#'), "submit_seq must be #N: {submit_seq}");
+    assert!(deliver_seq.starts_with('#'), "deliver_seq must be #N: {deliver_seq}");
+    assert!(exec_res.get("submit_ref").is_none(), "legacy submit_ref removed in 0.4.0");
+    assert!(exec_res.get("deliver_ref").is_none(), "legacy deliver_ref removed in 0.4.0");
+    assert!(exec_res.get("registered_refs").is_none(), "legacy registered_refs removed in 0.4.0");
+    let reg_seqs = exec_res["registered_seqs"].as_array().unwrap();
     assert!(
-        reg_refs.iter().any(|r| r[0].as_str().unwrap().starts_with('#') && r[1] == "out.txt"),
-        "registered_refs should contain #N formatted seq for out.txt: {reg_refs:?}"
+        reg_seqs.iter().any(|r| r[0].as_str().unwrap().starts_with('#') && r[1] == "out.txt"),
+        "registered_seqs should contain #N formatted seq for out.txt: {reg_seqs:?}"
     );
 
     // 4. Verify ddp_list exclude_logs=true hides .ddp_logs/* and kind filter works
@@ -199,7 +202,7 @@ fn v021_mcp_list_filters_read_pagination_seq_refs_and_tex_mime() {
     assert_eq!(only_decisions.len(), 1);
     assert_eq!(only_decisions[0]["name"], "dec.md");
 
-    // 5. Open a human gate and verify ddp_list(scope="gates") includes seq_ref="#N"
+    // 5. Open a human gate and verify ddp_list(scope="gates") uses unified seq="#N" (no seq_ref)
     let gate = call_tool(
         root,
         "ddp_submit",
@@ -207,7 +210,8 @@ fn v021_mcp_list_filters_read_pagination_seq_refs_and_tex_mime() {
     );
     let gates = call_tool(root, "ddp_list", json!({ "scope": "gates" }));
     let g0 = &gates.as_array().unwrap()[0];
-    assert_eq!(g0["seq_ref"], gate["seq"]);
+    assert_eq!(g0["seq"], gate["seq"]);
+    assert!(g0.get("seq_ref").is_none(), "legacy seq_ref removed in 0.4.0");
 }
 
 #[test]

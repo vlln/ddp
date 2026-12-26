@@ -37,7 +37,7 @@ fn release_check_gate_enforces_positive_invariants() {
         String::from_utf8_lossy(&v030_res.stderr)
     );
 
-    // 3. Simulating target-version 0.4.0 must fail on both 0.3.0 and 0.4.0 shims
+    // 3. After v0.4.0 shim sunset cleanup, target-version 0.4.0 must pass with 0 expired shims
     let v040_res = Command::new("python3")
         .arg(&script)
         .args([
@@ -48,11 +48,10 @@ fn release_check_gate_enforces_positive_invariants() {
         ])
         .output()
         .unwrap();
-    assert!(!v040_res.status.success());
-    let stderr_040 = String::from_utf8_lossy(&v040_res.stderr);
     assert!(
-        stderr_040.contains("src/harness.rs") && stderr_040.contains("src/mcp.rs"),
-        "expected expired shims in harness.rs and mcp.rs at 0.4.0, got:\n{stderr_040}"
+        v040_res.status.success(),
+        "expected target-version 0.4.0 to pass after shim removal, stderr:\n{}",
+        String::from_utf8_lossy(&v040_res.stderr)
     );
 
     // 4. Temp fixture exercising all 4 failure modes:

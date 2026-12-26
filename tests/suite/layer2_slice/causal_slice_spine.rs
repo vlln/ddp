@@ -208,7 +208,10 @@ fn v020_causal_slice_strips_noisy_branches_and_rejected_gate_and_verifies_offlin
         .iter()
         .find(|o| o[1].as_str() == Some("final_metric.json"))
         .expect("final_metric.json output")[0]
-        .as_i64()
+        .as_str()
+        .unwrap()
+        .trim_start_matches('#')
+        .parse::<i64>()
         .unwrap();
 
     // First human gate -> REJECTED (entire child gate branch is unreferenced by final delivery)

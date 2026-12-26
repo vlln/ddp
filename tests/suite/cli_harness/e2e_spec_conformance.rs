@@ -133,7 +133,7 @@ fn e2e_full_lifecycle_exec_gate_export_verify_unpack() {
         .unwrap()
         .iter()
         .find(|pair| pair[1] == "out/answer.txt")
-        .map(|pair| format!("#{}", pair[0].as_i64().unwrap()))
+        .map(|pair| pair[0].as_str().unwrap().to_string())
         .unwrap();
 
     // Idempotent retry on ddp_exec returns idempotent_hit=true

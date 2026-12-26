@@ -40,8 +40,7 @@ pub fn is_strict_mode_enabled(project_root: &Path) -> bool {
     {
         return true;
     }
-    // DDP-COMPAT(remove-in: 0.4.0): drop legacy .ddp/hooks/deny-gate.sh strict-mode fallback once v0.2 installs upgrade
-    project_root.join(LEGACY_DENY_GATE_HOOK_REL).is_file()
+    false
 }
 
 fn set_manifest_strict(base_dir: &Path, enabled: Option<bool>) -> Result<()> {

@@ -343,7 +343,7 @@ required_slots = ["plan.json", "out/result.txt"]
         .unwrap()
         .iter()
         .find(|p| p[1] == "out/result.txt")
-        .map(|p| format!("#{}", p[0].as_i64().unwrap()))
+        .map(|p| p[0].as_str().unwrap().to_string())
         .unwrap();
 
     let run2 = dispatch_tool(
@@ -363,7 +363,7 @@ required_slots = ["plan.json", "out/result.txt"]
         .unwrap()
         .iter()
         .find(|p| p[1] == "out/result.txt")
-        .map(|p| format!("#{}", p[0].as_i64().unwrap()))
+        .map(|p| p[0].as_str().unwrap().to_string())
         .unwrap();
 
     // 6. Delivering STALE res1_seq instead of latest head res2_seq -> MUST fail (Spec 03 §2.1 #3)

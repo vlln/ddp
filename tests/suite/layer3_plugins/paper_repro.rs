@@ -163,7 +163,7 @@ fn paper_repro_plugin_full_workflow_zero_kernel_changes() {
         .unwrap()
         .iter()
         .find(|p| p[1] == "results/fig1.json")
-        .map(|p| format!("#{}", p[0].as_i64().unwrap()))
+        .map(|p| p[0].as_str().unwrap().to_string())
         .unwrap();
 
     // 6. Human Gate sign-off
