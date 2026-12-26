@@ -360,7 +360,7 @@ fn handle_list(project_root: &Path, args: &Value) -> Result<Vec<Value>> {
 
     let mut items: Vec<Value> = Vec::new();
     if let Some(sp) = state.spaces.get(&agent_pk) {
-        let mut entries: Vec<_> = sp.values().collect();
+        let mut entries: Vec<_> = sp.iter().filter_map(|c| state.entries_by_coord.get(c)).collect();
         entries.sort_by_key(|e| e.seq);
         for e in entries {
             if let Some(kf) = kind_filter {
@@ -437,10 +437,11 @@ fn handle_read(project_root: &Path, args: &Value) -> Result<Vec<Value>> {
     let agent_pk = crate::ops::load_role_pubkey(project_root, "agent")?;
     with_cached_runtime_state(project_root, |state| {
     let coord = state.resolve_coord(ref_str)?;
-    let entry = state
-        .spaces
-        .get(&agent_pk)
-        .and_then(|sp| sp.get(&coord))
+    let entry = if state.spaces.get(&agent_pk).is_some_and(|sp| sp.contains(&coord)) {
+        state.entries_by_coord.get(&coord)
+    } else {
+        None
+    }
         .ok_or_else(|| {
             if state.entries_by_coord.contains_key(&coord) {
                 DdpError::Layer2(format!(

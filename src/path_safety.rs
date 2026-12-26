@@ -104,37 +104,52 @@ pub(crate) fn sanitize_hint(hint: &str) -> String {
 /// - `*` matches any sequence of chars within a single segment (does not cross `/`)
 /// - `**` matches across multiple segments; `**/` matches ZERO or more directory levels
 pub(crate) fn glob_match(pattern: &str, path: &str) -> bool {
-    let pat_segs: Vec<&str> = pattern.split('/').collect();
-    let path_segs: Vec<&str> = path.split('/').collect();
-    let mut memo = vec![vec![None; path_segs.len() + 1]; pat_segs.len() + 1];
-    glob_segs_match(&pat_segs, &path_segs, 0, 0, &mut memo)
-}
-
-fn glob_segs_match(
-    pat: &[&str],
-    path: &[&str],
-    pi: usize,
-    si: usize,
-    memo: &mut [Vec<Option<bool>>],
-) -> bool {
-    if let Some(res) = memo[pi][si] {
-        return res;
+    // Fast paths: zero heap allocations for the vast majority of patterns
+    if pattern == "**" {
+        return true;
     }
-    let ans = if pi == pat.len() && si == path.len() {
-        true
-    } else if pi == pat.len() {
-        false
-    } else if pat[pi] == "**" {
-        // `**` matches zero segments OR consumes one segment and stays on `**`
-        glob_segs_match(pat, path, pi + 1, si, memo)
-            || (si < path.len() && glob_segs_match(pat, path, pi, si + 1, memo))
-    } else if si == path.len() {
-        false
-    } else {
-        segment_match(pat[pi], path[si]) && glob_segs_match(pat, path, pi + 1, si + 1, memo)
-    };
-    memo[pi][si] = Some(ans);
-    ans
+    if pattern == "*" {
+        return !path.contains('/');
+    }
+    if !pattern.contains('*') {
+        return pattern == path;
+    }
+    if !pattern.contains("**") {
+        let mut pi = pattern.split('/');
+        let mut si = path.split('/');
+        loop {
+            match (pi.next(), si.next()) {
+                (Some(p), Some(s)) => {
+                    if !segment_match(p, s) {
+                        return false;
+                    }
+                }
+                (None, None) => return true,
+                _ => return false,
+            }
+        }
+    }
+    // General case with `**`: 1D rolling DP over path segments (O(S) space)
+    let path_segs: Vec<&str> = path.split('/').collect();
+    let n = path_segs.len();
+    let mut dp = vec![false; n + 1];
+    dp[0] = true;
+    let mut next = vec![false; n + 1];
+    for pseg in pattern.split('/') {
+        if pseg == "**" {
+            // `**` matches zero segments (keep dp[j]) OR >=1 segments (propagate left-to-right)
+            for j in 1..=n {
+                dp[j] = dp[j] || dp[j - 1];
+            }
+        } else {
+            next[0] = false;
+            for j in 1..=n {
+                next[j] = dp[j - 1] && segment_match(pseg, path_segs[j - 1]);
+            }
+            std::mem::swap(&mut dp, &mut next);
+        }
+    }
+    dp[n]
 }
 
 fn segment_match(pat: &str, seg: &str) -> bool {

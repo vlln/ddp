@@ -155,8 +155,8 @@ pub struct StateView {
     pub roles: HashMap<PubKey32, Role>,
     /// Registered environments in order of registration
     pub environments: Vec<EnvEntry>,
-    /// Visible space entries per identity (V[pk][coord])
-    pub spaces: HashMap<PubKey32, HashMap<Hash32, SpaceEntry>>,
+    /// Visible coord set per identity (V[pk]), referencing immutable `entries_by_coord`
+    pub spaces: HashMap<PubKey32, HashSet<Hash32>>,
     /// Global lookup of every registered item by coord
     pub entries_by_coord: HashMap<Hash32, SpaceEntry>,
     /// Delegations indexed by scope hash (D)
@@ -984,17 +984,19 @@ where
 
             // Input handoff visibility & scope isolation
             let writer_space = state.spaces.get(&rec.writer);
-            let mut handed_entries = Vec::with_capacity(rec.refs.len());
             for r in &rec.refs {
-                let entry = writer_space
-                    .and_then(|sp| sp.get(r))
-                    .ok_or_else(|| {
-                        DdpError::Layer2(format!(
-                            "submit ref {} is not visible in writer space",
-                            hex_encode(r)
-                        ))
-                    })?
-                    .clone();
+                let visible = writer_space.is_some_and(|sp| sp.contains(r));
+                let entry = if visible {
+                    state.entries_by_coord.get(r)
+                } else {
+                    None
+                }
+                .ok_or_else(|| {
+                    DdpError::Layer2(format!(
+                        "submit ref {} is not visible in writer space",
+                        hex_encode(r)
+                    ))
+                })?;
                 if parent_scope.is_some() {
                     let in_parent = entry.produced_in_scope == eff_parent
                         || parent_del.input_refs.binary_search(r).is_ok()
@@ -1006,7 +1008,6 @@ where
                         )));
                     }
                 }
-                handed_entries.push(entry);
             }
 
             after_l2_validate(&*state)?;
@@ -1030,9 +1031,7 @@ where
                 );
             }
             let to_space = state.spaces.entry(*to).or_default();
-            for e in handed_entries {
-                to_space.insert(e.coord, e);
-            }
+            to_space.extend(rec.refs.iter().copied());
             state.delegations.insert(
                 rec.record_hash,
                 Delegation {
@@ -1125,7 +1124,12 @@ where
             // Predecessor visibility & scope isolation
             let writer_space = state.spaces.get(&rec.writer);
             for r in &rec.refs {
-                let entry = writer_space.and_then(|sp| sp.get(r)).ok_or_else(|| {
+                let entry = if writer_space.is_some_and(|sp| sp.contains(r)) {
+                    state.entries_by_coord.get(r)
+                } else {
+                    None
+                }
+                .ok_or_else(|| {
                     DdpError::Layer2(format!(
                         "register ref {} is not visible in writer space",
                         hex_encode(r)
@@ -1168,7 +1172,7 @@ where
                 .spaces
                 .entry(rec.writer)
                 .or_default()
-                .insert(rec.record_hash, entry.clone());
+                .insert(rec.record_hash);
             state.entries_by_coord.insert(rec.record_hash, entry);
             state
                 .entries_by_scope
@@ -1236,19 +1240,20 @@ where
             let is_human_rejected = is_human_gate && gate_decision.as_deref() == Some("rejected");
 
             let writer_space = state.spaces.get(&rec.writer);
-            let mut delivered_entries = Vec::with_capacity(rec.refs.len());
-            let mut delivered_names: HashSet<String> = HashSet::new();
+            let mut delivered_names: HashSet<&str> = HashSet::with_capacity(rec.refs.len());
 
             for r in &rec.refs {
-                let entry = writer_space
-                    .and_then(|sp| sp.get(r))
-                    .ok_or_else(|| {
-                        DdpError::Layer2(format!(
-                            "deliver ref {} is not visible in writer space",
-                            hex_encode(r)
-                        ))
-                    })?
-                    .clone();
+                let entry = if writer_space.is_some_and(|sp| sp.contains(r)) {
+                    state.entries_by_coord.get(r)
+                } else {
+                    None
+                }
+                .ok_or_else(|| {
+                    DdpError::Layer2(format!(
+                        "deliver ref {} is not visible in writer space",
+                        hex_encode(r)
+                    ))
+                })?;
 
                 let is_new = entry.produced_in_scope == *scope
                     || state.is_delivered_from_child_of(scope, r);
@@ -1267,7 +1272,7 @@ where
                     )));
                 }
 
-                if !delivered_names.insert(entry.item.name.clone()) {
+                if !delivered_names.insert(entry.item.name.as_str()) {
                     return Err(DdpError::Layer2(format!(
                         "duplicate item.name '{}' in deliver.refs",
                         entry.item.name
@@ -1287,12 +1292,11 @@ where
                         )));
                     }
                 }
-                delivered_entries.push(entry);
             }
 
             if !is_human_rejected {
                 for req in &del.contract.required {
-                    if !delivered_names.contains(req) {
+                    if !delivered_names.contains(req.as_str()) {
                         return Err(DdpError::Layer2(format!(
                             "deliver missing required contract item '{req}'"
                         )));
@@ -1315,9 +1319,7 @@ where
                 );
             }
             let caller_space = state.spaces.entry(del_caller).or_default();
-            for e in delivered_entries {
-                caller_space.insert(e.coord, e);
-            }
+            caller_space.extend(rec.refs.iter().copied());
             let parent_opt = {
                 let d_mut = state.delegations.get_mut(scope).unwrap();
                 d_mut.status = DelegationStatus::Closed;

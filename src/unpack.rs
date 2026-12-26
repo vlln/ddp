@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::ffi::CString;
 use std::fs::{self, File, OpenOptions};
 use std::os::unix::ffi::OsStrExt;
@@ -16,7 +17,7 @@ use crate::layer1::{
 use crate::layer2::{DelegationStatus, SpaceEntry};
 use crate::layer3::replay_and_verify_l2_l3;
 use crate::ops::project_registry_with_extra;
-use crate::path_safety::{has_prefix_conflict, validate_safe_relpath, MAX_LOCAL_BLOB_BYTES};
+use crate::path_safety::{validate_safe_relpath, MAX_LOCAL_BLOB_BYTES};
 
 pub(crate) const MAX_UNPACK_TOTAL_BYTES: u64 = 2 * 1024 * 1024 * 1024; // 2 GiB
 pub(crate) const MAX_UNPACK_FILE_COUNT: usize = 10_000;
@@ -231,15 +232,32 @@ pub fn unpack_bundle_with_rules(
                 ));
             }
         }
-        for i in 0..plan.len() {
-            for j in (i + 1)..plan.len() {
-                if has_prefix_conflict(&plan[i].0, &plan[j].0) {
+        // O(M * D) single-pass case-insensitive file/directory prefix conflict check
+        let mut seen_files: HashMap<String, &str> = HashMap::with_capacity(plan.len());
+        let mut seen_dirs: HashMap<String, &str> = HashMap::with_capacity(plan.len());
+        for (rel, _) in &plan {
+            let lower = rel.to_ascii_lowercase();
+            if let Some(&prev) = seen_files.get(&lower).or_else(|| seen_dirs.get(&lower)) {
+                return Err(DdpError::UnpackError(format!(
+                    "path conflict between '{}' and '{}'; use --all-records for isolated #seq directories",
+                    prev, rel
+                )));
+            }
+            // Check every ancestor directory prefix against existing files and record it in seen_dirs
+            let mut slash_idx = 0usize;
+            while let Some(pos) = lower[slash_idx..].find('/') {
+                let dir_end = slash_idx + pos;
+                let dir_prefix = &lower[..dir_end];
+                if let Some(&prev) = seen_files.get(dir_prefix) {
                     return Err(DdpError::UnpackError(format!(
                         "path conflict between '{}' and '{}'; use --all-records for isolated #seq directories",
-                        plan[i].0, plan[j].0
+                        prev, rel
                     )));
                 }
+                seen_dirs.entry(dir_prefix.to_string()).or_insert(rel.as_str());
+                slash_idx = dir_end + 1;
             }
+            seen_files.insert(lower, rel.as_str());
         }
 
         // 4. Safe materialization using mkdirat + openat(O_DIRECTORY | O_NOFOLLOW)

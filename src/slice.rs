@@ -183,6 +183,11 @@ pub fn export_causal_slice(
     // Reverse BFS from T ∪ {#1}
     let mut keep_seqs: HashSet<i64> = HashSet::new();
     let mut queue: VecDeque<i64> = VecDeque::new();
+    // Per-key watermarks keep all prefix scans strictly O(M) total across the entire BFS
+    let mut reg_watermark: HashMap<Hash32, usize> = HashMap::new();
+    let mut env_intro_watermark: usize = 0;
+    let mut child_del_watermark: HashMap<(Hash32, Hash32), usize> = HashMap::new();
+    let mut idemp_watermark: HashMap<(Hash32, PubKey32, String), usize> = HashMap::new();
     let enqueue = |seq: i64, keep: &mut HashSet<i64>, q: &mut VecDeque<i64>| {
         if keep.insert(seq) {
             q.push_back(seq);
@@ -233,19 +238,25 @@ pub fn export_causal_slice(
                     // Edge 4: direct child deliver(c) if any ref came from child of parent_scope
                     for r in &rec.refs {
                         if let Some(dseqs) = child_deliver_of.get(&(ps, *r)) {
-                            for &dseq in dseqs {
-                                if dseq < cur_seq {
+                            let end = dseqs.partition_point(|&s| s < cur_seq);
+                            let wm = child_del_watermark.entry((ps, *r)).or_insert(0);
+                            if end > *wm {
+                                for &dseq in &dseqs[*wm..end] {
                                     enqueue(dseq, &mut keep_seqs, &mut queue);
                                 }
+                                *wm = end;
                             }
                         }
                     }
                     // Edge 6: prior registers in parent_scope (for Layer 3a/3b slot_heads on submit)
                     if let Some(rseqs) = registers_in_scope.get(&ps) {
-                        for &rseq in rseqs {
-                            if rseq < cur_seq {
+                        let end = rseqs.partition_point(|&s| s < cur_seq);
+                        let wm = reg_watermark.entry(ps).or_insert(0);
+                        if end > *wm {
+                            for &rseq in &rseqs[*wm..end] {
                                 enqueue(rseq, &mut keep_seqs, &mut queue);
                             }
+                            *wm = end;
                         }
                     }
                 }
@@ -254,20 +265,26 @@ pub fn export_causal_slice(
                     enqueue(tseq, &mut keep_seqs, &mut queue);
                 }
                 if meta.get("to_role").and_then(|v| v.as_str()) == Some("environment") {
-                    for &eseq in &env_intro_seqs {
-                        if eseq < cur_seq {
+                    let end = env_intro_seqs.partition_point(|&s| s < cur_seq);
+                    if end > env_intro_watermark {
+                        for &eseq in &env_intro_seqs[env_intro_watermark..end] {
                             enqueue(eseq, &mut keep_seqs, &mut queue);
                         }
+                        env_intro_watermark = end;
                     }
                 }
                 // Edge 6: prior same idempotency triple
                 if let Some(k) = idempotency_key {
                     let norm = eff_parent.unwrap_or([0u8; 32]);
-                    if let Some(tseqs) = idemp_by_triple.get(&(norm, rec.writer, k.clone())) {
-                        for &tseq in tseqs {
-                            if tseq < cur_seq {
+                    let key = (norm, rec.writer, k.clone());
+                    if let Some(tseqs) = idemp_by_triple.get(&key) {
+                        let end = tseqs.partition_point(|&s| s < cur_seq);
+                        let wm = idemp_watermark.entry(key).or_insert(0);
+                        if end > *wm {
+                            for &tseq in &tseqs[*wm..end] {
                                 enqueue(tseq, &mut keep_seqs, &mut queue);
                             }
+                            *wm = end;
                         }
                     }
                 }
@@ -289,28 +306,38 @@ pub fn export_causal_slice(
                 // Edge 4: direct child deliver(c) supplying any ref in this scope
                 for r in &rec.refs {
                     if let Some(dseqs) = child_deliver_of.get(&(*scope, *r)) {
-                        for &dseq in dseqs {
-                            if dseq < cur_seq {
+                        let end = dseqs.partition_point(|&s| s < cur_seq);
+                        let wm = child_del_watermark.entry((*scope, *r)).or_insert(0);
+                        if end > *wm {
+                            for &dseq in &dseqs[*wm..end] {
                                 enqueue(dseq, &mut keep_seqs, &mut queue);
                             }
+                            *wm = end;
                         }
                     }
                 }
                 // Edge 6: prior registers in same scope (for [[slots]] & Layer 3b slot_heads)
                 if let Some(rseqs) = registers_in_scope.get(scope) {
-                    for &rseq in rseqs {
-                        if rseq < cur_seq {
+                    let end = rseqs.partition_point(|&s| s < cur_seq);
+                    let wm = reg_watermark.entry(*scope).or_insert(0);
+                    if end > *wm {
+                        for &rseq in &rseqs[*wm..end] {
                             enqueue(rseq, &mut keep_seqs, &mut queue);
                         }
+                        *wm = end;
                     }
                 }
                 // Edge 6: prior same idempotency triple
                 if let Some(k) = idempotency_key {
-                    if let Some(tseqs) = idemp_by_triple.get(&(*scope, rec.writer, k.clone())) {
-                        for &tseq in tseqs {
-                            if tseq < cur_seq {
+                    let key = (*scope, rec.writer, k.clone());
+                    if let Some(tseqs) = idemp_by_triple.get(&key) {
+                        let end = tseqs.partition_point(|&s| s < cur_seq);
+                        let wm = idemp_watermark.entry(key).or_insert(0);
+                        if end > *wm {
+                            for &tseq in &tseqs[*wm..end] {
                                 enqueue(tseq, &mut keep_seqs, &mut queue);
                             }
+                            *wm = end;
                         }
                     }
                 }

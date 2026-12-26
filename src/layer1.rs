@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashSet};
+use std::collections::HashSet;
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Write};
 use std::os::unix::fs::OpenOptionsExt;
@@ -728,29 +728,28 @@ pub fn verify_layer1(
         return Err(DdpError::Layer1("meta.head_seq must be >= 1".into()));
     }
 
-    // Build disjoint union of records and spine keyed by seq (Spec 01 §3.2 #3-#4)
-    let mut rec_by_seq: BTreeMap<i64, usize> = BTreeMap::new();
-    for (idx, r) in records.iter().enumerate() {
-        if rec_by_seq.insert(r.seq, idx).is_some() {
-            return Err(DdpError::Layer1(format!("duplicate seq #{} in records", r.seq)));
+    // O(N) two-pointer merge over ascending `records` and `spine` (Spec 01 §3.2 #3-#4)
+    // Verify strictly ascending seq in both inputs (loaded via ORDER BY seq ASC)
+    for w in records.windows(2) {
+        if w[1].seq <= w[0].seq {
+            return Err(DdpError::Layer1(format!(
+                "duplicate or unsorted seq #{} in records",
+                w[1].seq
+            )));
         }
     }
-    if !rec_by_seq.contains_key(&1) {
+    for w in spine.windows(2) {
+        if w[1].seq <= w[0].seq {
+            return Err(DdpError::Layer1(format!(
+                "duplicate or unsorted seq #{} in spine",
+                w[1].seq
+            )));
+        }
+    }
+    if records.first().map(|r| r.seq) != Some(1) {
         return Err(DdpError::Layer1(
             "genesis record #1 must reside in records table (never in spine)".into(),
         ));
-    }
-    let mut spine_by_seq: BTreeMap<i64, usize> = BTreeMap::new();
-    for (idx, s) in spine.iter().enumerate() {
-        if rec_by_seq.contains_key(&s.seq) {
-            return Err(DdpError::Layer1(format!(
-                "seq #{} appears in both records and spine (overlap forbidden)",
-                s.seq
-            )));
-        }
-        if spine_by_seq.insert(s.seq, idx).is_some() {
-            return Err(DdpError::Layer1(format!("duplicate seq #{} in spine", s.seq)));
-        }
     }
 
     let total_rows = (records.len() + spine.len()) as i64;
@@ -765,11 +764,19 @@ pub fn verify_layer1(
     let mut seen_hashes: HashSet<Hash32> = HashSet::with_capacity(records.len());
     let mut ordered_indices: Vec<usize> = Vec::with_capacity(records.len());
     let mut expected_prev = [0u8; 32];
+    let (mut ri, mut si) = (0usize, 0usize);
 
-    // Pass 1: sequential structural checks (prev continuity, ascending refs, spine linkage)
+    // Pass 1: O(N) two-pointer sequential structural checks (disjointness, prev continuity, ascending refs, spine linkage)
     for seq in 1..=meta_head_seq {
-        if let Some(&idx) = rec_by_seq.get(&seq) {
-            let rec = &records[idx];
+        let rec_match = records.get(ri).is_some_and(|r| r.seq == seq);
+        let spine_match = spine.get(si).is_some_and(|s| s.seq == seq);
+        if rec_match && spine_match {
+            return Err(DdpError::Layer1(format!(
+                "seq #{seq} appears in both records and spine (overlap forbidden)"
+            )));
+        }
+        if rec_match {
+            let rec = &records[ri];
             if rec.prev != expected_prev {
                 return Err(DdpError::Layer1(format!(
                     "prev hash discontinuity at seq #{}",
@@ -788,9 +795,10 @@ pub fn verify_layer1(
             }
             seen_hashes.insert(rec.record_hash);
             expected_prev = rec.record_hash;
-            ordered_indices.push(idx);
-        } else if let Some(&idx) = spine_by_seq.get(&seq) {
-            let sp = &spine[idx];
+            ordered_indices.push(ri);
+            ri += 1;
+        } else if spine_match {
+            let sp = &spine[si];
             if sp.prev != expected_prev {
                 return Err(DdpError::Layer1(format!(
                     "spine prev hash discontinuity at seq #{}",
@@ -798,6 +806,7 @@ pub fn verify_layer1(
                 )));
             }
             expected_prev = sp.record_hash;
+            si += 1;
         } else {
             return Err(DdpError::Layer1(format!(
                 "missing seq #{seq} in records ∪ spine"
