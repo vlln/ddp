@@ -166,6 +166,8 @@ pub struct StateView {
     pub hash_to_seq: HashMap<Hash32, i64>,
     /// Idempotency table keyed by (scope_or_parent_scope, writer, key)
     pub idempotency: HashMap<(Hash32, PubKey32, String), IdempotencyRecord>,
+    /// O(1) index: parent_scope -> union of delivered_refs from direct closed child delegations
+    pub child_delivered_by_parent: HashMap<Hash32, HashSet<Hash32>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -214,15 +216,17 @@ impl StateView {
 
     /// Spec 02 §3 #4: union of delivered_refs from direct closed child delegations of `scope`.
     pub fn delivered_from_child_of(&self, scope: &Hash32) -> HashSet<Hash32> {
-        let mut out = HashSet::new();
-        for d in self.delegations.values() {
-            if d.parent_scope == Some(*scope) && d.status == DelegationStatus::Closed {
-                for r in &d.delivered_refs {
-                    out.insert(*r);
-                }
-            }
-        }
-        out
+        self.child_delivered_by_parent
+            .get(scope)
+            .cloned()
+            .unwrap_or_default()
+    }
+
+    /// O(1) membership check for delivered_refs from direct closed child delegations of `scope`.
+    pub fn is_delivered_from_child_of(&self, scope: &Hash32, coord: &Hash32) -> bool {
+        self.child_delivered_by_parent
+            .get(scope)
+            .map_or(false, |set| set.contains(coord))
     }
 
     /// Pure derived Human Gates view per Spec 02 §3.
@@ -568,6 +572,29 @@ pub fn validate_and_apply_layer2(
     allow_empty_register_refs: bool,
     verify_blobs: Option<(&Connection, Option<&Path>)>,
 ) -> Result<()> {
+    validate_and_apply_layer2_with_hook(
+        state,
+        rec,
+        op,
+        allow_empty_register_refs,
+        verify_blobs,
+        |_| Ok(()),
+    )
+}
+
+/// Validate Layer 2 on `state`, invoke `after_l2_validate(&state)` on the unmodified pre-state
+/// (e.g. Layer 3 checkers), and only then mutate `state` in place — avoiding O(N) StateView clones.
+pub fn validate_and_apply_layer2_with_hook<F>(
+    state: &mut StateView,
+    rec: &RecordRow,
+    op: &ParsedOp,
+    allow_empty_register_refs: bool,
+    verify_blobs: Option<(&Connection, Option<&Path>)>,
+    after_l2_validate: F,
+) -> Result<()>
+where
+    F: FnOnce(&StateView) -> Result<()>,
+{
     match op {
         ParsedOp::Submit {
             parent_scope,
@@ -701,6 +728,8 @@ pub fn validate_and_apply_layer2(
                     let _ = decode_hex32(vs)?;
                     rule_pins.insert(k.clone(), vs.to_string());
                 }
+
+                after_l2_validate(&*state)?;
 
                 // Apply genesis state
                 state.bootstrap = Some(BootstrapInfo {
@@ -953,7 +982,6 @@ pub fn validate_and_apply_layer2(
 
             // Input handoff visibility & scope isolation
             let writer_space = state.spaces.get(&rec.writer);
-            let child_delivered = state.delivered_from_child_of(&eff_parent);
             let mut handed_entries = Vec::with_capacity(rec.refs.len());
             for r in &rec.refs {
                 let entry = writer_space
@@ -968,7 +996,7 @@ pub fn validate_and_apply_layer2(
                 if parent_scope.is_some() {
                     let in_parent = entry.produced_in_scope == eff_parent
                         || parent_del.input_refs.contains(r)
-                        || child_delivered.contains(r);
+                        || state.is_delivered_from_child_of(&eff_parent, r);
                     if !in_parent {
                         return Err(DdpError::Layer2(format!(
                             "submit ref {} does not belong to parent_scope",
@@ -978,6 +1006,8 @@ pub fn validate_and_apply_layer2(
                 }
                 handed_entries.push(entry);
             }
+
+            after_l2_validate(&*state)?;
 
             // Apply mutations
             if let Some((pk, role, env_opt)) = new_role_to_insert {
@@ -1095,7 +1125,6 @@ pub fn validate_and_apply_layer2(
 
             // Predecessor visibility & scope isolation
             let writer_space = state.spaces.get(&rec.writer);
-            let child_delivered = state.delivered_from_child_of(scope);
             for r in &rec.refs {
                 let entry = writer_space.and_then(|sp| sp.get(r)).ok_or_else(|| {
                     DdpError::Layer2(format!(
@@ -1105,7 +1134,7 @@ pub fn validate_and_apply_layer2(
                 })?;
                 let in_scope = entry.produced_in_scope == *scope
                     || del.input_refs.contains(r)
-                    || child_delivered.contains(r);
+                    || state.is_delivered_from_child_of(scope, r);
                 if !in_scope {
                     return Err(DdpError::Layer2(format!(
                         "register ref {} does not belong to current scope",
@@ -1113,6 +1142,8 @@ pub fn validate_and_apply_layer2(
                     )));
                 }
             }
+
+            after_l2_validate(&*state)?;
 
             // Apply mutations
             if let Some(key) = idempotency_key {
@@ -1201,7 +1232,6 @@ pub fn validate_and_apply_layer2(
             let is_human_rejected = is_human_gate && gate_decision.as_deref() == Some("rejected");
 
             let writer_space = state.spaces.get(&rec.writer);
-            let child_delivered = state.delivered_from_child_of(scope);
             let mut delivered_entries = Vec::with_capacity(rec.refs.len());
             let mut delivered_names: HashSet<String> = HashSet::new();
 
@@ -1216,7 +1246,8 @@ pub fn validate_and_apply_layer2(
                     })?
                     .clone();
 
-                let is_new = entry.produced_in_scope == *scope || child_delivered.contains(r);
+                let is_new = entry.produced_in_scope == *scope
+                    || state.is_delivered_from_child_of(scope, r);
                 let is_input = del.input_refs.contains(r);
                 if !del.contract.allow_passthrough {
                     if !(is_new && !is_input) {
@@ -1265,6 +1296,8 @@ pub fn validate_and_apply_layer2(
                 }
             }
 
+            after_l2_validate(&*state)?;
+
             // Apply mutations
             if let Some(key) = idempotency_key {
                 state.idempotency.insert(
@@ -1281,10 +1314,20 @@ pub fn validate_and_apply_layer2(
             for e in delivered_entries {
                 caller_space.insert(e.coord, e);
             }
-            let d_mut = state.delegations.get_mut(scope).unwrap();
-            d_mut.status = DelegationStatus::Closed;
-            d_mut.delivered_refs = rec.refs.clone();
-            d_mut.gate_decision = gate_decision.clone();
+            let parent_opt = {
+                let d_mut = state.delegations.get_mut(scope).unwrap();
+                d_mut.status = DelegationStatus::Closed;
+                d_mut.delivered_refs = rec.refs.clone();
+                d_mut.gate_decision = gate_decision.clone();
+                d_mut.parent_scope
+            };
+            if let Some(parent) = parent_opt {
+                state
+                    .child_delivered_by_parent
+                    .entry(parent)
+                    .or_default()
+                    .extend(rec.refs.iter().copied());
+            }
             state.seq_to_hash.insert(rec.seq, rec.record_hash);
             state.hash_to_seq.insert(rec.record_hash, rec.seq);
             Ok(())

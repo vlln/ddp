@@ -17,7 +17,7 @@ use serde_json::{json, Value};
 use crate::crypto::{decode_hex32, hex_encode, random_hex16, sha256, Hash32, PubKey32};
 use crate::error::{DdpError, Result};
 use crate::layer1::{read_blob_verified, RecordRow};
-use crate::layer2::{is_human_gate_rejected, parse_body_op, validate_and_apply_layer2, Delegation, ParsedOp, Role, SpaceEntry, StateView};
+use crate::layer2::{is_human_gate_rejected, parse_body_op, validate_and_apply_layer2_with_hook, Delegation, ParsedOp, Role, SpaceEntry, StateView};
 use crate::path_safety::{glob_match, sanitize_hint};
 
 pub const BUILTIN_OODA_TOML: &str = include_str!("../rules/ooda.toml");
@@ -1191,18 +1191,26 @@ pub fn replay_and_verify_l2_l3(
             _ => false,
         };
 
-        // Validate Layer 2 on a clone or directly, and run Layer 3 against pre_state!
-        // Note: Layer 2 must pass first (so scope/role/refs are valid), then Layer 3 runs on pre_state.
-        let mut next_state = state.clone();
-        validate_and_apply_layer2(
-            &mut next_state,
+        // Validate Layer 2 first, run Layer 3 on unmodified pre_state, then apply Layer 2 in place (zero clones).
+        validate_and_apply_layer2_with_hook(
+            &mut state,
             rec,
             &op,
             allow_empty,
             Some((conn, blobs_dir)),
+            |pre_state| {
+                run_layer3_stack_with_bytes(
+                    pre_state,
+                    rec,
+                    &body_val,
+                    Some(&body_bytes),
+                    &op,
+                    registry,
+                    conn,
+                    blobs_dir,
+                )
+            },
         )?;
-        run_layer3_stack_with_bytes(&state, rec, &body_val, Some(&body_bytes), &op, registry, conn, blobs_dir)?;
-        state = next_state;
     }
     Ok(state)
 }
