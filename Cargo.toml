@@ -2,8 +2,13 @@
 name = "ddp"
 version = "0.4.1"
 edition = "2021"
+authors = ["DDP Contributors"]
 license = "MIT"
-description = "Verifiable Decision-Execution Provenance (DDP v2)"
+description = "Verifiable Decision-Execution Provenance (DDP v2) for AI coding agents"
+readme = "README.md"
+repository = "https://github.com/vlln/ddp"
+keywords = ["provenance", "audit", "ai-agent", "mcp", "security"]
+categories = ["command-line-utilities", "development-tools"]
 
 [[bin]]
 name = "ddp"
@@ -31,3 +36,23 @@ tempfile = "3"
 lto = "thin"
 strip = true
 codegen-units = 1
+
+# cargo-deb configuration (used on static Linux musl targets in CI)
+[package.metadata.deb]
+maintainer = "vlln <vlln@users.noreply.github.com>"
+copyright = "2026 DDP Contributors"
+license-file = ["LICENSE", "0"]
+extended-description = "Verifiable Decision-Execution Provenance (DDP v2): single-binary provenance, policy gates and offline verification for AI coding agents."
+section = "utility"
+priority = "optional"
+assets = [
+    ["target/release/ddp", "usr/bin/", "755"],
+    ["LICENSE", "usr/share/doc/ddp/LICENSE", "644"],
+]
+
+# cargo-generate-rpm configuration (used on static Linux musl targets in CI)
+[package.metadata.generate-rpm]
+assets = [
+    { source = "target/release/ddp", dest = "/usr/bin/ddp", mode = "755" },
+    { source = "LICENSE", dest = "/usr/share/doc/ddp/LICENSE", mode = "644", doc = true },
+]

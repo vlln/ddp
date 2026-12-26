@@ -2,7 +2,32 @@
 
 当 AI Agent 替你改代码、跑实验或生成报告时，单靠日志或最终文件无法回答三个硬问题：**这份产出真是从声明的输入和命令跑出来的吗？Agent 是先做决策再执行，还是事后补理由？关键节点的人类审批有没有被篡改？**
 
-`ddp` 是面向任意 AI Agent Harness（Claude Code、Gemini CLI、Codex、Cursor、DSH 等）的**可独立安装、规则可插拔、单文件离线可核验**的决策—执行溯源基础设施。系统遵循 **Kolmogorov 极简架构**，将全部能力压缩为不可约的三层协议栈 + 两条正交扩展轴（Checker 与 Executor），以单个零运行时依赖的静态二进制（~4.9 MiB）分发。
+`ddp` 是面向任意 AI Agent Harness（Claude Code、Gemini CLI、Codex、Cursor、DSH 等）的**可独立安装、规则可插拔、单文件离线可核验**的决策—执行溯源基础设施。系统遵循 **Kolmogorov 极简架构**，将全部能力压缩为不可约的三层协议栈 + 两条正交扩展轴（Checker 与 Executor），以单文件命令行二进制分发（Linux 发布零动态库依赖的 musl 静态版；macOS 仅链接系统框架，体积约 4.1–4.4 MiB）。
+
+## 安装
+
+发布物按 RTK 模式分发（`v*` 标签触发 GitHub Actions 门禁与多平台构建；**不发 crates.io**，因 `ddp` 包名已被占用）：
+
+```bash
+# 方式 1：install.sh 一键脚本（下载预编译包、强制 SHA-256 校验、tar 防目录穿越检查、--version 自验）
+curl -fsSL https://raw.githubusercontent.com/vlln/ddp/master/install.sh | sh
+# 可选：DDP_VERSION=v0.4.1 固定版本；DDP_INSTALL_DIR=~/.local/bin 自定义目录
+
+# 方式 2：cargo 直接从 Git 源码构建（绕开 crates.io 包名占用，输出约 4.1 MiB 二进制）
+cargo install --git https://github.com/vlln/ddp --tag v0.4.1 --locked
+
+# 方式 3：Homebrew（release 发布后 CI 会自动把对应版本的 sha256 写回 Formula/ddp.rb）
+brew install https://raw.githubusercontent.com/vlln/ddp/master/Formula/ddp.rb
+
+# 方式 4：从源码本地编译安装（开发调试推荐）
+cargo install --path . --locked
+```
+
+预编译产物（GitHub Releases 页面附 `checksums.txt` 校验和）：
+- macOS：`ddp-aarch64-apple-darwin.tar.gz`（Apple Silicon）、`ddp-x86_64-apple-darwin.tar.gz`（Intel）
+- Linux（musl 静态，CI 用 `readelf` 验证零 `INTERP` / 零 `NEEDED`）：`ddp-aarch64-unknown-linux-musl.tar.gz`、`ddp-x86_64-unknown-linux-musl.tar.gz`，并附对应 `.deb` 与 `.rpm` 包
+
+说明：macOS 预编译二进制为链接器默认 ad-hoc 签名（无 Apple Developer ID 公证）。通过 `curl`（install.sh）、Homebrew 或本地编译得到的二进制不携带 `com.apple.quarantine` 属性，可直接运行；若用浏览器手动下载 tarball，请先执行 `xattr -d com.apple.quarantine ddp` 去除隔离属性再运行。macOS 上若改用另一份重编译二进制读取此前创建的 Keychain 条目，macOS 会弹一次授权框（点「始终允许」即可）。
 
 ## 工作方式：*Install & Forget*
 
@@ -11,7 +36,7 @@
 ### 1. 一次接入与起链
 
 ```bash
-# 编译单静态二进制并加入 PATH
+# 若尚未通过上方任一方式安装，先本地编译并加入 PATH
 cargo build --release
 export PATH="$PWD/target/release:$PATH"
 

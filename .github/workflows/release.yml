@@ -1,0 +1,292 @@
+name: Release
+
+# Modeled on RTK's tag-triggered release pipeline:
+# gate (tests + release-check on macOS/Linux) + formal (TLC & trace-check) must all
+# pass before any binary is built and published to GitHub Releases.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  gate:
+    name: Release Gate (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Release & compatibility sunset gate
+        run: python3 scripts/release-check.py --release
+
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+
+      - name: Clippy (deny warnings)
+        run: cargo clippy --all-targets --locked -- -D warnings
+
+      - name: Run full test suite
+        run: cargo test --locked
+
+  formal:
+    name: TLA+ Model Check & Rust Trace Check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Download tla2tools.jar
+        run: |
+          curl -fsSL -o /tmp/tla2tools.jar \
+            https://github.com/tlaplus/tlaplus/releases/latest/download/tla2tools.jar
+
+      - name: TLC exhaustive model checks
+        working-directory: formal
+        run: |
+          java -XX:+UseParallelGC -cp /tmp/tla2tools.jar tlc2.TLC \
+            -workers auto -cleanup -config DDPLayer2Slice.cfg DDPLayer2Slice.tla
+          java -XX:+UseParallelGC -cp /tmp/tla2tools.jar tlc2.TLC \
+            -workers auto -cleanup -config DDPFenceCrash.cfg DDPFenceCrash.tla
+
+      - name: Rust -> TLC Trace Checking (with mutation calibration)
+        env:
+          TLA2TOOLS_JAR: /tmp/tla2tools.jar
+        run: python3 scripts/trace-check.py
+
+  build:
+    name: Build & Package ${{ matrix.target }}
+    needs: [gate, formal]
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-apple-darwin
+            os: macos-latest
+            musl: false
+          - target: aarch64-apple-darwin
+            os: macos-latest
+            musl: false
+          - target: x86_64-unknown-linux-musl
+            os: ubuntu-latest
+            musl: true
+          - target: aarch64-unknown-linux-musl
+            os: ubuntu-24.04-arm
+            musl: true
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Install musl tools
+        if: matrix.musl
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y musl-tools
+
+      - name: Install cargo-deb
+        if: matrix.musl
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deb@3.8.0
+
+      - name: Install cargo-generate-rpm
+        if: matrix.musl
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-generate-rpm@0.21.1
+
+      - name: Build release binary
+        run: cargo build --release --locked --target ${{ matrix.target }}
+
+      - name: Check Linux binaries are statically linked
+        if: matrix.musl
+        run: |
+          BIN="target/${{ matrix.target }}/release/ddp"
+          readelf -h "$BIN" > /dev/null
+          if readelf -lW "$BIN" | grep INTERP || readelf -dW "$BIN" | grep NEEDED; then
+            echo "::error::${{ matrix.target }} binary is not statically linked"
+            exit 1
+          fi
+          "$BIN" --version
+
+      - name: Package tarball (Unix)
+        run: |
+          mkdir -p stage
+          cp "target/${{ matrix.target }}/release/ddp" stage/ddp
+          cp LICENSE README.md stage/
+          tar -czf "ddp-${{ matrix.target }}.tar.gz" -C stage ddp LICENSE README.md
+
+      - name: Package deb and rpm
+        if: matrix.musl
+        run: |
+          cargo deb --no-build --target ${{ matrix.target }}
+          cargo generate-rpm --target ${{ matrix.target }} --payload-compress gzip
+          mkdir -p distro
+          find "target/${{ matrix.target }}/debian" -name "*.deb" -exec cp {} distro/ \;
+          find "target/${{ matrix.target }}/generate-rpm" -name "*.rpm" -exec cp {} distro/ \;
+
+      - name: Upload tarball artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: pkg-${{ matrix.target }}
+          path: ddp-${{ matrix.target }}.tar.gz
+          if-no-files-found: error
+
+      - name: Upload deb and rpm artifacts
+        if: matrix.musl
+        uses: actions/upload-artifact@v4
+        with:
+          name: distro-${{ matrix.target }}
+          path: distro/*
+          if-no-files-found: error
+
+  publish:
+    name: Create GitHub Release
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Flatten artifacts and generate checksums
+        run: |
+          mkdir -p release
+          find artifacts -type f \( -name "*.tar.gz" -o -name "*.deb" -o -name "*.rpm" \) -exec cp {} release/ \;
+          ls -la release
+          (cd release && sha256sum * > checksums.txt)
+          cat release/checksums.txt
+
+      - name: Upload Release Assets
+        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
+        with:
+          tag_name: ${{ github.ref_name }}
+          generate_release_notes: true
+          files: release/*
+
+  homebrew:
+    name: Update Homebrew Formula in repo
+    needs: publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+
+      - name: Download release checksums
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release download "${{ github.ref_name }}" --repo "${{ github.repository }}" \
+            --pattern checksums.txt --dir /tmp/ddp-checksums
+
+      - name: Generate Formula/ddp.rb
+        run: |
+          mkdir -p Formula
+          python3 - <<'PY'
+          import textwrap
+          from pathlib import Path
+
+          tag = "${{ github.ref_name }}"
+          version = tag[1:] if tag.startswith("v") else tag
+          sums = {}
+          for line in Path("/tmp/ddp-checksums/checksums.txt").read_text().splitlines():
+              parts = line.split()
+              if len(parts) == 2:
+                  sums[parts[1]] = parts[0]
+
+          def sha(name):
+              if name not in sums:
+                  raise SystemExit(f"missing checksum entry for {name}")
+              return sums[name]
+
+          formula = f"""# frozen_string_literal: true
+
+          # Formula for ddp (updated automatically by .github/workflows/release.yml).
+          # Install directly from URL:
+          #   brew install https://raw.githubusercontent.com/vlln/ddp/master/Formula/ddp.rb
+          class Ddp < Formula
+            desc "Verifiable Decision-Execution Provenance for AI coding agents"
+            homepage "https://github.com/vlln/ddp"
+            version "{version}"
+            license "MIT"
+
+            on_macos do
+              on_intel do
+                url "https://github.com/vlln/ddp/releases/download/v#{{version}}/ddp-x86_64-apple-darwin.tar.gz"
+                sha256 "{sha('ddp-x86_64-apple-darwin.tar.gz')}"
+              end
+
+              on_arm do
+                url "https://github.com/vlln/ddp/releases/download/v#{{version}}/ddp-aarch64-apple-darwin.tar.gz"
+                sha256 "{sha('ddp-aarch64-apple-darwin.tar.gz')}"
+              end
+            end
+
+            on_linux do
+              on_intel do
+                url "https://github.com/vlln/ddp/releases/download/v#{{version}}/ddp-x86_64-unknown-linux-musl.tar.gz"
+                sha256 "{sha('ddp-x86_64-unknown-linux-musl.tar.gz')}"
+              end
+
+              on_arm do
+                url "https://github.com/vlln/ddp/releases/download/v#{{version}}/ddp-aarch64-unknown-linux-musl.tar.gz"
+                sha256 "{sha('ddp-aarch64-unknown-linux-musl.tar.gz')}"
+              end
+            end
+
+            def install
+              bin.install "ddp"
+            end
+
+            test do
+              assert_match "ddp #{{version}}", shell_output("#{{bin}}/ddp --version")
+            end
+          end
+          """
+          Path("Formula/ddp.rb").write_text(textwrap.dedent(formula))
+          PY
+
+      - name: Commit and push Formula update
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add Formula/ddp.rb
+          if git diff --cached --quiet; then
+            echo "Formula already up to date"
+            exit 0
+          fi
+          git commit -m "chore(homebrew): update ddp formula for ${{ github.ref_name }} [skip ci]"
+          git push origin "HEAD:${{ github.event.repository.default_branch }}"

@@ -578,7 +578,7 @@ pub fn ingest_open_file_to_cas(blobs_dir: &Path, src: &mut File) -> Result<Inges
 /// Try Linux FICLONE (CoW reflink) ioctl; returns true if supported and succeeded.
 #[cfg(target_os = "linux")]
 pub(crate) fn try_ficlone(src: &File, dst: &File) -> bool {
-    const FICLONE: libc::c_ulong = 0x4004_9409;
+    const FICLONE: libc::Ioctl = 0x4004_9409;
     let rc = unsafe { libc::ioctl(dst.as_raw_fd(), FICLONE, src.as_raw_fd()) };
     rc == 0
 }
