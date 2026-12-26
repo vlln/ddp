@@ -4,7 +4,7 @@ use std::os::unix::fs::{FileTypeExt, MetadataExt, PermissionsExt};
 use std::os::unix::io::AsRawFd;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -38,6 +38,7 @@ pub struct DaemonConfig {
     pub allow_uids: Vec<u32>,
     pub exec_uid: Option<u32>,
     pub exec_gid: Option<u32>,
+    pub wrapped_landlock: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -111,34 +112,56 @@ pub fn evaluate_daemon_tcb_claim(
     peer_uid: u32,
     exec_uid: Option<u32>,
 ) -> (String, bool) {
+    evaluate_daemon_tcb_claim_with_wrap(project_root, env_profile, daemon_uid, peer_uid, exec_uid, false)
+}
+
+/// Evaluate honest `tcb_claim` including zero-privilege `ddp wrap` Landlock mode:
+/// - Returns `("isolated-uid", true)` ONLY when all 4 separate-UID proofs hold.
+/// - Else returns `("landlock-wrapped", false)` ONLY when launched via `ddp wrap` with active Linux Landlock LSM.
+/// - Else honestly degrades to `("dev-same-uid", false)`.
+pub fn evaluate_daemon_tcb_claim_with_wrap(
+    project_root: &Path,
+    env_profile: &str,
+    daemon_uid: u32,
+    peer_uid: u32,
+    exec_uid: Option<u32>,
+    wrapped_landlock: bool,
+) -> (String, bool) {
+    let fallback = || {
+        if wrapped_landlock {
+            ("landlock-wrapped".into(), false)
+        } else {
+            ("dev-same-uid".into(), false)
+        }
+    };
     if peer_uid == daemon_uid {
-        return ("dev-same-uid".into(), false);
+        return fallback();
     }
     let child_isolated = exec_uid.is_some_and(|u| u != daemon_uid);
     if !child_isolated {
-        return ("dev-same-uid".into(), false);
+        return fallback();
     }
     let env_key_path = project_root
         .join(".ddp/keys")
         .join(format!("env_{env_profile}.key"));
     let Ok(key_meta) = std::fs::symlink_metadata(&env_key_path) else {
-        return ("dev-same-uid".into(), false);
+        return fallback();
     };
     if !key_meta.file_type().is_file()
         || key_meta.uid() != daemon_uid
         || (key_meta.mode() & 0o077) != 0
     {
-        return ("dev-same-uid".into(), false);
+        return fallback();
     }
     let chain_path = chain_db_path(project_root);
     let Ok(chain_meta) = std::fs::symlink_metadata(&chain_path) else {
-        return ("dev-same-uid".into(), false);
+        return fallback();
     };
     if !chain_meta.file_type().is_file()
         || chain_meta.uid() != daemon_uid
         || (chain_meta.mode() & 0o022) != 0
     {
-        return ("dev-same-uid".into(), false);
+        return fallback();
     }
     ("isolated-uid".into(), true)
 }
@@ -388,7 +411,7 @@ fn handle_ping(cfg: &DaemonConfig, daemon_uid: u32, peer_uid: u32) -> Result<Dae
         .map(|pk| hex_encode(&pk))
         .unwrap_or_default();
     let (tcb_claim, isolated_uid_ready) =
-        evaluate_daemon_tcb_claim(&cfg.project_root, "default", daemon_uid, peer_uid, cfg.exec_uid);
+        evaluate_daemon_tcb_claim_with_wrap(&cfg.project_root, "default", daemon_uid, peer_uid, cfg.exec_uid, cfg.wrapped_landlock);
     Ok(DaemonPing {
         daemon_uid,
         peer_uid,
@@ -577,12 +600,13 @@ fn handle_exec_and_attest(
         .unwrap_or(false);
 
     let profile_name = env_profile.as_deref().unwrap_or("default");
-    let (honest_tcb_claim, _) = evaluate_daemon_tcb_claim(
+    let (honest_tcb_claim, _) = evaluate_daemon_tcb_claim_with_wrap(
         &cfg.project_root,
         profile_name,
         daemon_uid,
         peer_uid,
         cfg.exec_uid,
+        cfg.wrapped_landlock,
     );
     let exec_uid_gid = cfg.exec_uid.map(|u| (u, cfg.exec_gid.unwrap_or(u)));
 
@@ -867,4 +891,163 @@ pub fn client_exec_and_attest(
             }
         }
     }
+}
+
+/// Launch a wrapped command behind an embedded TCB daemon with zero-privilege Landlock isolation (Linux 5.13+).
+/// Sets `PR_SET_DUMPABLE(0)` on Linux, binds a private `0700` Unix socket, applies Landlock to the child
+/// (when supported) to block `.ddp/keys/env_*.key` reads and `.ddp/chain.ddp` writes, and forwards exit code.
+pub fn run_wrap(project_root: &Path, require_landlock: bool, cmd_args: &[String]) -> Result<i32> {
+    if cmd_args.is_empty() {
+        return Err(DdpError::InvalidInput("ddp wrap requires a command after `--`".into()));
+    }
+    let project_root = std::fs::canonicalize(project_root)?;
+    verify_ddp_dir_no_symlinks(&project_root)?;
+
+    let landlock_abi = crate::layer3::probe_landlock_abi();
+    if require_landlock && landlock_abi.is_none() {
+        return Err(DdpError::InvalidInput(
+            "Landlock LSM is unavailable on this kernel; refusing to start with --require-landlock".into(),
+        ));
+    }
+
+    #[cfg(target_os = "linux")]
+    unsafe {
+        let _ = libc::prctl(libc::PR_SET_DUMPABLE, 0, 0, 0, 0);
+    }
+
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let sock_dir = std::env::temp_dir().join(format!("ddp-wrap-{}-{nanos}", std::process::id()));
+    std::fs::create_dir_all(&sock_dir)?;
+    std::fs::set_permissions(&sock_dir, std::fs::Permissions::from_mode(0o700))?;
+    let sock_path = sock_dir.join("tcb.sock");
+
+    let listener = UnixListener::bind(&sock_path)?;
+    std::fs::set_permissions(&sock_path, std::fs::Permissions::from_mode(0o600))?;
+    listener.set_nonblocking(true)?;
+
+    let d_uid = current_uid();
+    let cfg = Arc::new(DaemonConfig {
+        project_root: project_root.clone(),
+        socket_path: sock_path.clone(),
+        allow_uids: vec![d_uid],
+        exec_uid: None,
+        exec_gid: None,
+        wrapped_landlock: landlock_abi.is_some(),
+    });
+    let stop = Arc::new(AtomicBool::new(false));
+    let stop_bg = Arc::clone(&stop);
+    let cfg_bg = Arc::clone(&cfg);
+
+    let daemon_thread = std::thread::spawn(move || {
+        let active_workers = Arc::new(AtomicUsize::new(0));
+        struct Slot(Arc<AtomicUsize>);
+        impl Drop for Slot {
+            fn drop(&mut self) {
+                self.0.fetch_sub(1, Ordering::AcqRel);
+            }
+        }
+        while !stop_bg.load(Ordering::Acquire) {
+            match listener.accept() {
+                Ok((mut stream, _)) => {
+                    let _ = stream.set_nonblocking(false);
+                    let prev = active_workers.fetch_add(1, Ordering::AcqRel);
+                    if prev >= MAX_DAEMON_CONCURRENT_CLIENTS {
+                        active_workers.fetch_sub(1, Ordering::AcqRel);
+                        let _ = write_frame(
+                            &mut stream,
+                            &json!({ "ok": false, "error": "daemon busy: max concurrent connections reached" }),
+                        );
+                        continue;
+                    }
+                    let slot = Slot(Arc::clone(&active_workers));
+                    let c = Arc::clone(&cfg_bg);
+                    std::thread::spawn(move || {
+                        let _g = slot;
+                        let _ = handle_client(stream, &c, d_uid);
+                    });
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                Err(_) => break,
+            }
+        }
+    });
+
+    #[cfg(target_os = "linux")]
+    let (ll_ro_paths, ll_rw_paths) = if landlock_abi.is_some() {
+        use std::ffi::CString;
+        let to_c = |p: &Path| CString::new(p.as_os_str().as_encoded_bytes()).ok();
+        let mut ro: Vec<CString> = [
+            "/usr", "/lib", "/lib64", "/bin", "/sbin", "/etc", "/proc", "/dev",
+        ]
+        .iter()
+        .filter_map(|s| CString::new(*s).ok())
+        .collect();
+        // Allow read-only access to chain, blobs, rules, and non-env keys (explicitly EXCLUDING env_*.key & human.key)
+        for rel in [
+            ".ddp/chain.ddp",
+            ".ddp/blobs",
+            ".ddp/rules",
+            ".ddp/keys/agent.key",
+            ".ddp/keys/agent.pub",
+            ".ddp/keys/human.pub",
+            ".ddp/keys/env_default.pub",
+        ] {
+            let full = project_root.join(rel);
+            if full.exists() {
+                if let Some(cs) = to_c(&full) {
+                    ro.push(cs);
+                }
+            }
+        }
+        let mut rw: Vec<CString> = Vec::new();
+        for p in [Path::new("/tmp"), sock_dir.as_path()] {
+            if let Some(cs) = to_c(p) {
+                rw.push(cs);
+            }
+        }
+        // Grant RW to top-level workspace entries except `.ddp` (never grant RW to project_root itself so `.ddp` stays sealed)
+        if let Ok(rd) = std::fs::read_dir(&project_root) {
+            for entry in rd.flatten() {
+                if entry.file_name() == ".ddp" {
+                    continue;
+                }
+                if let Some(cs) = to_c(&entry.path()) {
+                    rw.push(cs);
+                }
+            }
+        }
+        (ro, rw)
+    } else {
+        (Vec::new(), Vec::new())
+    };
+
+    let mut child_cmd = std::process::Command::new(&cmd_args[0]);
+    child_cmd
+        .args(&cmd_args[1..])
+        .current_dir(&project_root)
+        .env(DAEMON_SOCK_ENV, &sock_path);
+
+    #[cfg(target_os = "linux")]
+    if landlock_abi.is_some() {
+        use std::os::unix::process::CommandExt;
+        unsafe {
+            child_cmd.pre_exec(move || {
+                crate::layer3::apply_linux_landlock_rules(&ll_ro_paths, &ll_rw_paths);
+                Ok(())
+            });
+        }
+    }
+
+    let status_res = child_cmd.status();
+    stop.store(true, Ordering::Release);
+    let _ = daemon_thread.join();
+    let _ = std::fs::remove_dir_all(&sock_dir);
+
+    let status = status_res?;
+    Ok(status.code().unwrap_or(1))
 }

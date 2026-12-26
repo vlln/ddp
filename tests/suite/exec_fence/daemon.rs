@@ -602,3 +602,115 @@ fn obs_daemon_adversarial_refuses_non_socket_unlink_and_confused_deputy() {
     );
     server_handle.join().expect("fake server thread panicked");
 }
+
+#[test]
+fn obs_wrap_embedded_daemon_honest_tcb_claim_and_require_landlock_gate() {
+    use ddp::daemon::evaluate_daemon_tcb_claim_with_wrap;
+
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let uid = current_uid();
+
+    let start = Command::new(ddp_bin())
+        .current_dir(root)
+        .args(["start", "--instructions", "wrap-e2e"])
+        .output()
+        .expect("ddp start");
+    assert!(start.status.success());
+
+    // 1. Run `ddp doctor` inside `ddp wrap` and verify embedded daemon is connected & tcb_claim is honest
+    let wrap_doc = Command::new(ddp_bin())
+        .current_dir(root)
+        .args([
+            "wrap",
+            "--project",
+            root.to_str().unwrap(),
+            "--",
+            ddp_bin().to_str().unwrap(),
+            "doctor",
+            root.to_str().unwrap(),
+        ])
+        .output()
+        .expect("ddp wrap doctor");
+    assert!(
+        wrap_doc.status.success(),
+        "ddp wrap doctor failed: {}",
+        String::from_utf8_lossy(&wrap_doc.stderr)
+    );
+    let doc_json: Value = serde_json::from_slice(&wrap_doc.stdout).expect("wrap doctor json");
+    assert_eq!(doc_json["daemon"]["configured"], true);
+    assert_eq!(doc_json["daemon"]["connected"], true);
+    let has_landlock = !doc_json["sandbox"]["landlock_abi"].is_null();
+    let expected_claim = if has_landlock {
+        "landlock-wrapped"
+    } else {
+        "dev-same-uid"
+    };
+    assert_eq!(doc_json["tcb_claim"], expected_claim);
+    assert_eq!(doc_json["daemon"]["tcb_claim"], expected_claim);
+    assert_eq!(doc_json["daemon"]["isolated_uid_ready"], false);
+
+    // 2. Verify temp socket directory was cleaned up after child exit
+    let sock_path = PathBuf::from(doc_json["daemon"]["socket"].as_str().unwrap());
+    assert!(
+        !sock_path.exists(),
+        "ddp wrap must clean up temporary socket {} after child exits",
+        sock_path.display()
+    );
+
+    // 3. Verify child non-zero exit code is forwarded verbatim
+    let wrap_exit = Command::new(ddp_bin())
+        .current_dir(root)
+        .args([
+            "wrap",
+            "--project",
+            root.to_str().unwrap(),
+            "--",
+            "/bin/sh",
+            "-c",
+            "exit 42",
+        ])
+        .output()
+        .expect("ddp wrap exit 42");
+    assert_eq!(wrap_exit.status.code(), Some(42));
+
+    // 4. Verify --require-landlock fail-closed behavior when Landlock is absent
+    let req_ll = Command::new(ddp_bin())
+        .current_dir(root)
+        .args([
+            "wrap",
+            "--project",
+            root.to_str().unwrap(),
+            "--require-landlock",
+            "--",
+            "/bin/true",
+        ])
+        .output()
+        .expect("ddp wrap --require-landlock");
+    if has_landlock {
+        assert!(req_ll.status.success());
+    } else {
+        assert!(!req_ll.status.success(), "--require-landlock must fail-closed when Landlock is absent");
+        let stderr = String::from_utf8_lossy(&req_ll.stderr).to_lowercase();
+        assert!(stderr.contains("landlock"), "expected landlock error, got: {stderr}");
+    }
+
+    // 5. Unit-verify evaluate_daemon_tcb_claim_with_wrap precedence
+    let env_key = root.join(".ddp/keys/env_default.key");
+    let chain_db = chain_db_path(root);
+    fs::set_permissions(&env_key, fs::Permissions::from_mode(0o600)).unwrap();
+    fs::set_permissions(&chain_db, fs::Permissions::from_mode(0o644)).unwrap();
+
+    assert_eq!(
+        evaluate_daemon_tcb_claim_with_wrap(root, "default", uid, uid, None, true),
+        ("landlock-wrapped".to_string(), false)
+    );
+    assert_eq!(
+        evaluate_daemon_tcb_claim_with_wrap(root, "default", uid, uid, None, false),
+        ("dev-same-uid".to_string(), false)
+    );
+    assert_eq!(
+        evaluate_daemon_tcb_claim_with_wrap(root, "default", uid, uid + 1, Some(uid + 2), true),
+        ("isolated-uid".to_string(), true)
+    );
+}

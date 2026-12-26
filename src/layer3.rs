@@ -457,8 +457,8 @@ impl Drop for OwnedExecFd {
     }
 }
 
-/// Probe the running kernel for external checker sandbox capabilities.
-pub fn probe_checker_sandbox_level() -> &'static str {
+/// Probe the running kernel's Linux Landlock ABI version (`Some(abi)` when `abi >= 1`, `None` otherwise).
+pub(crate) fn probe_landlock_abi() -> Option<i64> {
     #[cfg(target_os = "linux")]
     {
         let abi = unsafe {
@@ -470,6 +470,22 @@ pub fn probe_checker_sandbox_level() -> &'static str {
             )
         };
         if abi >= 1 {
+            Some(abi as i64)
+        } else {
+            None
+        }
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        None
+    }
+}
+
+/// Probe the running kernel for external checker sandbox capabilities.
+pub fn probe_checker_sandbox_level() -> &'static str {
+    #[cfg(target_os = "linux")]
+    {
+        if probe_landlock_abi().is_some() {
             return "linux-landlock-no-new-privs-killpg";
         }
         let nnp = unsafe { libc::prctl(libc::PR_GET_NO_NEW_PRIVS, 0, 0, 0, 0) };
@@ -519,7 +535,7 @@ fn verify_plugin_dir_permissions(exe_path: &Path) -> Result<()> {
 /// Apply best-effort Landlock filesystem restrictions inside `pre_exec` on Linux.
 /// Gracefully returns Ok(()) if the kernel does not support Landlock (ENOSYS/EOPNOTSUPP).
 #[cfg(target_os = "linux")]
-unsafe fn apply_linux_landlock_rules(ro_paths: &[CString], rw_paths: &[CString]) {
+pub(crate) unsafe fn apply_linux_landlock_rules(ro_paths: &[CString], rw_paths: &[CString]) -> bool {
     let abi = libc::syscall(
         SYS_LANDLOCK_CREATE_RULESET,
         std::ptr::null::<LandlockRulesetAttr>(),
@@ -527,7 +543,7 @@ unsafe fn apply_linux_landlock_rules(ro_paths: &[CString], rw_paths: &[CString])
         LANDLOCK_CREATE_RULESET_VERSION,
     );
     if abi < 1 {
-        return;
+        return false;
     }
     let attr = LandlockRulesetAttr {
         handled_access_fs: LANDLOCK_ACCESS_FS_ALL_V1,
@@ -539,7 +555,7 @@ unsafe fn apply_linux_landlock_rules(ro_paths: &[CString], rw_paths: &[CString])
         0u32,
     ) as i32;
     if ruleset_fd < 0 {
-        return;
+        return false;
     }
 
     let ro_access = LANDLOCK_ACCESS_FS_READ_FILE | LANDLOCK_ACCESS_FS_READ_DIR | LANDLOCK_ACCESS_FS_EXECUTE;
@@ -548,7 +564,9 @@ unsafe fn apply_linux_landlock_rules(ro_paths: &[CString], rw_paths: &[CString])
         | LANDLOCK_ACCESS_FS_MAKE_REG
         | LANDLOCK_ACCESS_FS_MAKE_DIR
         | LANDLOCK_ACCESS_FS_REMOVE_FILE
-        | LANDLOCK_ACCESS_FS_REMOVE_DIR;
+        | LANDLOCK_ACCESS_FS_REMOVE_DIR
+        | (1u64 << 11) // LANDLOCK_ACCESS_FS_MAKE_SOCK
+        | (1u64 << 12); // LANDLOCK_ACCESS_FS_MAKE_SYM
 
     let add_paths = |paths: &[CString], access: u64| {
         for p in paths {
@@ -574,8 +592,10 @@ unsafe fn apply_linux_landlock_rules(ro_paths: &[CString], rw_paths: &[CString])
     add_paths(ro_paths, ro_access);
     add_paths(rw_paths, rw_access);
 
-    let _ = libc::syscall(SYS_LANDLOCK_RESTRICT_SELF, ruleset_fd, 0u32);
+    let _ = libc::prctl(libc::PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0);
+    let rc = libc::syscall(SYS_LANDLOCK_RESTRICT_SELF, ruleset_fd, 0u32);
     libc::close(ruleset_fd);
+    rc == 0
 }
 
 /// Execute the full conjunctive Layer 3 check stack with optional exact raw `body_bytes`

@@ -262,6 +262,18 @@ pub(crate) enum Commands {
         #[arg(long = "exec-gid")]
         exec_gid: Option<u32>,
     },
+    /// Launch a command wrapped behind an embedded TCB daemon with zero-privilege Landlock isolation (Linux 5.13+)
+    Wrap {
+        /// Project root directory (defaults to current directory)
+        #[arg(long = "project", default_value = ".")]
+        project: PathBuf,
+        /// Fail closed if Linux Landlock LSM is unavailable on this kernel
+        #[arg(long = "require-landlock")]
+        require_landlock: bool,
+        /// Command and arguments to run under the wrapped TCB boundary
+        #[arg(last = true, required = true)]
+        cmd: Vec<String>,
+    },
 }
 
 #[derive(Subcommand)]
@@ -805,7 +817,19 @@ pub fn run_cli() -> Result<()> {
                 allow_uids,
                 exec_uid,
                 exec_gid,
+                wrapped_landlock: false,
             })
+        }
+        Commands::Wrap {
+            project,
+            require_landlock,
+            cmd,
+        } => {
+            let code = crate::daemon::run_wrap(&project, require_landlock, &cmd)?;
+            if code != 0 {
+                std::process::exit(code);
+            }
+            Ok(())
         }
     }
 }

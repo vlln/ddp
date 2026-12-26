@@ -569,6 +569,24 @@ where
     } else {
         (Vec::new(), Vec::new())
     };
+    #[cfg(target_os = "linux")]
+    let (ll_ro_paths, ll_rw_paths) = {
+        use std::ffi::CString;
+        let ro: Vec<CString> = [
+            "/usr", "/lib", "/lib64", "/bin", "/sbin", "/etc", "/dev", "/proc",
+        ]
+        .iter()
+        .filter_map(|s| CString::new(*s).ok())
+        .collect();
+        let mut rw: Vec<CString> = Vec::new();
+        if let Ok(cs) = CString::new(sandbox_dir.as_os_str().as_encoded_bytes()) {
+            rw.push(cs);
+        }
+        if let Ok(cs) = CString::new("/tmp") {
+            rw.push(cs);
+        }
+        (ro, rw)
+    };
     let drop_uid_gid = exec_uid_gid.filter(|&(u, _)| u != unsafe { libc::geteuid() });
     if let Some((uid, gid)) = drop_uid_gid {
         let s_c = std::ffi::CString::new(sandbox_dir.as_os_str().as_encoded_bytes())
@@ -602,6 +620,10 @@ where
                         "net_isolated execution requires Linux user+net namespaces",
                     ));
                 }
+            }
+            #[cfg(target_os = "linux")]
+            {
+                crate::layer3::apply_linux_landlock_rules(&ll_ro_paths, &ll_rw_paths);
             }
             libc::setsid();
             Ok(())
