@@ -7,10 +7,10 @@
   --surface-2:#181c26;
   --well:#090b0f;
   --border:#222733;
-  --border-strong:#313849;
+  --border-strong:#3a4358;
   --text:#e4e7ee;
-  --text-muted:#8c94a8;
-  --text-dim:#5c6476;
+  --text-muted:#98a1b5;
+  --text-dim:#7c869d;
   --accent-submit:#5b8def;
   --accent-register:#8c7ae6;
   --accent-deliver:#2ea89a;
@@ -30,11 +30,12 @@ body{display:flex;flex-direction:column;overflow:hidden}
 ::-webkit-scrollbar-thumb{background:#282f3e;border-radius:4px}
 ::-webkit-scrollbar-thumb:hover{background:#3a4358}
 *{scrollbar-width:thin;scrollbar-color:#282f3e transparent}
+:focus-visible{outline:2px solid var(--accent-submit);outline-offset:2px}
 
 header{
-  display:flex;align-items:center;justify-content:space-between;
+  display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;
   padding:8px 16px;min-height:44px;
-  background:var(--surface);border-bottom:1px solid var(--border);gap:12px;flex-shrink:0;
+  background:var(--surface);border-bottom:1px solid var(--border);gap:8px 12px;flex-shrink:0;
 }
 .brand{display:flex;align-items:center;gap:8px;white-space:nowrap}
 .brand-tag{
@@ -52,31 +53,43 @@ header h2{margin:0;font-size:14px;font-weight:600;letter-spacing:-0.01em;color:v
 }
 .pill.clickable{cursor:pointer}
 .pill.clickable:hover{border-color:var(--border-strong);color:var(--text)}
-.pill.ro{background:rgba(212,91,91,0.1);color:#e69b9b;border-color:rgba(212,91,91,0.3)}
-.pill.rw{background:rgba(63,163,108,0.1);color:#8ad4aa;border-color:rgba(63,163,108,0.3)}
-.pill.enc{background:rgba(212,148,58,0.1);color:#e6bc7c;border-color:rgba(212,148,58,0.3)}
-.status-dot{width:6px;height:6px;border-radius:50%;display:inline-block;flex-shrink:0}
+.pill.ro{background:rgba(212,91,91,0.1);color:#e69b9b;border-color:rgba(212,91,91,0.32)}
+.pill.rw{background:rgba(63,163,108,0.1);color:#8ad4aa;border-color:rgba(63,163,108,0.32)}
+.pill.enc{background:rgba(212,148,58,0.1);color:#e6bc7c;border-color:rgba(212,148,58,0.32)}
+.live-dot{width:6px;height:6px;border-radius:50%;background:var(--accent-approved);display:inline-block;flex-shrink:0}
+.live-dot.off{background:var(--accent-pending)}
+
+#uiBanner{
+  display:flex;align-items:center;justify-content:space-between;gap:10px;
+  padding:7px 16px;background:rgba(212,91,91,0.12);border-bottom:1px solid rgba(212,91,91,0.35);
+  color:#f2b6b6;font-size:12px;flex-shrink:0;
+}
 
 #main{display:flex;flex:1;min-height:0}
 #left{width:54%;display:flex;flex-direction:column;border-right:1px solid var(--border);min-height:0;background:var(--bg)}
 #right{width:46%;display:flex;flex-direction:column;min-height:0;background:var(--surface)}
 
-#gates{padding:10px 12px 0 12px;flex-shrink:0}
+#gates{padding:8px 12px 0 12px;flex-shrink:0;max-height:28%;overflow:auto}
 #gates:empty{display:none}
 .gate-banner{
-  display:flex;align-items:center;justify-content:space-between;gap:12px;
-  padding:9px 12px;margin-bottom:4px;border-radius:6px;
+  display:flex;align-items:center;justify-content:space-between;gap:10px;
+  padding:7px 10px;margin-bottom:5px;border-radius:6px;
   background:rgba(212,148,58,0.08);border:1px solid rgba(212,148,58,0.32);
   border-left:3px solid var(--accent-pending);
 }
-.gate-info{display:flex;align-items:center;gap:8px;min-width:0;flex:1;flex-wrap:wrap}
+.gate-info{
+  display:flex;flex-direction:column;align-items:flex-start;gap:2px;
+  min-width:0;flex:1;cursor:pointer;border-radius:4px;padding:1px 2px;
+}
+.gate-info:hover .gate-title{text-decoration:underline}
+.gate-top{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .gate-title{font-family:var(--mono);font-size:12px;font-weight:600;color:#f0c98d;white-space:nowrap}
-.gate-inst{color:var(--text);font-size:12px;overflow:hidden;text-overflow:ellipsis}
+.gate-inst{color:var(--text);font-size:12px;line-height:1.35;word-break:break-word}
 .gate-btns{display:flex;gap:6px;flex-shrink:0}
 
 .dag-panel{
   flex:0 0 46%;display:flex;flex-direction:column;
-  margin:10px 12px 8px 12px;background:var(--well);
+  margin:8px 12px 6px 12px;background:var(--well);
   border:1px solid var(--border);border-radius:6px;min-height:170px;overflow:hidden;
 }
 .dag-bar{
@@ -84,34 +97,36 @@ header h2{margin:0;font-size:14px;font-weight:600;letter-spacing:-0.01em;color:v
   padding:5px 10px;background:var(--surface);border-bottom:1px solid var(--border);
   font-size:11px;color:var(--text-muted);flex-shrink:0;
 }
-.dag-bar-title{font-weight:600;letter-spacing:0.02em;color:var(--text-muted);text-transform:uppercase;font-size:10px}
-.legend{display:flex;flex-wrap:wrap;align-items:center;gap:10px;font-size:10px;color:var(--text-muted)}
+.dag-bar-title{font-weight:600;letter-spacing:0.03em;color:var(--text-muted);text-transform:uppercase;font-size:10.5px}
+.legend{display:flex;flex-wrap:wrap;align-items:center;gap:9px;font-size:10.5px;color:var(--text-muted)}
 .legend span{display:inline-flex;align-items:center;gap:4px}
 .dot{width:7px;height:7px;border-radius:2px;display:inline-block}
 .legend-sep{color:var(--border-strong)}
 
 #dagWrap{flex:1;overflow:auto;position:relative;background:var(--well)}
 #dagSvg{display:block;min-width:100%;min-height:100%}
-.dag-edge{fill:none;stroke:#384154;stroke-width:1.4;opacity:0.8;transition:opacity 0.15s,stroke 0.15s,stroke-width 0.15s}
+.dag-edge{fill:none;stroke:#3c465b;stroke-width:1.4;opacity:0.82;transition:opacity 0.15s,stroke 0.15s,stroke-width 0.15s}
 .dag-edge.in{stroke:var(--accent-in);stroke-width:2.1;opacity:1}
 .dag-edge.out{stroke:var(--accent-out);stroke-width:2.1;opacity:1}
-.dag-edge.dim{opacity:0.14}
+.dag-edge.dim{opacity:0.2}
 .dag-node{cursor:pointer}
-.dag-node .card-bg{fill:#151922;stroke:#293142;stroke-width:1.2;transition:stroke 0.15s,fill 0.15s,opacity 0.15s}
-.dag-node:hover .card-bg{fill:#1a202c;stroke:#3e4960}
+.dag-node .card-bg{fill:#151922;stroke:#2c3446;stroke-width:1.2;transition:stroke 0.15s,fill 0.15s,opacity 0.15s}
+.dag-node:hover .card-bg{fill:#1a202c;stroke:#47546f}
 .dag-node.sel .card-bg{fill:#1b2333;stroke:#dce3f0;stroke-width:1.8}
 .dag-node.hl-in .card-bg{stroke:var(--accent-in);stroke-width:1.5}
 .dag-node.hl-out .card-bg{stroke:var(--accent-out);stroke-width:1.5}
-.dag-node.dim{opacity:0.42}
+.dag-node.dim{opacity:0.60}
 .dag-node text{font-family:var(--mono);font-size:10.5px;fill:var(--text);pointer-events:none}
 .dag-node .sub{font-family:var(--sans);font-size:10.5px;fill:var(--text-muted)}
-.dag-node .gate-tag{font-family:var(--mono);font-size:9.5px;font-weight:600}
+.dag-node .gate-tag{font-family:var(--mono);font-size:9.5px;font-weight:700}
+.dag-node .ab-tag{font-family:var(--mono);font-size:9.5px;font-weight:700;fill:#eef3ff}
 
 .list-bar{
-  display:flex;align-items:center;justify-content:space-between;
-  padding:4px 14px 4px 14px;font-size:10px;font-weight:600;
+  display:flex;align-items:center;justify-content:space-between;gap:8px;
+  padding:4px 14px;font-size:10.5px;font-weight:600;
   text-transform:uppercase;letter-spacing:0.04em;color:var(--text-dim);flex-shrink:0;
 }
+.list-bar-right{display:flex;align-items:center;gap:8px;text-transform:none;letter-spacing:0;font-weight:500}
 #nodes{flex:1;overflow:auto;padding:2px 12px 12px 12px}
 .node{
   padding:6px 10px;margin:4px 0;border-radius:5px;
@@ -120,21 +135,21 @@ header h2{margin:0;font-size:14px;font-weight:600;letter-spacing:-0.01em;color:v
   font-size:12.5px;transition:background 0.12s,border-color 0.12s;
 }
 .node:hover{background:var(--surface-2);border-color:var(--border-strong)}
-.node.hl{border-color:rgba(103,169,245,0.45);background:rgba(103,169,245,0.07)}
-.node.hl-out{border-color:rgba(224,159,74,0.45);background:rgba(224,159,74,0.07)}
+.node.hl{border-color:rgba(103,169,245,0.45);background:rgba(103,169,245,0.08)}
+.node.hl-out{border-color:rgba(224,159,74,0.45);background:rgba(224,159,74,0.08)}
 .node.sel{border-color:#9fb0cf;background:#1a2130}
-.node.is-log{opacity:0.62}
+.node.is-log{opacity:0.78}
 .node.is-log:hover,.node.is-log.sel{opacity:1}
 .node-row{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0}
 .node-main{display:flex;align-items:center;gap:8px;min-width:0;flex:1}
-.node-seq{font-family:var(--mono);font-size:11px;color:var(--text-muted);width:26px;flex-shrink:0}
+.node-seq{font-family:var(--mono);font-size:11px;color:var(--text-muted);min-width:30px;flex-shrink:0}
 .node-op{font-family:var(--mono);font-size:11px;color:var(--text-muted);width:58px;flex-shrink:0}
 .node-lbl{color:var(--text);font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:0}
-.node-role{font-family:var(--mono);font-size:10.5px;color:var(--text-dim);flex-shrink:0}
+.node-role{font-family:var(--mono);font-size:11px;color:var(--text-dim);flex-shrink:0}
 .node-actions{display:flex;gap:4px;flex-shrink:0}
 
 .badge{
-  display:inline-block;padding:1px 6px;border-radius:3px;font-size:10px;font-weight:600;
+  display:inline-block;padding:1px 6px;border-radius:3px;font-size:10.5px;font-weight:600;
   font-family:var(--mono);background:var(--surface-2);color:var(--text-muted);border:1px solid var(--border);
   white-space:nowrap;
 }
@@ -144,7 +159,7 @@ header h2{margin:0;font-size:14px;font-weight:600;letter-spacing:-0.01em;color:v
 
 .tabs{
   display:flex;align-items:center;justify-content:space-between;gap:8px;
-  padding:8px 14px;border-bottom:1px solid var(--border);background:var(--surface);flex-shrink:0;
+  padding:6px 14px;border-bottom:1px solid var(--border);background:var(--surface);flex-shrink:0;
 }
 .tab-group{display:flex;gap:4px}
 button{
@@ -152,16 +167,18 @@ button{
   background:var(--surface-2);color:var(--text);cursor:pointer;font-size:12px;font-family:var(--sans);
   transition:background 0.12s,border-color 0.12s;
 }
-button:hover{background:#222836;border-color:#424c63}
+button:hover:not(:disabled){background:#222836;border-color:#4c5772}
+button:disabled{opacity:0.55;cursor:not-allowed}
 button.active{background:#25324a;border-color:#5b8def;color:#eef3ff}
 button.approve{background:#1c4d35;border-color:#3fa36c;color:#e6faef}
-button.approve:hover{background:#236143}
+button.approve:hover:not(:disabled){background:#236143}
 button.reject{background:#522024;border-color:#d45b5b;color:#fdecec}
-button.reject:hover{background:#66282d}
-button.mini{padding:2px 6px;font-size:10.5px;font-family:var(--mono)}
+button.reject:hover:not(:disabled){background:#66282d}
+button.confirming{box-shadow:0 0 0 1px #f0c98d;font-weight:600}
+button.mini{padding:2px 7px;font-size:11px;font-family:var(--mono)}
 .ab-chips{display:flex;align-items:center;gap:5px;font-size:11px;color:var(--text-muted)}
 
-#inspectorPane,#diffPane{flex:1;overflow:auto;padding:14px 16px;min-height:0}
+#inspectorPane,#diffPane{flex:1;overflow:auto;padding:12px 16px;min-height:0}
 .empty-hint{
   padding:24px 16px;border:1px dashed var(--border-strong);border-radius:6px;
   color:var(--text-muted);font-size:12.5px;text-align:center;background:var(--well);
@@ -176,16 +193,19 @@ button.mini{padding:2px 6px;font-size:10.5px;font-family:var(--mono)}
 .insp-title-op{font-family:var(--mono);font-size:12px;color:var(--text-muted)}
 .kv-grid{display:grid;grid-template-columns:86px 1fr;gap:6px 10px;font-size:12px;align-items:baseline}
 .kv-k{color:var(--text-dim);font-size:11px;font-family:var(--mono)}
-.kv-v{color:var(--text);word-break:break-word;min-width:0}
+.kv-v{color:var(--text);overflow-wrap:anywhere;min-width:0}
 .kv-v.mono{font-family:var(--mono);font-size:11.5px;color:var(--text-muted)}
 .ref-chip{
   display:inline-block;padding:1px 6px;margin-right:4px;margin-bottom:2px;border-radius:3px;
   font-family:var(--mono);font-size:11px;background:var(--surface-2);color:var(--accent-in);
   border:1px solid var(--border-strong);cursor:pointer;
 }
+.ref-chip.out{color:var(--accent-out)}
 .ref-chip:hover{background:#232b3c;border-color:var(--accent-in)}
+.ref-chip.out:hover{border-color:var(--accent-out)}
 
 .blob-bar{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.blob-bar button.mini{text-align:left;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .preview-box{margin-top:8px;padding:10px;background:var(--well);border:1px solid var(--border);border-radius:6px}
 .preview-box img{max-width:100%;max-height:360px;border-radius:4px;display:block;margin-top:6px;background:var(--bg)}
 .trunc-warn{color:#f0c98d;background:rgba(212,148,58,0.12);border:1px solid rgba(212,148,58,0.35);padding:4px 8px;border-radius:4px;font-size:11px;margin-bottom:6px}
@@ -205,9 +225,13 @@ pre{
 }
 .preview-box pre{padding:8px 0 0 0}
 
-table.diff{width:100%;border-collapse:collapse;font-size:11.5px;margin-top:8px}
-table.diff th,table.diff td{border:1px solid var(--border);padding:6px 8px;text-align:left;vertical-align:top;word-break:break-word;font-family:var(--mono)}
+.diff-toolbar{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;flex-wrap:wrap}
+#diffContent{overflow-x:auto}
+table.diff{width:100%;border-collapse:collapse;font-size:11.5px;margin-top:4px;table-layout:fixed}
+table.diff th,table.diff td{border:1px solid var(--border);padding:6px 8px;text-align:left;vertical-align:top;overflow-wrap:anywhere;font-family:var(--mono)}
 table.diff th{background:var(--surface-2);color:var(--text);position:sticky;top:0;font-weight:600}
+table.diff th:first-child,table.diff td:first-child{width:126px;min-width:108px;word-break:normal;overflow-wrap:anywhere}
+table.diff th:last-child,table.diff td:last-child{width:72px;min-width:66px;white-space:nowrap}
 tr.diff-added td{background:rgba(63,163,108,0.12);color:#a7e3c0}
 tr.diff-removed td{background:rgba(212,91,91,0.12);color:#f0b2b2}
 tr.diff-changed td{background:rgba(212,148,58,0.12);color:#f2d29b}
@@ -215,13 +239,18 @@ tr.diff-same td{color:var(--text-muted)}
 
 .hidden{display:none !important}
 .modal-backdrop{position:fixed;inset:0;background:rgba(5,7,11,0.78);display:flex;align-items:center;justify-content:center;z-index:1000}
-.modal-card{background:var(--surface);border:1px solid var(--border-strong);border-radius:8px;padding:18px;width:380px;max-width:92vw;box-shadow:0 20px 50px rgba(0,0,0,0.55)}
+.modal-card{background:var(--surface);border:1px solid var(--border-strong);border-radius:8px;padding:18px;width:400px;max-width:92vw;box-shadow:0 20px 50px rgba(0,0,0,0.55)}
 .modal-card h3{margin:0 0 8px 0;font-size:14px;font-weight:600}
 .modal-card p{margin:0 0 10px 0;font-size:12px;color:var(--text-muted);line-height:1.45}
-.modal-card code{font-family:var(--mono);font-size:11px;background:var(--well);padding:1px 4px;border-radius:3px;color:var(--text)}
+.modal-cmd{
+  display:block;margin:6px 0 10px 0;padding:6px 8px;border-radius:4px;
+  background:var(--well);border:1px solid var(--border);
+  font-family:var(--mono);font-size:11px;color:var(--text);overflow-x:auto;white-space:nowrap;
+}
+.modal-label{display:block;font-size:11px;font-family:var(--mono);color:var(--text-muted);margin-bottom:4px}
 .modal-card input[type=password],.modal-card textarea{
   width:100%;padding:8px 10px;border-radius:5px;border:1px solid var(--border-strong);
-  background:var(--well);color:var(--text);font-size:12px;font-family:var(--mono);margin-bottom:10px;
+  background:var(--well);color:var(--text);font-size:11.5px;font-family:var(--mono);margin-bottom:10px;
 }
 .modal-err{color:#e69b9b;font-size:12px;margin-bottom:8px;min-height:16px}
 .modal-actions{display:flex;justify-content:flex-end;gap:8px}
@@ -231,16 +260,21 @@ tr.diff-same td{color:var(--text-muted)}
   <div class="brand">
     <span class="brand-tag">DDP v2</span>
     <h2>Decision Graph</h2>
+    <span id="liveDot" class="live-dot" title="Live SSE connected"></span>
   </div>
   <div class="hdr-meta">
     <span id="verifyBadge" class="pill rw hidden">L1/L2/L3 verified</span>
     <span id="sliceBadge" class="pill hidden">slice</span>
-    <span id="chainIdBadge" class="pill clickable" title="Click to copy full chain_id">chain: ...</span>
+    <span id="chainIdBadge" class="pill clickable" tabindex="0" role="button" title="Click to copy full chain_id">chain: ...</span>
     <span id="modeBadge" class="pill">mode: ...</span>
     <span id="encBadge" class="pill enc hidden">encrypted key</span>
     <span id="offlineBadge" class="pill enc hidden">offline key</span>
   </div>
 </header>
+<div id="uiBanner" class="hidden" role="alert">
+  <span id="uiBannerText"></span>
+  <button id="uiBannerClose" class="mini">Dismiss</button>
+</div>
 <div id="main">
   <div id="left">
     <div id="gates"></div>
@@ -262,15 +296,18 @@ tr.diff-same td{color:var(--text-muted)}
     </div>
     <div class="list-bar">
       <span>Records</span>
-      <span id="nodeCountLabel"></span>
+      <div class="list-bar-right">
+        <span id="nodeCountLabel"></span>
+        <button id="btnHideLogs" class="mini" title="Toggle .ddp_logs/* visibility">Hide logs</button>
+      </div>
     </div>
     <div id="nodes"></div>
   </div>
   <div id="right">
     <div class="tabs">
-      <div class="tab-group">
-        <button id="tabInspector" class="active">Inspector</button>
-        <button id="tabDiff">Compare A/B</button>
+      <div class="tab-group" role="tablist">
+        <button id="tabInspector" class="active" role="tab" aria-selected="true">Inspector</button>
+        <button id="tabDiff" role="tab" aria-selected="false">Compare A/B</button>
       </div>
       <div class="ab-chips">
         <span id="chipA" class="pill">A: -</span>
@@ -296,7 +333,10 @@ tr.diff-same td{color:var(--text-muted)}
       </div>
     </div>
     <div id="diffPane" class="hidden">
-      <div id="diffSummary" style="font-size:12px;color:var(--text-muted);margin-bottom:6px">Select Node A and Node B using the A / B buttons on records or inside the Inspector.</div>
+      <div class="diff-toolbar">
+        <div id="diffSummary" style="font-size:12px;color:var(--text-muted)">Select Node A and Node B using the A / B buttons on records or inside the Inspector.</div>
+        <button id="btnDiffChangesOnly" class="mini hidden">Changes only</button>
+      </div>
       <div id="diffContent"></div>
     </div>
   </div>
@@ -306,7 +346,8 @@ tr.diff-same td{color:var(--text-muted)}
   <div class="modal-card">
     <h3 id="passModalTitle">Unlock human.key</h3>
     <p id="passModalDesc">Enter the passphrase to sign this gate decision. It is never stored in browser storage.</p>
-    <div id="passError" class="modal-err"></div>
+    <div id="passError" class="modal-err" role="alert"></div>
+    <label class="modal-label" for="passInput">Passphrase</label>
     <input id="passInput" type="password" autocomplete="off" placeholder="Passphrase for human.key">
     <div class="modal-actions">
       <button id="passCancel">Cancel</button>
@@ -316,12 +357,15 @@ tr.diff-same td{color:var(--text-muted)}
 </div>
 
 <div id="offlineModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="offlineModalTitle">
-  <div class="modal-card" style="width:560px">
+  <div class="modal-card" style="width:580px">
     <h3 id="offlineModalTitle">Off-Host Human Approval Signature</h3>
-    <p id="offlineModalDesc">Copy the unsigned approval JSON below, sign it on your trusted machine with <code>ddp approve --sign - --key ~/.ddp/human.key</code>, and paste the signed JSON back.</p>
-    <div id="offlineError" class="modal-err"></div>
-    <textarea id="offlineReqJson" readonly rows="6"></textarea>
-    <textarea id="offlineSignedJson" rows="6" placeholder="Paste SignedApproval JSON here..."></textarea>
+    <p id="offlineModalDesc">Copy the unsigned approval JSON below, sign it on your trusted machine, and paste the signed JSON back.</p>
+    <code class="modal-cmd">ddp approve --sign - --key ~/.ddp/human.key</code>
+    <div id="offlineError" class="modal-err" role="alert"></div>
+    <label class="modal-label" for="offlineReqJson">1. Unsigned Approval Request (read-only)</label>
+    <textarea id="offlineReqJson" readonly rows="8" aria-label="Unsigned Approval Request JSON"></textarea>
+    <label class="modal-label" for="offlineSignedJson">2. SignedApproval JSON (paste here)</label>
+    <textarea id="offlineSignedJson" rows="6" aria-label="SignedApproval JSON input" placeholder="Paste SignedApproval JSON here..."></textarea>
     <div class="modal-actions">
       <button id="offlineCopy">Copy Request</button>
       <button id="offlineCancel">Cancel</button>
@@ -337,19 +381,134 @@ let DATA = null;
 let SELECTED_SEQ = null;
 let DIFF_A = null;
 let DIFF_B = null;
+let DIFF_CHANGES_ONLY = false;
+let HIDE_LOGS = false;
 let PENDING_DECISION = null;
 let ACTIVE_TAB = 'inspector';
+let AUTO_SELECTED = false;
+let LOAD_SEQ = 0;
+let ACTIVE_BLOB_REQ = 0;
+let IN_FLIGHT_APPROVAL = false;
+let LAST_GRAPH_SIG = null;
+let LAST_DIFF_SIG = null;
+let CONFIRM_GATE_KEY = null;
+let CONFIRM_TIMER = null;
 
-async function load() {
-  const r = await fetch('/api/graph');
-  DATA = await r.json();
+function showBanner(msg) {
+  const el = document.getElementById('uiBanner');
+  const tx = document.getElementById('uiBannerText');
+  tx.textContent = msg;
+  el.classList.remove('hidden');
+}
+
+function hideBanner() {
+  document.getElementById('uiBanner').classList.add('hidden');
+}
+
+function copyText(text, triggerEl, okLabel) {
+  if (!text) return;
+  const finish = () => {
+    if (!triggerEl) return;
+    const orig = triggerEl.dataset.origText || triggerEl.textContent;
+    triggerEl.dataset.origText = orig;
+    triggerEl.textContent = okLabel || 'Copied!';
+    clearTimeout(triggerEl._copyTimer);
+    triggerEl._copyTimer = setTimeout(() => {
+      triggerEl.textContent = triggerEl.dataset.origText || orig;
+    }, 1200);
+  };
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).then(finish).catch(() => fallbackCopy(text, finish));
+  } else {
+    fallbackCopy(text, finish);
+  }
+}
+
+function fallbackCopy(text, onDone) {
+  const ta = document.createElement('textarea');
+  ta.value = text;
+  ta.style.position = 'fixed';
+  ta.style.left = '-9999px';
+  document.body.appendChild(ta);
+  ta.select();
+  try {
+    document.execCommand('copy');
+    if (onDone) onDone();
+  } catch (e) {
+    showBanner('Clipboard copy unavailable in this browser context.');
+  }
+  document.body.removeChild(ta);
+}
+
+async function parseJsonSafe(r) {
+  const txt = await r.text();
+  try {
+    return JSON.parse(txt);
+  } catch (_) {
+    return { error: txt || `HTTP ${r.status}` };
+  }
+}
+
+function graphSignature(d) {
+  if (!d) return '';
+  const nodes = d.nodes || [];
+  const gates = (d.gates || []).map(g => `${g.seq}:${g.status}`).join(',');
+  return `${d.head_seq ?? ''}|${nodes.length}|${d.verified}|${d.read_only}|${d.export_mode}|${d.human_key_mode}|${d.human_key_encrypted}|${gates}`;
+}
+
+async function load(forceRender = false) {
+  const my = ++LOAD_SEQ;
+  let r;
+  try {
+    r = await fetch('/api/graph');
+  } catch (e) {
+    showBanner('Connection lost while fetching graph: ' + (e && e.message ? e.message : String(e)));
+    return;
+  }
+  if (my !== LOAD_SEQ) return;
+  const parsed = await parseJsonSafe(r);
+  if (my !== LOAD_SEQ) return;
+  if (!r.ok) {
+    showBanner(parsed.error || `Failed to load graph (HTTP ${r.status})`);
+    return;
+  }
+  const sig = graphSignature(parsed);
+  const changed = forceRender || sig !== LAST_GRAPH_SIG;
+  DATA = parsed;
+  LAST_GRAPH_SIG = sig;
+
+  if (!AUTO_SELECTED && SELECTED_SEQ === null && (DATA.nodes || []).length > 0) {
+    const firstPending = (DATA.gates || []).find(g => g.status === 'pending');
+    const nodes = DATA.nodes || [];
+    SELECTED_SEQ = firstPending ? firstPending.seq : nodes[nodes.length - 1].seq;
+    AUTO_SELECTED = true;
+    updateHeaderBadges();
+    render(true);
+    const n = nodes.find(x => x.seq === SELECTED_SEQ);
+    if (n) showInspector(n, false);
+    return;
+  }
+
+  if (!changed) return;
   updateHeaderBadges();
-  render();
+  render(false);
   if (SELECTED_SEQ !== null) {
     const n = (DATA.nodes || []).find(x => x.seq === SELECTED_SEQ);
-    if (n) showInspector(n);
+    if (n) showInspector(n, true);
   }
-  if (ACTIVE_TAB === 'diff') renderDiff();
+  if (ACTIVE_TAB === 'diff') renderDiff(false);
+
+  if (PENDING_DECISION) {
+    const stillPending = (DATA.gates || []).some(g => g.scope === PENDING_DECISION.scope && g.status === 'pending');
+    if (!stillPending) {
+      if (!document.getElementById('passModal').classList.contains('hidden')) {
+        document.getElementById('passError').textContent = 'Note: this gate is no longer pending.';
+      }
+      if (!document.getElementById('offlineModal').classList.contains('hidden')) {
+        document.getElementById('offlineError').textContent = 'Note: this gate is no longer pending.';
+      }
+    }
+  }
 }
 
 function shortId(s, head = 8, tail = 4) {
@@ -357,6 +516,18 @@ function shortId(s, head = 8, tail = 4) {
   const str = String(s);
   if (str.length <= head + tail + 2) return str;
   return `${str.slice(0, head)}…${str.slice(-tail)}`;
+}
+
+function shortDagLabel(raw, maxLen) {
+  const s = String(raw || '');
+  if (s.length <= maxLen) return s;
+  const slash = s.lastIndexOf('/');
+  if (slash >= 0 && slash < s.length - 1) {
+    const base = s.slice(slash + 1);
+    if (base.length <= maxLen - 2) return '…/' + base;
+    return '…' + base.slice(-(maxLen - 1));
+  }
+  return s.slice(0, maxLen - 1) + '…';
 }
 
 function updateHeaderBadges() {
@@ -372,7 +543,9 @@ function updateHeaderBadges() {
   }
   const cid = DATA.chain_id || 'unknown';
   const cb = document.getElementById('chainIdBadge');
-  cb.textContent = shortId(cid, 10, 4);
+  const shortCid = shortId(cid, 10, 4);
+  cb.textContent = shortCid;
+  cb.dataset.origText = shortCid;
   cb.title = `Chain ID: ${cid} (click to copy)`;
   const mb = document.getElementById('modeBadge');
   mb.textContent = DATA.read_only ? `read-only · ${DATA.export_mode || 'bundle'}` : 'runtime';
@@ -416,7 +589,7 @@ function nodeAccent(n, gMap) {
   if (n.op === 'submit') return '#5b8def';
   if (n.op === 'register') return '#8c7ae6';
   if (n.op === 'deliver') return '#2ea89a';
-  return '#5c6476';
+  return '#7c869d';
 }
 
 function nodeLabel(n) {
@@ -464,11 +637,22 @@ function computeAncestorsAndDescendants(seq) {
   return { incoming, outgoing };
 }
 
-function renderDagSvg(hlInfo) {
+function renderDagSvg(hlInfo, scrollToSelected) {
   const svg = document.getElementById('dagSvg');
   svg.replaceChildren();
   const nodes = (DATA && DATA.nodes) || [];
-  if (!nodes.length) return;
+  if (!nodes.length) {
+    svg.setAttribute('viewBox', '0 0 440 160');
+    svg.setAttribute('width', '440');
+    svg.setAttribute('height', '160');
+    const empty = svgEl('text', {
+      x: 220, y: 84, 'text-anchor': 'middle', fill: '#98a1b5',
+      style: 'font-family:var(--sans);font-size:12px'
+    });
+    empty.textContent = 'No records yet';
+    svg.appendChild(empty);
+    return;
+  }
 
   const depth = new Map();
   const sorted = [...nodes].sort((a, b) => a.seq - b.seq);
@@ -486,9 +670,9 @@ function renderDagSvg(hlInfo) {
     cols.get(d).push(n);
   }
 
-  const nodeW = 136;
-  const nodeH = 42;
-  const colGap = 36;
+  const nodeW = 168;
+  const nodeH = 44;
+  const colGap = 28;
   const rowGap = 14;
   const padX = 18;
   const padY = 18;
@@ -504,9 +688,9 @@ function renderDagSvg(hlInfo) {
   svg.setAttribute('height', String(height));
 
   const defs = svgEl('defs');
-  for (const [id, color] of [['arrow-def', '#384154'], ['arrow-in', '#67a9f5'], ['arrow-out', '#e09f4a']]) {
+  for (const [id, color] of [['arrow-def', '#3c465b'], ['arrow-in', '#67a9f5'], ['arrow-out', '#e09f4a']]) {
     const mk = svgEl('marker', {
-      id, viewBox: '0 0 10 10', refX: 9, refY: 5, markerWidth: 5.5, markerHeight: 5.5, orient: 'auto-start-reverse'
+      id, viewBox: '0 0 10 10', refX: 10, refY: 5, markerWidth: 5.5, markerHeight: 5.5, orient: 'auto-start-reverse'
     });
     mk.appendChild(svgEl('path', { d: 'M 0 1 L 10 5 L 0 9 z', fill: color }));
     defs.appendChild(mk);
@@ -518,6 +702,10 @@ function renderDagSvg(hlInfo) {
   const textClip = svgEl('clipPath', { id: 'dag-text-clip' });
   textClip.appendChild(svgEl('rect', { x: 8, y: 0, width: nodeW - 14, height: nodeH }));
   defs.appendChild(textClip);
+
+  const titleClip = svgEl('clipPath', { id: 'dag-title-gate-clip' });
+  titleClip.appendChild(svgEl('rect', { x: 8, y: 0, width: nodeW - 72, height: 22 }));
+  defs.appendChild(titleClip);
   svg.appendChild(defs);
 
   const pos = new Map();
@@ -541,9 +729,9 @@ function renderDagSvg(hlInfo) {
       if (!src) continue;
       const x1 = src.x + nodeW;
       const y1 = src.y + nodeH / 2;
-      const x2 = target.x;
+      const x2 = target.x - 1;
       const y2 = target.y + nodeH / 2;
-      const dx = Math.max(20, (x2 - x1) * 0.5);
+      const dx = Math.max(16, (x2 - x1) * 0.5);
       const dStr = `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`;
       let cls = 'dag-edge';
       let marker = 'url(#arrow-def)';
@@ -587,17 +775,29 @@ function renderDagSvg(hlInfo) {
 
     const tg = svgEl('g', { 'clip-path': 'url(#dag-text-clip)' });
     const gs = gMap.get(n.seq);
-    const t1 = svgEl('text', { x: 10, y: 16 });
+    const abTag = (DIFF_A === n.seq && DIFF_B === n.seq) ? 'A/B'
+      : (DIFF_A === n.seq ? 'A' : (DIFF_B === n.seq ? 'B' : null));
+    const hasRightTag = Boolean(gs || abTag);
+
+    const t1 = svgEl('text', {
+      x: 10, y: 17,
+      ...(hasRightTag ? { 'clip-path': 'url(#dag-title-gate-clip)' } : {})
+    });
     t1.textContent = `#${n.seq} ${n.op}`;
     tg.appendChild(t1);
+
     if (gs) {
-      const gt = svgEl('text', { x: nodeW - 8, y: 16, 'text-anchor': 'end', class: 'gate-tag', fill: accent });
+      const gt = svgEl('text', { x: nodeW - 8, y: 17, 'text-anchor': 'end', class: 'gate-tag', fill: accent });
       gt.textContent = gs === 'pending' ? 'GATE' : gs.toUpperCase();
       tg.appendChild(gt);
+    } else if (abTag) {
+      const at = svgEl('text', { x: nodeW - 8, y: 17, 'text-anchor': 'end', class: 'ab-tag' });
+      at.textContent = abTag;
+      tg.appendChild(at);
     }
-    const t2 = svgEl('text', { x: 10, y: 32, class: 'sub' });
-    const rawLbl = nodeLabel(n);
-    t2.textContent = rawLbl.length > 17 ? rawLbl.slice(0, 16) + '…' : rawLbl;
+
+    const t2 = svgEl('text', { x: 10, y: 33, class: 'sub' });
+    t2.textContent = shortDagLabel(nodeLabel(n), 22);
     tg.appendChild(t2);
     g.appendChild(tg);
     g.addEventListener('click', () => selectNode(n.seq));
@@ -605,7 +805,7 @@ function renderDagSvg(hlInfo) {
   }
   svg.appendChild(nodesLayer);
 
-  if (SELECTED_SEQ !== null && pos.has(SELECTED_SEQ)) {
+  if (scrollToSelected && SELECTED_SEQ !== null && pos.has(SELECTED_SEQ)) {
     const wrap = document.getElementById('dagWrap');
     const p = pos.get(SELECTED_SEQ);
     if (wrap) {
@@ -622,21 +822,30 @@ function renderDagSvg(hlInfo) {
 }
 
 function selectNode(seq) {
+  const same = SELECTED_SEQ === seq;
   SELECTED_SEQ = seq;
-  const n = (DATA.nodes || []).find(x => x.seq === seq);
+  const n = (DATA && DATA.nodes || []).find(x => x.seq === seq);
   if (!n) return;
-  render();
+  render(true);
+  const selRow = document.querySelector('#nodes .node.sel');
+  if (selRow && selRow.scrollIntoView) {
+    selRow.scrollIntoView({ block: 'nearest' });
+  }
   setTab('inspector');
-  showInspector(n);
+  showInspector(n, same);
 }
 
 function setTab(tab) {
   ACTIVE_TAB = tab;
-  document.getElementById('tabInspector').classList.toggle('active', tab === 'inspector');
-  document.getElementById('tabDiff').classList.toggle('active', tab === 'diff');
+  const tInsp = document.getElementById('tabInspector');
+  const tDiff = document.getElementById('tabDiff');
+  tInsp.classList.toggle('active', tab === 'inspector');
+  tInsp.setAttribute('aria-selected', String(tab === 'inspector'));
+  tDiff.classList.toggle('active', tab === 'diff');
+  tDiff.setAttribute('aria-selected', String(tab === 'diff'));
   document.getElementById('inspectorPane').classList.toggle('hidden', tab !== 'inspector');
   document.getElementById('diffPane').classList.toggle('hidden', tab !== 'diff');
-  if (tab === 'diff') renderDiff();
+  if (tab === 'diff') renderDiff(true);
 }
 
 function updateABChips() {
@@ -648,10 +857,15 @@ function setDiffSlot(slot, seq) {
   if (slot === 'A') DIFF_A = seq;
   else DIFF_B = seq;
   updateABChips();
+  render(false);
+  if (SELECTED_SEQ !== null) {
+    const cur = (DATA && DATA.nodes || []).find(x => x.seq === SELECTED_SEQ);
+    if (cur) showInspector(cur, true);
+  }
   if (DIFF_A !== null && DIFF_B !== null) {
     setTab('diff');
   } else if (ACTIVE_TAB === 'diff') {
-    renderDiff();
+    renderDiff(true);
   }
 }
 
@@ -670,7 +884,7 @@ function appendKv(grid, key, valNodeOrText, mono) {
   grid.appendChild(v);
 }
 
-function showInspector(n) {
+function showInspector(n, preservePreview = false) {
   document.getElementById('inspectorEmpty').classList.add('hidden');
   document.getElementById('inspectorBody').classList.remove('hidden');
 
@@ -695,10 +909,12 @@ function showInspector(n) {
   const btnA = document.createElement('button');
   btnA.className = 'mini' + (DIFF_A === n.seq ? ' active' : '');
   btnA.textContent = 'Set A';
+  btnA.setAttribute('aria-label', `Set node #${n.seq} as Compare A`);
   btnA.addEventListener('click', () => setDiffSlot('A', n.seq));
   const btnB = document.createElement('button');
   btnB.className = 'mini' + (DIFF_B === n.seq ? ' active' : '');
   btnB.textContent = 'Set B';
+  btnB.setAttribute('aria-label', `Set node #${n.seq} as Compare B`);
   btnB.addEventListener('click', () => setDiffSlot('B', n.seq));
   act.appendChild(btnA);
   act.appendChild(document.createTextNode(' '));
@@ -707,13 +923,14 @@ function showInspector(n) {
   const meta = document.getElementById('inspectorMeta');
   meta.replaceChildren();
   const item = n.body && n.body.item;
+  const hasInst = Boolean(n.body && n.body.meta && n.body.meta.instructions);
   if (item && item.name) {
     const extra = item.size !== undefined ? ` (${item.size} B)` : '';
     appendKv(meta, 'artifact', `${item.name}${extra}`, false);
-  } else {
+  } else if (!hasInst) {
     appendKv(meta, 'label', nodeLabel(n), false);
   }
-  if (n.body && n.body.meta && n.body.meta.instructions) {
+  if (hasInst) {
     appendKv(meta, 'gate', String(n.body.meta.instructions), false);
   }
   const refs = n.refs || [];
@@ -723,13 +940,33 @@ function showInspector(n) {
       const chip = document.createElement('span');
       chip.className = 'ref-chip';
       chip.textContent = `#${r}`;
+      chip.setAttribute('tabindex', '0');
+      chip.setAttribute('role', 'button');
       chip.addEventListener('click', () => selectNode(r));
+      chip.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); selectNode(r); } });
       refWrap.appendChild(chip);
     }
     appendKv(meta, 'refs', refWrap, false);
   } else {
     appendKv(meta, 'refs', 'none (root)', true);
   }
+
+  const directChildren = (DATA && DATA.nodes || []).filter(x => (x.refs || []).includes(n.seq)).map(x => x.seq);
+  if (directChildren.length) {
+    const chWrap = document.createElement('div');
+    for (const c of directChildren) {
+      const chip = document.createElement('span');
+      chip.className = 'ref-chip out';
+      chip.textContent = `#${c}`;
+      chip.setAttribute('tabindex', '0');
+      chip.setAttribute('role', 'button');
+      chip.addEventListener('click', () => selectNode(c));
+      chip.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); selectNode(c); } });
+      chWrap.appendChild(chip);
+    }
+    appendKv(meta, 'children', chWrap, false);
+  }
+
   const scopeVal = n.scope ?? (n.body && n.body.scope);
   if (scopeVal) {
     const s = document.createElement('span');
@@ -750,9 +987,17 @@ function showInspector(n) {
     appendKv(meta, 'item_hash', s, true);
   }
 
-  document.getElementById('detail').textContent = JSON.stringify(n, null, 2);
+  const serialized = JSON.stringify(n, null, 2);
+  const detailEl = document.getElementById('detail');
+  if (detailEl.textContent !== serialized) {
+    detailEl.textContent = serialized;
+  }
 
   const pv = document.getElementById('blobPreview');
+  if (preservePreview && pv.dataset.seq === String(n.seq)) {
+    return;
+  }
+  pv.dataset.seq = String(n.seq);
   pv.replaceChildren();
   const hashes = [];
   if (item && item.hash && !item.external) {
@@ -768,6 +1013,7 @@ function showInspector(n) {
       const b = document.createElement('button');
       b.className = 'mini';
       b.textContent = h.label;
+      b.title = h.label;
       b.addEventListener('click', () => loadBlobPreview(h.hash));
       hdr.appendChild(b);
     }
@@ -779,6 +1025,7 @@ function showInspector(n) {
 }
 
 async function loadBlobPreview(hash) {
+  const my = ++ACTIVE_BLOB_REQ;
   const box = document.getElementById('blobPreviewBox');
   if (!box) return;
   box.replaceChildren();
@@ -788,11 +1035,25 @@ async function loadBlobPreview(hash) {
   title.style.fontSize = '11px';
   title.style.fontFamily = 'var(--mono)';
   title.style.color = 'var(--text-muted)';
-  title.textContent = `Blob ${hash}`;
+  title.style.overflowWrap = 'anywhere';
+  title.textContent = `Blob ${hash} — loading…`;
   wrap.appendChild(title);
   box.appendChild(wrap);
 
-  const r = await fetch(`/api/blob/${encodeURIComponent(hash)}`);
+  let r;
+  try {
+    r = await fetch(`/api/blob/${encodeURIComponent(hash)}`);
+  } catch (e) {
+    if (my !== ACTIVE_BLOB_REQ) return;
+    title.textContent = `Blob ${hash}`;
+    const err = document.createElement('pre');
+    err.textContent = 'Failed to fetch blob: ' + (e && e.message ? e.message : String(e));
+    wrap.appendChild(err);
+    return;
+  }
+  if (my !== ACTIVE_BLOB_REQ) return;
+  title.textContent = `Blob ${hash}`;
+
   const ctype = (r.headers.get('content-type') || '').toLowerCase();
   const truncated = r.headers.get('x-ddp-truncated') === 'true';
   const origSize = r.headers.get('x-ddp-original-size');
@@ -800,6 +1061,7 @@ async function loadBlobPreview(hash) {
   if (!r.ok) {
     const err = document.createElement('pre');
     err.textContent = await r.text();
+    if (my !== ACTIVE_BLOB_REQ) return;
     wrap.appendChild(err);
     return;
   }
@@ -818,11 +1080,13 @@ async function loadBlobPreview(hash) {
     wrap.appendChild(img);
   } else if (ctype.startsWith('application/json') || ctype.startsWith('text/plain')) {
     const txt = await r.text();
+    if (my !== ACTIVE_BLOB_REQ) return;
     const pre = document.createElement('pre');
     pre.textContent = txt;
     wrap.appendChild(pre);
   } else {
     const buf = await r.arrayBuffer();
+    if (my !== ACTIVE_BLOB_REQ) return;
     const pre = document.createElement('pre');
     pre.textContent = `Binary blob (${ctype || 'application/octet-stream'}, ${buf.byteLength} bytes) — preview disabled.`;
     wrap.appendChild(pre);
@@ -835,21 +1099,65 @@ function formatVal(v) {
   return JSON.stringify(v, null, 2);
 }
 
-function renderDiff() {
+function renderDiff(force = true) {
   const sum = document.getElementById('diffSummary');
   const content = document.getElementById('diffContent');
-  content.replaceChildren();
+  const toggleBtn = document.getElementById('btnDiffChangesOnly');
+
   if (!DATA || DIFF_A === null || DIFF_B === null) {
+    LAST_DIFF_SIG = null;
+    toggleBtn.classList.add('hidden');
+    content.replaceChildren();
     sum.textContent = 'Select both Node A and Node B to view a side-by-side diff.';
     return;
   }
   const a = (DATA.nodes || []).find(x => x.seq === DIFF_A);
   const b = (DATA.nodes || []).find(x => x.seq === DIFF_B);
   if (!a || !b) {
+    LAST_DIFF_SIG = null;
+    toggleBtn.classList.add('hidden');
+    content.replaceChildren();
     sum.textContent = 'One of the selected nodes is no longer present.';
     return;
   }
-  sum.textContent = `Comparing #${a.seq} (${a.op}) vs #${b.seq} (${b.op})`;
+
+  const diffSig = `${a.seq}:${a.body_hash}|${b.seq}:${b.body_hash}|${DIFF_CHANGES_ONLY}`;
+  if (!force && diffSig === LAST_DIFF_SIG) return;
+  LAST_DIFF_SIG = diffSig;
+
+  toggleBtn.classList.remove('hidden');
+  toggleBtn.classList.toggle('active', DIFF_CHANGES_ONLY);
+  content.replaceChildren();
+
+  const rows = [];
+  const collect = (field, va, vb) => {
+    let st = 'same';
+    let cls = 'diff-same';
+    if (va === undefined && vb !== undefined) { st = 'added'; cls = 'diff-added'; }
+    else if (va !== undefined && vb === undefined) { st = 'removed'; cls = 'diff-removed'; }
+    else if (JSON.stringify(va) !== JSON.stringify(vb)) { st = 'changed'; cls = 'diff-changed'; }
+    rows.push({ field, sa: formatVal(va), sb: formatVal(vb), st, cls });
+  };
+
+  collect('seq', a.seq, b.seq);
+  collect('kind (op)', a.op, b.op);
+  collect('writer_role', a.writer_role, b.writer_role);
+  collect('scope', a.scope ?? (a.body && a.body.scope), b.scope ?? (b.body && b.body.scope));
+  collect('refs', a.refs, b.refs);
+  collect('outputs / body_hash', a.body_hash, b.body_hash);
+  collect('outputs / item_hash', a.item_hash ?? undefined, b.item_hash ?? undefined);
+
+  const keys = new Set([
+    ...Object.keys(a.body || {}),
+    ...Object.keys(b.body || {}),
+  ]);
+  for (const k of [...keys].sort()) {
+    collect(`body.${k}`, a.body ? a.body[k] : undefined, b.body ? b.body[k] : undefined);
+  }
+
+  const visible = DIFF_CHANGES_ONLY ? rows.filter(r => r.st !== 'same') : rows;
+  const changedCount = rows.filter(r => r.st !== 'same').length;
+  sum.textContent = `Comparing #${a.seq} (${a.op}) vs #${b.seq} (${b.op}) — ${changedCount}/${rows.length} fields differ`;
 
   const tbl = document.createElement('table');
   tbl.className = 'diff';
@@ -864,77 +1172,106 @@ function renderDiff() {
   tbl.appendChild(thead);
 
   const tbody = document.createElement('tbody');
-  const addRow = (field, va, vb) => {
-    const sa = formatVal(va);
-    const sb = formatVal(vb);
-    let st = 'same';
-    let cls = 'diff-same';
-    if (va === undefined && vb !== undefined) { st = 'added'; cls = 'diff-added'; }
-    else if (va !== undefined && vb === undefined) { st = 'removed'; cls = 'diff-removed'; }
-    else if (JSON.stringify(va) !== JSON.stringify(vb)) { st = 'changed'; cls = 'diff-changed'; }
+  for (const r of visible) {
     const tr = document.createElement('tr');
-    tr.className = cls;
-    for (const txt of [field, sa, sb, st]) {
+    tr.className = r.cls;
+    for (const txt of [r.field, r.sa, r.sb, r.st]) {
       const td = document.createElement('td');
       td.textContent = txt;
       tr.appendChild(td);
     }
     tbody.appendChild(tr);
-  };
-
-  addRow('seq', a.seq, b.seq);
-  addRow('kind (op)', a.op, b.op);
-  addRow('writer_role', a.writer_role, b.writer_role);
-  addRow('scope', a.scope ?? (a.body && a.body.scope), b.scope ?? (b.body && b.body.scope));
-  addRow('refs', a.refs, b.refs);
-  addRow('outputs / body_hash', a.body_hash, b.body_hash);
-  addRow('outputs / item_hash', a.item_hash ?? undefined, b.item_hash ?? undefined);
-
-  const keys = new Set([
-    ...Object.keys(a.body || {}),
-    ...Object.keys(b.body || {}),
-  ]);
-  for (const k of [...keys].sort()) {
-    addRow(`body.${k}`, a.body ? a.body[k] : undefined, b.body ? b.body[k] : undefined);
   }
-
   tbl.appendChild(tbody);
   content.appendChild(tbl);
 }
 
-function render() {
+function handleGateButtonClick(g, decision, btnEl) {
+  if (IN_FLIGHT_APPROVAL) return;
+  const needsModal = DATA && (DATA.human_key_mode === 'offline-external' || DATA.human_key_encrypted);
+  if (needsModal) {
+    decide(g.scope, decision, undefined, btnEl);
+    return;
+  }
+  const key = `${g.scope}:${decision}`;
+  if (CONFIRM_GATE_KEY !== key) {
+    CONFIRM_GATE_KEY = key;
+    clearTimeout(CONFIRM_TIMER);
+    selectNode(g.seq);
+    btnEl.classList.add('confirming');
+    btnEl.textContent = decision === 'approved' ? 'Confirm Approve?' : 'Confirm Reject?';
+    CONFIRM_TIMER = setTimeout(() => {
+      if (CONFIRM_GATE_KEY === key) {
+        CONFIRM_GATE_KEY = null;
+        render(false);
+      }
+    }, 4500);
+    return;
+  }
+  CONFIRM_GATE_KEY = null;
+  clearTimeout(CONFIRM_TIMER);
+  decide(g.scope, decision, undefined, btnEl);
+}
+
+function visibleNodesList() {
+  const all = (DATA && DATA.nodes) || [];
+  return HIDE_LOGS ? all.filter(n => !isLogNode(n)) : all;
+}
+
+function render(scrollToSelected = false) {
   const hlInfo = computeAncestorsAndDescendants(SELECTED_SEQ);
-  renderDagSvg(hlInfo);
+  renderDagSvg(hlInfo, scrollToSelected);
 
   const gEl = document.getElementById('gates');
   gEl.replaceChildren();
-  for (const g of DATA.gates || []) {
+  for (const g of (DATA && DATA.gates) || []) {
     if (g.status === 'pending') {
       const d = document.createElement('div');
       d.className = 'gate-banner';
       const info = document.createElement('div');
       info.className = 'gate-info';
+      info.setAttribute('tabindex', '0');
+      info.setAttribute('role', 'button');
+      info.title = `Inspect Gate #${g.seq} and its causal inputs`;
+      info.addEventListener('click', () => selectNode(g.seq));
+      info.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); selectNode(g.seq); }
+      });
+
+      const top = document.createElement('div');
+      top.className = 'gate-top';
       const b = document.createElement('span');
       b.className = 'gate-title';
       b.textContent = `Gate #${g.seq}`;
-      info.appendChild(b);
-      info.appendChild(makeBadge(g.status, 'gate-pending'));
-      const inst = document.createElement('span');
-      inst.className = 'gate-inst';
-      inst.textContent = g.instructions || '';
-      info.appendChild(inst);
+      top.appendChild(b);
+      top.appendChild(makeBadge(g.status, 'gate-pending'));
+      info.appendChild(top);
+
+      if (g.instructions) {
+        const inst = document.createElement('span');
+        inst.className = 'gate-inst';
+        inst.textContent = g.instructions;
+        info.appendChild(inst);
+      }
       d.appendChild(info);
+
       if (!DATA.read_only) {
         const btns = document.createElement('div');
         btns.className = 'gate-btns';
         const appBtn = document.createElement('button');
         appBtn.className = 'approve';
-        appBtn.textContent = 'Approve';
-        appBtn.addEventListener('click', () => decide(g.scope, 'approved'));
+        appBtn.disabled = IN_FLIGHT_APPROVAL;
+        appBtn.textContent = CONFIRM_GATE_KEY === `${g.scope}:approved` ? 'Confirm Approve?' : 'Approve';
+        if (CONFIRM_GATE_KEY === `${g.scope}:approved`) appBtn.classList.add('confirming');
+        appBtn.addEventListener('click', (e) => { e.stopPropagation(); handleGateButtonClick(g, 'approved', appBtn); });
+
         const rejBtn = document.createElement('button');
         rejBtn.className = 'reject';
-        rejBtn.textContent = 'Reject';
-        rejBtn.addEventListener('click', () => decide(g.scope, 'rejected'));
+        rejBtn.disabled = IN_FLIGHT_APPROVAL;
+        rejBtn.textContent = CONFIRM_GATE_KEY === `${g.scope}:rejected` ? 'Confirm Reject?' : 'Reject';
+        if (CONFIRM_GATE_KEY === `${g.scope}:rejected`) rejBtn.classList.add('confirming');
+        rejBtn.addEventListener('click', (e) => { e.stopPropagation(); handleGateButtonClick(g, 'rejected', rejBtn); });
+
         btns.appendChild(appBtn);
         btns.appendChild(rejBtn);
         d.appendChild(btns);
@@ -944,11 +1281,22 @@ function render() {
   }
 
   const gMap = gateStatusMap();
-  const nodesList = DATA.nodes || [];
+  const allNodes = (DATA && DATA.nodes) || [];
+  const nodesList = visibleNodesList();
   const cntEl = document.getElementById('nodeCountLabel');
-  if (cntEl) cntEl.textContent = `${nodesList.length} records`;
+  if (cntEl) {
+    cntEl.textContent = HIDE_LOGS && nodesList.length !== allNodes.length
+      ? `${nodesList.length}/${allNodes.length} records`
+      : `${allNodes.length} records`;
+  }
+  const hideBtn = document.getElementById('btnHideLogs');
+  if (hideBtn) {
+    hideBtn.classList.toggle('active', HIDE_LOGS);
+    hideBtn.textContent = HIDE_LOGS ? 'Show logs' : 'Hide logs';
+  }
 
   const nEl = document.getElementById('nodes');
+  const prevScrollTop = nEl.scrollTop;
   nEl.replaceChildren();
   for (const n of nodesList) {
     const d = document.createElement('div');
@@ -959,6 +1307,11 @@ function render() {
     if (isLogNode(n)) cls += ' is-log';
     d.className = cls;
     d.style.borderLeftColor = nodeAccent(n, gMap);
+    d.setAttribute('tabindex', '0');
+    d.addEventListener('click', () => selectNode(n.seq));
+    d.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); selectNode(n.seq); }
+    });
 
     const row = document.createElement('div');
     row.className = 'node-row';
@@ -989,17 +1342,17 @@ function render() {
     sRole.textContent = String(n.writer_role || '');
     left.appendChild(sRole);
 
-    left.addEventListener('click', () => selectNode(n.seq));
-
     const actions = document.createElement('div');
     actions.className = 'node-actions';
     const bA = document.createElement('button');
     bA.className = 'mini' + (DIFF_A === n.seq ? ' active' : '');
     bA.textContent = 'A';
+    bA.setAttribute('aria-label', `Set #${n.seq} as Compare A`);
     bA.addEventListener('click', (e) => { e.stopPropagation(); setDiffSlot('A', n.seq); });
     const bB = document.createElement('button');
     bB.className = 'mini' + (DIFF_B === n.seq ? ' active' : '');
     bB.textContent = 'B';
+    bB.setAttribute('aria-label', `Set #${n.seq} as Compare B`);
     bB.addEventListener('click', (e) => { e.stopPropagation(); setDiffSlot('B', n.seq); });
     actions.appendChild(bA);
     actions.appendChild(bB);
@@ -1009,13 +1362,22 @@ function render() {
     d.appendChild(row);
     nEl.appendChild(d);
   }
+  if (!scrollToSelected) {
+    nEl.scrollTop = prevScrollTop;
+  }
   updateABChips();
+}
+
+function gateByScope(scope) {
+  return ((DATA && DATA.gates) || []).find(g => g.scope === scope) || null;
 }
 
 function openPassModal(scope, decision, errMsg) {
   PENDING_DECISION = { scope, decision };
+  const g = gateByScope(scope);
+  const tag = g ? `Gate #${g.seq}` : `scope ${shortId(scope, 8, 4)}`;
   document.getElementById('passModalDesc').textContent =
-    `Enter passphrase for human.key to mark gate as "${decision}". Never persisted in localStorage/sessionStorage.`;
+    `Enter passphrase for human.key to mark ${tag} as "${decision}". Never persisted in browser storage.`;
   document.getElementById('passError').textContent = errMsg || '';
   const inp = document.getElementById('passInput');
   inp.value = '';
@@ -1031,6 +1393,7 @@ function closePassModal() {
 }
 
 function closeOfflineModal() {
+  PENDING_DECISION = null;
   document.getElementById('offlineError').textContent = '';
   document.getElementById('offlineReqJson').value = '';
   document.getElementById('offlineSignedJson').value = '';
@@ -1038,23 +1401,40 @@ function closeOfflineModal() {
 }
 
 async function openOfflineModal(scope, decision) {
-  const r = await fetch('/api/approve/prepare', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'X-DDP-Token': TOKEN },
-    body: JSON.stringify({ scope, decision })
-  });
-  const j = await r.json();
-  if (!r.ok) {
-    alert(j.error || 'failed to prepare approval request');
-    return;
+  IN_FLIGHT_APPROVAL = true;
+  render(false);
+  try {
+    const r = await fetch('/api/approve/prepare', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-DDP-Token': TOKEN },
+      body: JSON.stringify({ scope, decision })
+    });
+    const j = await parseJsonSafe(r);
+    if (!r.ok) {
+      showBanner(j.error || 'Failed to prepare approval request');
+      return;
+    }
+    PENDING_DECISION = { scope, decision };
+    const g = gateByScope(scope);
+    const tag = g ? `Gate #${g.seq}` : `scope ${shortId(scope, 8, 4)}`;
+    document.getElementById('offlineModalTitle').textContent = `Off-Host Signature — ${tag} (${decision})`;
+    document.getElementById('offlineModalDesc').textContent =
+      `Copy the unsigned approval JSON for ${tag} ("${decision}"), sign it on your trusted machine, and paste the SignedApproval JSON below.`;
+    document.getElementById('offlineError').textContent = '';
+    document.getElementById('offlineReqJson').value = JSON.stringify(j, null, 2);
+    document.getElementById('offlineSignedJson').value = '';
+    document.getElementById('offlineModal').classList.remove('hidden');
+    document.getElementById('offlineCopy').focus();
+  } catch (e) {
+    showBanner('Network error preparing off-host approval: ' + (e && e.message ? e.message : String(e)));
+  } finally {
+    IN_FLIGHT_APPROVAL = false;
+    render(false);
   }
-  document.getElementById('offlineError').textContent = '';
-  document.getElementById('offlineReqJson').value = JSON.stringify(j, null, 2);
-  document.getElementById('offlineSignedJson').value = '';
-  document.getElementById('offlineModal').classList.remove('hidden');
 }
 
 async function submitOfflineSigned() {
+  if (IN_FLIGHT_APPROVAL) return;
   const raw = document.getElementById('offlineSignedJson').value.trim();
   if (!raw) {
     document.getElementById('offlineError').textContent = 'Paste the SignedApproval JSON first.';
@@ -1067,21 +1447,34 @@ async function submitOfflineSigned() {
     document.getElementById('offlineError').textContent = 'Invalid JSON: ' + e.message;
     return;
   }
-  const r = await fetch('/api/approve/apply-sig', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'X-DDP-Token': TOKEN },
-    body: JSON.stringify(parsed)
-  });
-  const j = await r.json();
-  if (!r.ok) {
-    document.getElementById('offlineError').textContent = j.error || 'failed to apply signature';
-    return;
+  const applyBtn = document.getElementById('offlineApply');
+  IN_FLIGHT_APPROVAL = true;
+  applyBtn.disabled = true;
+  applyBtn.textContent = 'Verifying…';
+  try {
+    const r = await fetch('/api/approve/apply-sig', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-DDP-Token': TOKEN },
+      body: JSON.stringify(parsed)
+    });
+    const j = await parseJsonSafe(r);
+    if (!r.ok) {
+      document.getElementById('offlineError').textContent = j.error || 'Failed to apply signature';
+      return;
+    }
+    closeOfflineModal();
+    load(true);
+  } catch (e) {
+    document.getElementById('offlineError').textContent = 'Network error: ' + (e && e.message ? e.message : String(e));
+  } finally {
+    IN_FLIGHT_APPROVAL = false;
+    applyBtn.disabled = false;
+    applyBtn.textContent = 'Verify & Commit';
   }
-  closeOfflineModal();
-  load();
 }
 
-async function decide(scope, decision, passphrase) {
+async function decide(scope, decision, passphrase, btnEl) {
+  if (IN_FLIGHT_APPROVAL) return;
   if (DATA && DATA.human_key_mode === 'offline-external') {
     await openOfflineModal(scope, decision);
     return;
@@ -1092,28 +1485,68 @@ async function decide(scope, decision, passphrase) {
   }
   const bodyObj = { scope, decision };
   if (passphrase !== undefined) bodyObj.passphrase = passphrase;
-  const r = await fetch('/api/approve', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'X-DDP-Token': TOKEN },
-    body: JSON.stringify(bodyObj)
-  });
-  const j = await r.json();
-  if (!r.ok) {
-    if (j.passphrase_required || j.wrong_passphrase) {
-      openPassModal(scope, decision, j.error || 'Passphrase required');
+
+  const confirmBtn = document.getElementById('passConfirm');
+  IN_FLIGHT_APPROVAL = true;
+  confirmBtn.disabled = true;
+  if (btnEl) {
+    btnEl.disabled = true;
+    btnEl.textContent = 'Submitting…';
+  }
+  try {
+    const r = await fetch('/api/approve', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-DDP-Token': TOKEN },
+      body: JSON.stringify(bodyObj)
+    });
+    const j = await parseJsonSafe(r);
+    if (!r.ok) {
+      if (j.passphrase_required || j.wrong_passphrase) {
+        openPassModal(scope, decision, j.error || 'Passphrase required');
+        return;
+      }
+      if (!document.getElementById('passModal').classList.contains('hidden')) {
+        document.getElementById('passError').textContent = j.error || 'Approval failed';
+      } else {
+        showBanner(j.error || 'Approval failed');
+      }
       return;
     }
-    alert(j.error || 'failed');
-    return;
+    closePassModal();
+    load(true);
+  } catch (e) {
+    const msg = 'Network error submitting decision: ' + (e && e.message ? e.message : String(e));
+    if (!document.getElementById('passModal').classList.contains('hidden')) {
+      document.getElementById('passError').textContent = msg;
+    } else {
+      showBanner(msg);
+    }
+  } finally {
+    IN_FLIGHT_APPROVAL = false;
+    confirmBtn.disabled = false;
+    render(false);
   }
-  closePassModal();
-  load();
 }
 
-document.getElementById('chainIdBadge').addEventListener('click', () => {
-  if (DATA && DATA.chain_id && navigator.clipboard) {
-    navigator.clipboard.writeText(DATA.chain_id).catch(() => {});
+document.getElementById('uiBannerClose').addEventListener('click', hideBanner);
+const chainBadge = document.getElementById('chainIdBadge');
+chainBadge.addEventListener('click', () => {
+  if (DATA && DATA.chain_id) copyText(DATA.chain_id, chainBadge, 'Copied!');
+});
+chainBadge.addEventListener('keydown', (e) => {
+  if ((e.key === 'Enter' || e.key === ' ') && DATA && DATA.chain_id) {
+    e.preventDefault();
+    copyText(DATA.chain_id, chainBadge, 'Copied!');
   }
+});
+
+document.getElementById('btnHideLogs').addEventListener('click', () => {
+  HIDE_LOGS = !HIDE_LOGS;
+  render(false);
+});
+document.getElementById('btnDiffChangesOnly').addEventListener('click', () => {
+  DIFF_CHANGES_ONLY = !DIFF_CHANGES_ONLY;
+  renderDiff(true);
 });
 document.getElementById('tabInspector').addEventListener('click', () => setTab('inspector'));
 document.getElementById('tabDiff').addEventListener('click', () => setTab('diff'));
@@ -1121,17 +1554,27 @@ document.getElementById('btnClearAB').addEventListener('click', () => {
   DIFF_A = null;
   DIFF_B = null;
   updateABChips();
-  render();
-  if (ACTIVE_TAB === 'diff') renderDiff();
+  render(false);
+  if (SELECTED_SEQ !== null) {
+    const cur = (DATA && DATA.nodes || []).find(x => x.seq === SELECTED_SEQ);
+    if (cur) showInspector(cur, true);
+  }
+  if (ACTIVE_TAB === 'diff') renderDiff(true);
 });
+
 document.getElementById('passCancel').addEventListener('click', closePassModal);
 document.getElementById('offlineCancel').addEventListener('click', closeOfflineModal);
+document.getElementById('passModal').addEventListener('click', (e) => {
+  if (e.target === e.currentTarget) closePassModal();
+});
+document.getElementById('offlineModal').addEventListener('click', (e) => {
+  if (e.target === e.currentTarget) closeOfflineModal();
+});
 document.getElementById('offlineApply').addEventListener('click', submitOfflineSigned);
-document.getElementById('offlineCopy').addEventListener('click', () => {
+const offlineCopyBtn = document.getElementById('offlineCopy');
+offlineCopyBtn.addEventListener('click', () => {
   const el = document.getElementById('offlineReqJson');
-  if (navigator.clipboard && el.value) {
-    navigator.clipboard.writeText(el.value).catch(() => {});
-  }
+  if (el.value) copyText(el.value, offlineCopyBtn, 'Copied!');
 });
 document.getElementById('passConfirm').addEventListener('click', () => {
   if (!PENDING_DECISION) return;
@@ -1146,17 +1589,47 @@ document.getElementById('passInput').addEventListener('keydown', (e) => {
     const pass = inp.value;
     inp.value = '';
     decide(PENDING_DECISION.scope, PENDING_DECISION.decision, pass);
-  } else if (e.key === 'Escape') {
-    closePassModal();
-  }
-});
-document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && !document.getElementById('offlineModal').classList.contains('hidden')) {
-    closeOfflineModal();
   }
 });
 
-load();
+document.addEventListener('keydown', (e) => {
+  const passOpen = !document.getElementById('passModal').classList.contains('hidden');
+  const offOpen = !document.getElementById('offlineModal').classList.contains('hidden');
+  if (e.key === 'Escape') {
+    if (passOpen) { closePassModal(); return; }
+    if (offOpen) { closeOfflineModal(); return; }
+    if (CONFIRM_GATE_KEY) { CONFIRM_GATE_KEY = null; render(false); return; }
+  }
+  if (passOpen || offOpen) return;
+  const tag = (e.target && e.target.tagName) ? e.target.tagName.toUpperCase() : '';
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+  if (e.key === 'ArrowDown' || e.key === 'j' || e.key === 'ArrowUp' || e.key === 'k') {
+    const list = visibleNodesList();
+    if (!list.length) return;
+    const idx = list.findIndex(x => x.seq === SELECTED_SEQ);
+    const delta = (e.key === 'ArrowDown' || e.key === 'j') ? 1 : -1;
+    const nextIdx = idx < 0 ? (delta > 0 ? 0 : list.length - 1) : Math.max(0, Math.min(list.length - 1, idx + delta));
+    if (list[nextIdx] && list[nextIdx].seq !== SELECTED_SEQ) {
+      e.preventDefault();
+      selectNode(list[nextIdx].seq);
+    }
+  }
+});
+
+load(true);
 const es = new EventSource('/events');
-es.onmessage = () => load();
+const liveDot = document.getElementById('liveDot');
+es.onopen = () => {
+  if (liveDot) {
+    liveDot.classList.remove('off');
+    liveDot.title = 'Live SSE connected';
+  }
+};
+es.onerror = () => {
+  if (liveDot) {
+    liveDot.classList.add('off');
+    liveDot.title = 'Live SSE reconnecting…';
+  }
+};
+es.onmessage = () => load(false);
 </script></body></html>
