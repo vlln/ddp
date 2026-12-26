@@ -427,24 +427,6 @@ pub(crate) fn encode_refs_blob(refs: &[Hash32]) -> Vec<u8> {
     out
 }
 
-pub(crate) fn decode_refs_blob(blob: &[u8]) -> Result<Vec<Hash32>> {
-    if blob.len() % 32 != 0 {
-        return Err(DdpError::Layer1("refs blob length not multiple of 32".into()));
-    }
-    let count = blob.len() / 32;
-    if count > MAX_REFS {
-        return Err(DdpError::Layer1(format!(
-            "refs count {count} exceeds MAX_REFS {MAX_REFS}"
-        )));
-    }
-    let mut refs = Vec::with_capacity(count);
-    for chunk in blob.chunks_exact(32) {
-        let mut h = [0u8; 32];
-        h.copy_from_slice(chunk);
-        refs.push(h);
-    }
-    Ok(refs)
-}
 
 /// Verify strictly ascending 32-byte unsigned lex order (guarantees uniqueness + canonical order).
 pub fn verify_refs_strictly_ascending(refs: &[Hash32]) -> Result<()> {
@@ -474,27 +456,56 @@ pub(crate) fn load_records_after(conn: &Connection, after_seq: i64) -> Result<Ve
     )?;
     let rows = stmt.query_map(params![after_seq], |r| {
         let seq: i64 = r.get(0)?;
-        let rh: Vec<u8> = r.get(1)?;
-        let prev: Vec<u8> = r.get(2)?;
-        let writer: Vec<u8> = r.get(3)?;
-        let body: Vec<u8> = r.get(4)?;
-        let refs_blob: Vec<u8> = r.get(5)?;
-        let sig: Vec<u8> = r.get(6)?;
-        Ok((seq, rh, prev, writer, body, refs_blob, sig))
+        let blob_at = |idx: usize| -> rusqlite::Result<&[u8]> {
+            r.get_ref(idx)?.as_blob().map_err(|e| {
+                rusqlite::Error::FromSqlConversionFailure(idx, rusqlite::types::Type::Blob, Box::new(e))
+            })
+        };
+        let rh = <[u8; 32]>::try_from(blob_at(1)?).map_err(|_| {
+            rusqlite::Error::InvalidColumnType(1, "record_hash".into(), rusqlite::types::Type::Blob)
+        })?;
+        let prev = <[u8; 32]>::try_from(blob_at(2)?).map_err(|_| {
+            rusqlite::Error::InvalidColumnType(2, "prev".into(), rusqlite::types::Type::Blob)
+        })?;
+        let writer = <[u8; 32]>::try_from(blob_at(3)?).map_err(|_| {
+            rusqlite::Error::InvalidColumnType(3, "writer".into(), rusqlite::types::Type::Blob)
+        })?;
+        let body = <[u8; 32]>::try_from(blob_at(4)?).map_err(|_| {
+            rusqlite::Error::InvalidColumnType(4, "body".into(), rusqlite::types::Type::Blob)
+        })?;
+        let refs_slice = blob_at(5)?;
+        let sig = <[u8; 64]>::try_from(blob_at(6)?).map_err(|_| {
+            rusqlite::Error::InvalidColumnType(6, "sig".into(), rusqlite::types::Type::Blob)
+        })?;
+        let refs = if refs_slice.len() % 32 == 0 && refs_slice.len() / 32 <= MAX_REFS {
+            let mut v = Vec::with_capacity(refs_slice.len() / 32);
+            for chunk in refs_slice.chunks_exact(32) {
+                let mut h = [0u8; 32];
+                h.copy_from_slice(chunk);
+                v.push(h);
+            }
+            v
+        } else {
+            return Err(rusqlite::Error::InvalidColumnType(
+                5,
+                "refs".into(),
+                rusqlite::types::Type::Blob,
+            ));
+        };
+        Ok(RecordRow {
+            seq,
+            record_hash: rh,
+            prev,
+            writer,
+            body,
+            refs,
+            sig,
+        })
     })?;
 
     let mut out = Vec::new();
     for item in rows {
-        let (seq, rh, prev, writer, body, refs_blob, sig) = item?;
-        out.push(RecordRow {
-            seq,
-            record_hash: slice_to_32(&rh, "record_hash")?,
-            prev: slice_to_32(&prev, "prev")?,
-            writer: slice_to_32(&writer, "writer")?,
-            body: slice_to_32(&body, "body")?,
-            refs: decode_refs_blob(&refs_blob)?,
-            sig: slice_to_64(&sig, "sig")?,
-        });
+        out.push(item?);
     }
     Ok(out)
 }
@@ -1316,8 +1327,4 @@ fn slice_to_32(s: &[u8], name: &str) -> Result<[u8; 32]> {
         .map_err(|_| DdpError::Layer1(format!("{name} must be 32 bytes, got {}", s.len())))
 }
 
-fn slice_to_64(s: &[u8], name: &str) -> Result<[u8; 64]> {
-    s.try_into()
-        .map_err(|_| DdpError::Layer1(format!("{name} must be 64 bytes, got {}", s.len())))
-}
 

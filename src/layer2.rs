@@ -168,6 +168,8 @@ pub struct StateView {
     pub idempotency: HashMap<(Hash32, PubKey32, String), IdempotencyRecord>,
     /// O(1) index: parent_scope -> union of delivered_refs from direct closed child delegations
     pub child_delivered_by_parent: HashMap<Hash32, HashSet<Hash32>>,
+    /// O(1) index: scope -> coords directly registered in that scope, in ascending seq order
+    pub entries_by_scope: HashMap<Hash32, Vec<Hash32>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -995,7 +997,7 @@ where
                     .clone();
                 if parent_scope.is_some() {
                     let in_parent = entry.produced_in_scope == eff_parent
-                        || parent_del.input_refs.contains(r)
+                        || parent_del.input_refs.binary_search(r).is_ok()
                         || state.is_delivered_from_child_of(&eff_parent, r);
                     if !in_parent {
                         return Err(DdpError::Layer2(format!(
@@ -1083,8 +1085,7 @@ where
             let del = state
                 .delegations
                 .get(scope)
-                .ok_or_else(|| DdpError::Layer2("register scope does not exist".into()))?
-                .clone();
+                .ok_or_else(|| DdpError::Layer2("register scope does not exist".into()))?;
             if del.status != DelegationStatus::Open {
                 return Err(DdpError::Layer2("register scope is already closed".into()));
             }
@@ -1131,7 +1132,7 @@ where
                     ))
                 })?;
                 let in_scope = entry.produced_in_scope == *scope
-                    || del.input_refs.contains(r)
+                    || del.input_refs.binary_search(r).is_ok()
                     || state.is_delivered_from_child_of(scope, r);
                 if !in_scope {
                     return Err(DdpError::Layer2(format!(
@@ -1169,6 +1170,11 @@ where
                 .or_default()
                 .insert(rec.record_hash, entry.clone());
             state.entries_by_coord.insert(rec.record_hash, entry);
+            state
+                .entries_by_scope
+                .entry(*scope)
+                .or_default()
+                .push(rec.record_hash);
             state.seq_to_hash.insert(rec.seq, rec.record_hash);
             state.hash_to_seq.insert(rec.record_hash, rec.seq);
             Ok(())
@@ -1204,8 +1210,7 @@ where
             let del = state
                 .delegations
                 .get(scope)
-                .ok_or_else(|| DdpError::Layer2("deliver scope does not exist".into()))?
-                .clone();
+                .ok_or_else(|| DdpError::Layer2("deliver scope does not exist".into()))?;
             if del.status != DelegationStatus::Open {
                 return Err(DdpError::Layer2("deliver scope is already closed".into()));
             }
@@ -1214,6 +1219,7 @@ where
                     "deliver writer must equal scope.to".into(),
                 ));
             }
+            let del_caller = del.caller;
 
             let is_human_gate = state.role_of(&del.to) == Some(Role::Human) && *scope != genesis_hash;
             if is_human_gate {
@@ -1246,7 +1252,7 @@ where
 
                 let is_new = entry.produced_in_scope == *scope
                     || state.is_delivered_from_child_of(scope, r);
-                let is_input = del.input_refs.contains(r);
+                let is_input = del.input_refs.binary_search(r).is_ok();
                 if !del.contract.allow_passthrough {
                     if !(is_new && !is_input) {
                         return Err(DdpError::Layer2(format!(
@@ -1308,7 +1314,7 @@ where
                     },
                 );
             }
-            let caller_space = state.spaces.entry(del.caller).or_default();
+            let caller_space = state.spaces.entry(del_caller).or_default();
             for e in delivered_entries {
                 caller_space.insert(e.coord, e);
             }

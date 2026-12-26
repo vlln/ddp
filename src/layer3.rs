@@ -68,16 +68,13 @@ pub(crate) struct SlotHead {
     pub author: String,
     pub external: bool,
     #[serde(skip_serializing)]
-    pub coord_bytes: Hash32,
-    #[serde(skip_serializing)]
-    pub author_pk: PubKey32,
-    #[serde(skip_serializing)]
     pub seq: i64,
 }
 
 #[derive(Debug, Clone)]
 pub struct RuleRegistry {
     builtin_toml: HashMap<String, (TomlRule, String)>, // name -> (pre-parsed TomlRule, sha256_hex)
+    toml_cache: std::sync::Arc<std::sync::Mutex<HashMap<(String, String), TomlRule>>>,
     search_dirs: Vec<PathBuf>,
 }
 
@@ -100,6 +97,7 @@ impl RuleRegistry {
         );
         Self {
             builtin_toml,
+            toml_cache: std::sync::Arc::new(std::sync::Mutex::new(HashMap::new())),
             search_dirs: extra_dirs,
         }
     }
@@ -141,6 +139,12 @@ impl RuleRegistry {
                 return Ok(LoadedRule::Declarative(parsed.clone()));
             }
         }
+        let cache_key = (name.to_string(), expected_pin_hex.to_string());
+        if let Ok(cache) = self.toml_cache.lock() {
+            if let Some(parsed) = cache.get(&cache_key) {
+                return Ok(LoadedRule::Declarative(parsed.clone()));
+            }
+        }
         for dir in &self.search_dirs {
             for cand in [
                 dir.join(format!("{name}.toml")),
@@ -157,6 +161,9 @@ impl RuleRegistry {
                             }
                         })?;
                         let parsed = parse_toml_rule(&raw)?;
+                        if let Ok(mut cache) = self.toml_cache.lock() {
+                            cache.insert(cache_key, parsed.clone());
+                        }
                         return Ok(LoadedRule::Declarative(parsed));
                     }
                 }
@@ -287,43 +294,54 @@ pub(crate) fn parse_toml_rule(raw: &str) -> Result<TomlRule> {
 
 /// Collect all entries scoped to `eff_scope` (direct registers in `eff_scope` U delivered_from_child_of(eff_scope)),
 /// preserving original `author` and `seq < current_seq` (Spec 03 §2.1 #2).
+/// Uses `StateView::entries_by_scope` for O(|scope|) lookup with zero full-chain scan.
 fn scoped_entries<'a>(state: &'a StateView, eff_scope: &Hash32) -> Vec<&'a SpaceEntry> {
-    let child_del = state.delivered_from_child_of(eff_scope);
-    let mut out: Vec<&SpaceEntry> = state
-        .entries_by_coord
-        .values()
-        .filter(|e| e.produced_in_scope == *eff_scope || child_del.contains(&e.coord))
-        .collect();
-    out.sort_by_key(|e| e.seq);
+    let direct = state.entries_by_scope.get(eff_scope);
+    let child_del = state.child_delivered_by_parent.get(eff_scope);
+    let cap = direct.map_or(0, Vec::len) + child_del.map_or(0, HashSet::len);
+    if cap == 0 {
+        return Vec::new();
+    }
+    let mut out: Vec<&'a SpaceEntry> = Vec::with_capacity(cap);
+    if let Some(coords) = direct {
+        for c in coords {
+            if let Some(e) = state.entries_by_coord.get(c) {
+                out.push(e);
+            }
+        }
+    }
+    if let Some(child_coords) = child_del {
+        let mut added_child = false;
+        for c in child_coords {
+            if let Some(e) = state.entries_by_coord.get(c) {
+                if e.produced_in_scope != *eff_scope {
+                    out.push(e);
+                    added_child = true;
+                }
+            }
+        }
+        if added_child {
+            out.sort_by_key(|e| e.seq);
+        }
+    }
     out
 }
 
-/// Compute slot_heads for a declarative rule's `[[slots]]` (first-match in declaration order, max seq per slot).
-fn compute_declarative_slot_heads(
-    state: &StateView,
+/// Zero-allocation slot head metadata for declarative Layer 3a rules: pattern -> (seq, coord, author_pk).
+fn compute_declarative_slot_refs<'a>(
+    state: &'a StateView,
     eff_scope: &Hash32,
-    slots: &[SlotDef],
-) -> BTreeMap<String, SlotHead> {
-    let mut heads: BTreeMap<String, SlotHead> = BTreeMap::new();
+    slots: &'a [SlotDef],
+) -> HashMap<&'a str, (i64, Hash32, PubKey32)> {
+    let mut heads: HashMap<&'a str, (i64, Hash32, PubKey32)> = HashMap::with_capacity(slots.len());
     for entry in scoped_entries(state, eff_scope) {
         if let Some(slot) = slots.iter().find(|s| glob_match(&s.pattern, &entry.item.name)) {
-            let replace = heads
-                .get(&slot.pattern)
-                .map(|cur| entry.seq > cur.seq)
-                .unwrap_or(true);
-            if replace {
-                heads.insert(
-                    slot.pattern.clone(),
-                    SlotHead {
-                        coord: hex_encode(&entry.coord),
-                        hash: entry.item.hash.clone(),
-                        author: hex_encode(&entry.author),
-                        external: entry.item.external.is_some(),
-                        coord_bytes: entry.coord,
-                        author_pk: entry.author,
-                        seq: entry.seq,
-                    },
-                );
+            match heads.get_mut(slot.pattern.as_str()) {
+                Some(cur) if entry.seq <= cur.0 => {}
+                Some(cur) => *cur = (entry.seq, entry.coord, entry.author),
+                None => {
+                    heads.insert(slot.pattern.as_str(), (entry.seq, entry.coord, entry.author));
+                }
             }
         }
     }
@@ -355,8 +373,6 @@ fn compute_external_slot_heads(
                     hash: entry.item.hash.clone(),
                     author: hex_encode(&entry.author),
                     external: entry.item.external.is_some(),
-                    coord_bytes: entry.coord,
-                    author_pk: entry.author,
                     seq: entry.seq,
                 },
             );
@@ -713,36 +729,43 @@ fn check_layer3a(
                             )),
                         });
                     }
-                    let slot_heads = compute_declarative_slot_heads(pre_state, scope, &rule.slots);
-                    if slot.cardinality == "once" && slot_heads.contains_key(&slot.pattern) {
-                        return Err(DdpError::Layer3 {
-                            code: "slot_already_filled".into(),
-                            hint: sanitize_hint(&format!(
-                                "slot '{}' has cardinality='once' and is already populated in this scope",
-                                slot.pattern
-                            )),
-                        });
-                    }
-                    for req_pat in &slot.requires {
-                        if !slot_heads.contains_key(req_pat) {
+                    let needs_slot_heads = slot.cardinality == "once"
+                        || !slot.requires.is_empty()
+                        || slot.lock_after.is_some();
+                    if needs_slot_heads {
+                        let slot_heads = compute_declarative_slot_refs(pre_state, scope, &rule.slots);
+                        if slot.cardinality == "once"
+                            && slot_heads.contains_key(slot.pattern.as_str())
+                        {
                             return Err(DdpError::Layer3 {
-                                code: "slot_missing_prerequisite".into(),
+                                code: "slot_already_filled".into(),
                                 hint: sanitize_hint(&format!(
-                                    "slot '{}' requires prerequisite slot '{}' to be populated first",
-                                    slot.pattern, req_pat
+                                    "slot '{}' has cardinality='once' and is already populated in this scope",
+                                    slot.pattern
                                 )),
                             });
                         }
-                    }
-                    if let Some(lock_pat) = &slot.lock_after {
-                        if slot_heads.contains_key(lock_pat) {
-                            return Err(DdpError::Layer3 {
-                                code: "slot_locked".into(),
-                                hint: sanitize_hint(&format!(
-                                    "slot '{}' is locked because '{}' has already been written",
-                                    slot.pattern, lock_pat
-                                )),
-                            });
+                        for req_pat in &slot.requires {
+                            if !slot_heads.contains_key(req_pat.as_str()) {
+                                return Err(DdpError::Layer3 {
+                                    code: "slot_missing_prerequisite".into(),
+                                    hint: sanitize_hint(&format!(
+                                        "slot '{}' requires prerequisite slot '{}' to be populated first",
+                                        slot.pattern, req_pat
+                                    )),
+                                });
+                            }
+                        }
+                        if let Some(lock_pat) = &slot.lock_after {
+                            if slot_heads.contains_key(lock_pat.as_str()) {
+                                return Err(DdpError::Layer3 {
+                                    code: "slot_locked".into(),
+                                    hint: sanitize_hint(&format!(
+                                        "slot '{}' is locked because '{}' has already been written",
+                                        slot.pattern, lock_pat
+                                    )),
+                                });
+                            }
                         }
                     }
                 }
@@ -752,19 +775,20 @@ fn check_layer3a(
         ParsedOp::Deliver { scope, .. } => {
             // 3. [delivery]
             if !rule.delivery.required_slots.is_empty() {
-                let slot_heads = compute_declarative_slot_heads(pre_state, scope, &rule.slots);
+                let slot_heads = compute_declarative_slot_refs(pre_state, scope, &rule.slots);
                 let ref_set: HashSet<Hash32> = rec.refs.iter().copied().collect();
                 for req_pat in &rule.delivery.required_slots {
-                    let head = slot_heads.get(req_pat).ok_or_else(|| DdpError::Layer3 {
-                        code: "delivery_missing_slot".into(),
-                        hint: sanitize_hint(&format!(
-                            "rule '{}' requires slot '{}' before delivery",
-                            rule.name, req_pat
-                        )),
-                    })?;
+                    let &(head_seq, head_coord, head_author_pk) =
+                        slot_heads.get(req_pat.as_str()).ok_or_else(|| DdpError::Layer3 {
+                            code: "delivery_missing_slot".into(),
+                            hint: sanitize_hint(&format!(
+                                "rule '{}' requires slot '{}' before delivery",
+                                rule.name, req_pat
+                            )),
+                        })?;
                     if let Some(sdef) = rule.slots.iter().find(|s| s.pattern == *req_pat) {
                         let author_role = pre_state
-                            .role_of(&head.author_pk)
+                            .role_of(&head_author_pk)
                             .map(|r| r.as_str())
                             .unwrap_or("");
                         if author_role != sdef.writer_role {
@@ -777,12 +801,12 @@ fn check_layer3a(
                             });
                         }
                     }
-                    if !ref_set.contains(&head.coord_bytes) {
+                    if !ref_set.contains(&head_coord) {
                         return Err(DdpError::Layer3 {
                             code: "delivery_slot_not_in_refs".into(),
                             hint: sanitize_hint(&format!(
                                 "deliver.refs must include latest head #{} of required slot '{}'",
-                                head.seq, req_pat
+                                head_seq, req_pat
                             )),
                         });
                     }
