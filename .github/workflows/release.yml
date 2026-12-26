@@ -1,8 +1,9 @@
 name: Release
 
-# Modeled on RTK's tag-triggered release pipeline:
-# gate (tests + release-check on macOS/Linux) + formal (TLC & trace-check) must all
-# pass before any binary is built and published to GitHub Releases.
+# Modeled on RTK's tag-triggered release pipeline, tuned to avoid saturating GitHub's
+# shared macOS concurrency quota: only ONE macos-latest job runs per release (it runs
+# the macOS test gate AND builds both macOS architectures). Linux musl builds run in
+# parallel with it after the Ubuntu and formal gates pass.
 on:
   push:
     tags: ["v*"]
@@ -16,12 +17,9 @@ env:
 
 jobs:
   gate:
-    name: Release Gate (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest]
+    name: Release Gate (ubuntu-latest)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
 
@@ -46,6 +44,7 @@ jobs:
   formal:
     name: TLA+ Model Check & Rust Trace Check
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
 
@@ -76,26 +75,66 @@ jobs:
           TLA2TOOLS_JAR: /tmp/tla2tools.jar
         run: python3 scripts/trace-check.py
 
-  build:
+  macos:
+    name: macOS Gate + Universal Targets Build
+    needs: [gate, formal]
+    runs-on: macos-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+          targets: x86_64-apple-darwin,aarch64-apple-darwin
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Release & compatibility sunset gate
+        run: python3 scripts/release-check.py --release
+
+      - name: Check formatting and clippy
+        run: |
+          cargo fmt --all -- --check
+          cargo clippy --all-targets --locked -- -D warnings
+
+      - name: Run full macOS test suite
+        run: cargo test --locked
+
+      - name: Build both macOS architectures
+        run: |
+          cargo build --release --locked --target x86_64-apple-darwin
+          cargo build --release --locked --target aarch64-apple-darwin
+
+      - name: Package macOS tarballs
+        run: |
+          for T in x86_64-apple-darwin aarch64-apple-darwin; do
+            mkdir -p "stage-$T"
+            cp "target/$T/release/ddp" "stage-$T/ddp"
+            cp LICENSE README.md "stage-$T/"
+            tar -czf "ddp-$T.tar.gz" -C "stage-$T" ddp LICENSE README.md
+          done
+
+      - name: Upload macOS tarballs
+        uses: actions/upload-artifact@v4
+        with:
+          name: pkg-macos
+          path: ddp-*-apple-darwin.tar.gz
+          if-no-files-found: error
+
+  build-linux:
     name: Build & Package ${{ matrix.target }}
     needs: [gate, formal]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
         include:
-          - target: x86_64-apple-darwin
-            os: macos-latest
-            musl: false
-          - target: aarch64-apple-darwin
-            os: macos-latest
-            musl: false
           - target: x86_64-unknown-linux-musl
             os: ubuntu-latest
-            musl: true
           - target: aarch64-unknown-linux-musl
             os: ubuntu-24.04-arm
-            musl: true
 
     steps:
       - uses: actions/checkout@v4
@@ -107,19 +146,16 @@ jobs:
       - uses: Swatinem/rust-cache@v2
 
       - name: Install musl tools
-        if: matrix.musl
         run: |
           sudo apt-get update
           sudo apt-get install -y musl-tools
 
       - name: Install cargo-deb
-        if: matrix.musl
         uses: taiki-e/install-action@v2
         with:
           tool: cargo-deb@3.8.0
 
       - name: Install cargo-generate-rpm
-        if: matrix.musl
         uses: taiki-e/install-action@v2
         with:
           tool: cargo-generate-rpm@0.21.1
@@ -127,8 +163,7 @@ jobs:
       - name: Build release binary
         run: cargo build --release --locked --target ${{ matrix.target }}
 
-      - name: Check Linux binaries are statically linked
-        if: matrix.musl
+      - name: Check Linux binary is statically linked
         run: |
           BIN="target/${{ matrix.target }}/release/ddp"
           readelf -h "$BIN" > /dev/null
@@ -138,23 +173,18 @@ jobs:
           fi
           "$BIN" --version
 
-      - name: Package tarball (Unix)
+      - name: Package tarball, deb and rpm
         run: |
-          mkdir -p stage
+          mkdir -p stage distro
           cp "target/${{ matrix.target }}/release/ddp" stage/ddp
           cp LICENSE README.md stage/
           tar -czf "ddp-${{ matrix.target }}.tar.gz" -C stage ddp LICENSE README.md
-
-      - name: Package deb and rpm
-        if: matrix.musl
-        run: |
           cargo deb --no-build --target ${{ matrix.target }}
           cargo generate-rpm --target ${{ matrix.target }} --payload-compress gzip
-          mkdir -p distro
           find "target/${{ matrix.target }}/debian" -name "*.deb" -exec cp {} distro/ \;
           find "target/${{ matrix.target }}/generate-rpm" -name "*.rpm" -exec cp {} distro/ \;
 
-      - name: Upload tarball artifact
+      - name: Upload Linux tarball artifact
         uses: actions/upload-artifact@v4
         with:
           name: pkg-${{ matrix.target }}
@@ -162,7 +192,6 @@ jobs:
           if-no-files-found: error
 
       - name: Upload deb and rpm artifacts
-        if: matrix.musl
         uses: actions/upload-artifact@v4
         with:
           name: distro-${{ matrix.target }}
@@ -171,8 +200,9 @@ jobs:
 
   publish:
     name: Create GitHub Release
-    needs: build
+    needs: [macos, build-linux]
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - name: Download all artifacts
         uses: actions/download-artifact@v4
@@ -198,6 +228,7 @@ jobs:
     name: Update Homebrew Formula in repo
     needs: publish
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: write
     steps:
