@@ -497,14 +497,19 @@ pub fn ingest_open_file_to_cas(blobs_dir: &Path, src: &mut File) -> Result<Inges
     let tmp_dir = blobs_dir.join(".tmp");
     fs::create_dir_all(&tmp_dir)?;
     let tmp_path = tmp_dir.join(format!("ingest-{}", random_hex16()));
-    let mut dst = OpenOptions::new()
-        .read(true)
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .open(&tmp_path)?;
+    let macos_cloned = try_macos_fclonefileat(src, &tmp_path);
+    let mut dst = if macos_cloned {
+        OpenOptions::new().read(true).write(true).open(&tmp_path)?
+    } else {
+        OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&tmp_path)?
+    };
 
-    let cloned = try_ficlone(src, &dst);
+    let cloned = macos_cloned || try_ficlone(src, &dst);
     let (hash, size) = if cloned {
         hash_open_file(&mut dst)?
     } else {
@@ -569,7 +574,33 @@ pub(crate) fn try_ficlone(src: &File, dst: &File) -> bool {
 }
 
 #[cfg(not(target_os = "linux"))]
-pub fn try_ficlone(_src: &File, _dst: &File) -> bool {
+pub(crate) fn try_ficlone(_src: &File, _dst: &File) -> bool {
+    false
+}
+
+/// Try macOS APFS `fclonefileat(2)` (O(1) CoW clone with independent inode from an open FD, zero TOCTOU).
+/// `dst_path` must not exist yet. Returns `false` on non-macOS or unsupported filesystems.
+#[cfg(target_os = "macos")]
+pub(crate) fn try_macos_fclonefileat(src: &File, dst_path: &Path) -> bool {
+    use std::ffi::CString;
+    extern "C" {
+        fn fclonefileat(
+            srcfd: libc::c_int,
+            dst_dirfd: libc::c_int,
+            dst: *const libc::c_char,
+            flags: u32,
+        ) -> libc::c_int;
+    }
+    const CLONE_NOFOLLOW: u32 = 0x0001;
+    let Ok(c_dst) = CString::new(dst_path.as_os_str().as_encoded_bytes()) else {
+        return false;
+    };
+    let rc = unsafe { fclonefileat(src.as_raw_fd(), libc::AT_FDCWD, c_dst.as_ptr(), CLONE_NOFOLLOW) };
+    rc == 0
+}
+
+#[cfg(not(target_os = "macos"))]
+pub(crate) fn try_macos_fclonefileat(_src: &File, _dst_path: &Path) -> bool {
     false
 }
 

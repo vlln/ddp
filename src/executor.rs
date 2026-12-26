@@ -26,7 +26,7 @@ use crate::ops::{
 };
 use crate::path_safety::{
     hash_open_file, ingest_open_file_to_cas, open_external_file_nofollow,
-    open_sandbox_output_nofollow, try_ficlone, validate_safe_relpath, verify_ddp_dir_no_symlinks,
+    open_sandbox_output_nofollow, try_ficlone, try_macos_fclonefileat, validate_safe_relpath, verify_ddp_dir_no_symlinks,
 };
 
 pub(crate) const DEFAULT_EXEC_TIMEOUT_SEC: u32 = 300;
@@ -470,18 +470,19 @@ where
                         entry.item.name
                     )));
                 }
-                let mut dst = OpenOptions::new()
-                    .write(true)
-                    .create_new(true)
-                    .mode(0o600)
-                    .open(&dst_path)?;
-                if !try_ficlone(&src, &dst) {
-                    use std::io::Seek;
-                    src.seek(std::io::SeekFrom::Start(0))?;
-                    std::io::copy(&mut src, &mut dst)?;
+                if !try_macos_fclonefileat(&src, &dst_path) {
+                    let mut dst = OpenOptions::new()
+                        .write(true)
+                        .create_new(true)
+                        .mode(0o600)
+                        .open(&dst_path)?;
+                    if !try_ficlone(&src, &dst) {
+                        use std::io::Seek;
+                        src.seek(std::io::SeekFrom::Start(0))?;
+                        std::io::copy(&mut src, &mut dst)?;
+                    }
+                    dst.sync_all()?;
                 }
-                dst.sync_all()?;
-                drop(dst);
                 fs::set_permissions(&dst_path, fs::Permissions::from_mode(0o444))?;
                 Ok(())
             })()

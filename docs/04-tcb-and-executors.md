@@ -154,6 +154,15 @@ Agent 侧只需导出 `DDP_DAEMON_SOCK=/run/ddp/tcb.sock`，所有 `ddp mcp serv
 
 ---
 
+### 6.4 零特权内核隔离降级：`ddp wrap`（Linux Landlock + `PR_SET_DUMPABLE(0)`）与跨平台 CoW
+当本机无 root 权限或无法配置独立 OS UID 时，`ddp wrap [--project <dir>] [--require-landlock] -- <cmd...>` 提供免特权内核级隔离方案：
+- 父进程调用 `prctl(PR_SET_DUMPABLE, 0)` 阻断同 UID `ptrace` / `/proc/<pid>/mem`，在 `0700` 临时目录启动内嵌 Daemon，并通过 `DDP_DAEMON_SOCK` 透明代理子进程树内的全部 `ddp mcp serve` / `ddp exec` 请求；
+- 若宿主机内核支持 Linux Landlock LSM（5.13+），子进程 `pre_exec` 自动施加白名单规则，从 VFS 层剥夺 `.ddp/keys/env_*.key` 读权限与 `.ddp/chain.ddp` / `.ddp/blobs/` 写权限，诚实上报 `tcb_claim: "landlock-wrapped"`；
+- 若内核不支持 Landlock，默认诚实降级为 `"dev-same-uid"`（传入 `--require-landlock` 则 fail-closed 拒启）；
+- `wrapper-cow` 后端同时在 `pre_exec` 阶段对 `ddp exec` 子进程叠加 Landlock 沙盒（仅放行系统只读库与当前 `sandbox_dir`/`/tmp`），并在 Linux（`FICLONE`）与 macOS APFS（`fclonefileat(2)`）上统一支持 O(1) 独立 inode 零拷贝物化。
+
+---
+
 ## 7. v2 预留扩展
 
 以下强隔离与平台扩展保持在 `Execute(ExecSpec)` 接口之后，不污染 v1 核心实现：

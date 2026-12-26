@@ -18,7 +18,7 @@ use crate::ops::{
     append_record_locked, export_causal_slice, find_project_root, load_role_key, load_verified_runtime_state,
     start_project, verify_target_path_with_rules,
 };
-use crate::path_safety::{try_ficlone, verify_ddp_dir_no_symlinks};
+use crate::path_safety::{try_ficlone, try_macos_fclonefileat, verify_ddp_dir_no_symlinks};
 use crate::unpack::{unpack_bundle_with_rules, UnpackScope};
 
 
@@ -732,6 +732,7 @@ pub fn run_cli() -> Result<()> {
             let chain_present = chain_db_path(&root).is_file();
             let (keys_ok, bad_key_files) = probe_keys_dir(&root);
             let ficlone_supported = probe_ficlone(&root);
+            let cow_clone_supported = ficlone_supported || probe_macos_clonefile(&root);
             let (manifest_status, drifted_paths) = crate::harness::probe_manifest_drift(&root);
             let (sandbox_info, _legacy_sandbox) = probe_linux_sandbox();
             let checker_sandbox = crate::layer3::probe_checker_sandbox_level();
@@ -777,6 +778,8 @@ pub fn run_cli() -> Result<()> {
                 "human_key_mode": human_key_mode,
                 "chain_started": chain_present,
                 "ficlone_supported": ficlone_supported,
+                "cow_clone_supported": cow_clone_supported,
+                "landlock_wrapped_ready": crate::layer3::probe_landlock_abi().is_some(),
                 "userns_netns_supported": userns_netns_supported,
                 "daemon": daemon_info,
                 "manifest_status": manifest_status,
@@ -1016,6 +1019,31 @@ fn probe_ficlone(root: &Path) -> bool {
             .open(&dst_path)
             .ok()?;
         Some(try_ficlone(&src, &dst))
+    })()
+    .unwrap_or(false);
+    let _ = fs::remove_file(&src_path);
+    let _ = fs::remove_file(&dst_path);
+    ok
+}
+
+fn probe_macos_clonefile(root: &Path) -> bool {
+    let ddp_dir = root.join(".ddp");
+    if !ddp_dir.is_dir() {
+        return false;
+    }
+    let nonce = random_hex16();
+    let src_path = ddp_dir.join(format!(".clonefile-probe-src-{nonce}"));
+    let dst_path = ddp_dir.join(format!(".clonefile-probe-dst-{nonce}"));
+    let ok = (|| -> Option<bool> {
+        let mut src = fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create_new(true)
+            .open(&src_path)
+            .ok()?;
+        src.write_all(b"ddp-clonefile-probe").ok()?;
+        src.flush().ok()?;
+        Some(try_macos_fclonefileat(&src, &dst_path))
     })()
     .unwrap_or(false);
     let _ = fs::remove_file(&src_path);

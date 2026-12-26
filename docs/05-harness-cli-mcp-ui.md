@@ -14,6 +14,7 @@
 | `ddp mcp serve [--project-root <dir>]` | **`agent` only** | 手写零依赖 JSON-RPC 2.0 stdio MCP Server（仅暴露 6 个原子工具，冷启动 < 2ms，**严禁静默建链**） |
 | `ddp exec [--scope <#seq>] [--predecessors <coord...>] [--decision <#seq>] [--env-profile <name>] [--inputs <spec>] [--outputs <spec>] [--env-var <K=V>]... [--timeout <sec>] [--idempotency-key <k>] [--net-isolated] -- <cmd...>` | `environment` | 受控执行入口（`--decision` 为 `--predecessors` 语法糖别名，参数语义与 MCP `ddp_exec` 1:1 对齐） |
 | `ddp daemon [--project <dir>] [--socket <path>] [--allow-uid <uid>...] [--exec-uid <uid>] [--exec-gid <gid>]` | `tcb` (`ddp-tcb`) | 启动独立 UID Unix Domain Socket 签名与执行守护进程（`SO_PEERCRED` 鉴权 + 双向两阶段握手；客户端设 `DDP_DAEMON_SOCK` 自动路由） |
+| `ddp wrap [--project <dir>] [--require-landlock] -- <cmd...>` | 零特权内嵌 TCB | 在私密临时 socket 上拉起内嵌 Daemon（`PR_SET_DUMPABLE(0)`）并对子进程树施加 Linux Landlock 规则（支持时上报 `landlock-wrapped`，否则诚实降级为 `dev-same-uid`；`--require-landlock` 强制 fail-closed） |
 | `ddp approve [root] [--scope <coord>] [--decision approved\|rejected] [--passphrase-stdin] [--note <text>] [--prepare \| --sign <path> --key <key> \| --apply-sig <path>]` | **`human` only** | 本地或离机审批待确认人类委托（Gate）：计算节点可仅保留 `human.pub`，通过 `--prepare` → 人类可信机 `--sign` → 计算节点 `--apply-sig` 完成零私钥留存的离机签名入链 |
 | `ddp fence list\|resolve <intent_id>` | `host` / 运维 | 查看或人工核销处于 `uncertain` 状态的崩溃围栏记录（推进至 `resolved`） |
 | `ddp ui [root\|bundle.ddp] [--port 4321\|0] [--read-only] [--rules-dir <dir>]` | 只读观测 (+ 独立 `human` 写通道) | 启动本地实时决策图服务（仅绑 `127.0.0.1` / `::1`，`--port 0` 自动分配空闲端口），顶栏展示 L1/L2/L3 验签与切片徽章，支持本地口令解锁与离机签名弹窗 |

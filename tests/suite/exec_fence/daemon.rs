@@ -117,6 +117,11 @@ fn obs_daemon_e2e_ping_doctor_append_and_exec_attest() {
     assert_eq!(doc_json["daemon"]["connected"], true);
     assert_eq!(doc_json["daemon"]["tcb_claim"], "dev-same-uid");
     assert_eq!(doc_json["daemon"]["isolated_uid_ready"], false);
+    assert_eq!(doc_json["landlock_wrapped_ready"], !doc_json["sandbox"]["landlock_abi"].is_null());
+    assert_eq!(
+        doc_json["cow_clone_supported"].as_bool().unwrap(),
+        doc_json["ficlone_supported"].as_bool().unwrap()
+    );
 
     // 5. Run `ddp mcp serve` with DDP_DAEMON_SOCK to execute `ddp_register` (2-phase append_record)
     let mut mcp = Command::new(ddp_bin())
