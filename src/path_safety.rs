@@ -11,19 +11,19 @@ use sha2::{Digest, Sha256};
 use crate::crypto::{hex_encode, random_hex16, Hash32};
 use crate::error::{DdpError, Result};
 
-pub const MAX_LOCAL_BLOB_BYTES: u64 = 512 * 1024 * 1024; // 512 MiB
+pub(crate) const MAX_LOCAL_BLOB_BYTES: u64 = 512 * 1024 * 1024; // 512 MiB
 pub const INLINE_BLOB_THRESHOLD: u64 = 256 * 1024; // 256 KiB
-pub const MAX_HINT_BYTES: usize = 2000;
+pub(crate) const MAX_HINT_BYTES: usize = 2000;
 
 /// Returns true if `c` is an ASCII control char or Unicode Bidi override/isolate char.
-pub fn is_forbidden_char(c: char) -> bool {
+pub(crate) fn is_forbidden_char(c: char) -> bool {
     if c.is_ascii_control() {
         return true;
     }
     matches!(c, '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}')
 }
 
-pub fn contains_forbidden_chars(s: &str) -> bool {
+pub(crate) fn contains_forbidden_chars(s: &str) -> bool {
     s.chars().any(is_forbidden_char)
 }
 
@@ -76,7 +76,7 @@ pub fn validate_safe_relpath(name: &str) -> Result<()> {
 
 /// Sanitize Checker hint per Spec 03 §1:
 /// strip ASCII control and Unicode Bidi chars, truncate to <= 2000 bytes on UTF-8 char boundary.
-pub fn sanitize_hint(hint: &str) -> String {
+pub(crate) fn sanitize_hint(hint: &str) -> String {
     let cleaned: String = hint
         .chars()
         .map(|c| {
@@ -103,7 +103,7 @@ pub fn sanitize_hint(hint: &str) -> String {
 /// Case-sensitive POSIX `/` glob matcher per Spec 02 §2.3 #2:
 /// - `*` matches any sequence of chars within a single segment (does not cross `/`)
 /// - `**` matches across multiple segments; `**/` matches ZERO or more directory levels
-pub fn glob_match(pattern: &str, path: &str) -> bool {
+pub(crate) fn glob_match(pattern: &str, path: &str) -> bool {
     let pat_segs: Vec<&str> = pattern.split('/').collect();
     let path_segs: Vec<&str> = path.split('/').collect();
     let mut memo = vec![vec![None; path_segs.len() + 1]; pat_segs.len() + 1];
@@ -166,7 +166,7 @@ fn segment_match(pat: &str, seg: &str) -> bool {
 
 /// Open a regular file strictly inside `project_root` using component-wise `openat(..., O_NOFOLLOW)`.
 /// Hard-rejects `.ddp` directory and any symlink/non-regular file.
-pub fn open_workspace_file_nofollow(project_root: &Path, relpath: &str) -> Result<File> {
+pub(crate) fn open_workspace_file_nofollow(project_root: &Path, relpath: &str) -> Result<File> {
     validate_safe_relpath(relpath)?;
     let segs: Vec<&str> = relpath.split('/').collect();
     if segs.first() == Some(&".ddp") {
@@ -240,7 +240,7 @@ pub fn open_workspace_file_nofollow(project_root: &Path, relpath: &str) -> Resul
 ///   component is a symlink.
 /// - Hard-fails with `DdpError::ExecError` on any intermediate or leaf symlink (`ELOOP`),
 ///   non-directory intermediate (`ENOTDIR`), non-regular file (FIFO/socket/device/dir), or hardlink (`nlink > 1`).
-pub fn open_sandbox_output_nofollow(sandbox_dir: &Path, relpath: &str) -> Result<Option<File>> {
+pub(crate) fn open_sandbox_output_nofollow(sandbox_dir: &Path, relpath: &str) -> Result<Option<File>> {
     validate_safe_relpath(relpath)?;
     let segs: Vec<&str> = relpath.split('/').collect();
 
@@ -316,7 +316,7 @@ pub fn open_sandbox_output_nofollow(sandbox_dir: &Path, relpath: &str) -> Result
 /// Validate and open an external file per Spec 04 §3.4:
 /// resolves controlled OS ancestor symlinks on parent dir, opens target with `O_NOFOLLOW`,
 /// and hard-rejects any path resolving inside `<project_root>/.ddp`.
-pub fn open_external_file_nofollow(project_root: &Path, source: &str) -> Result<File> {
+pub(crate) fn open_external_file_nofollow(project_root: &Path, source: &str) -> Result<File> {
     if source.is_empty() || source.len() > 1024 || contains_forbidden_chars(source) {
         return Err(DdpError::InvalidInput("invalid external source path".into()));
     }
@@ -385,7 +385,7 @@ pub fn open_external_file_nofollow(project_root: &Path, source: &str) -> Result<
 }
 
 /// Check that a lexical/canonical external source string does not point inside `.ddp/`.
-pub fn reject_ddp_external_source(project_root: &Path, source: &str) -> Result<()> {
+pub(crate) fn reject_ddp_external_source(project_root: &Path, source: &str) -> Result<()> {
     let raw_path = PathBuf::from(source);
     let abs_path = if raw_path.is_absolute() {
         raw_path
@@ -427,7 +427,7 @@ pub fn reject_ddp_external_source(project_root: &Path, source: &str) -> Result<(
 }
 
 /// Stream-hash an already-opened file from offset 0.
-pub fn hash_open_file(file: &mut File) -> Result<(Hash32, u64)> {
+pub(crate) fn hash_open_file(file: &mut File) -> Result<(Hash32, u64)> {
     file.seek(SeekFrom::Start(0))?;
     let mut hasher = Sha256::new();
     let mut buf = vec![0u8; 128 * 1024];
@@ -562,7 +562,7 @@ pub fn ingest_open_file_to_cas(blobs_dir: &Path, src: &mut File) -> Result<Inges
 
 /// Try Linux FICLONE (CoW reflink) ioctl; returns true if supported and succeeded.
 #[cfg(target_os = "linux")]
-pub fn try_ficlone(src: &File, dst: &File) -> bool {
+pub(crate) fn try_ficlone(src: &File, dst: &File) -> bool {
     const FICLONE: libc::c_ulong = 0x4004_9409;
     let rc = unsafe { libc::ioctl(dst.as_raw_fd(), FICLONE, src.as_raw_fd()) };
     rc == 0

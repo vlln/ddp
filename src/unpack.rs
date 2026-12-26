@@ -18,8 +18,8 @@ use crate::layer3::replay_and_verify_l2_l3;
 use crate::ops::project_registry_with_extra;
 use crate::path_safety::{has_prefix_conflict, validate_safe_relpath, MAX_LOCAL_BLOB_BYTES};
 
-pub const MAX_UNPACK_TOTAL_BYTES: u64 = 2 * 1024 * 1024 * 1024; // 2 GiB
-pub const MAX_UNPACK_FILE_COUNT: usize = 10_000;
+pub(crate) const MAX_UNPACK_TOTAL_BYTES: u64 = 2 * 1024 * 1024 * 1024; // 2 GiB
+pub(crate) const MAX_UNPACK_FILE_COUNT: usize = 10_000;
 
 #[derive(Debug, Clone)]
 pub enum UnpackScope {

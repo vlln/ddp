@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashSet};
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Write};
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
@@ -16,28 +16,22 @@ use crate::crypto::{decode_hex32, hex_encode, random_hex16, sha256, Hash32, PubK
 use crate::error::{DdpError, Result};
 use crate::layer1::{
     blobs_dir_path, get_head, get_meta, insert_record_in_tx, load_all_records, normalize_refs,
-    open_runtime_rw, read_blob_verified, sign_new_record, upsert_blob_inline, upsert_blob_local,
-    CommitLock,
+    open_runtime_rw, read_blob_verified, sign_new_record, CommitLock,
 };
-use crate::layer2::{parse_body_op, validate_and_apply_layer2, ParsedOp};
-use crate::layer3::{replay_and_verify_l2_l3, rule_allows_empty_register, run_layer3_stack};
+use crate::layer2::parse_body_op;
+use crate::layer3::replay_and_verify_l2_l3;
 use crate::ops::{
-    guess_mime, load_role_key, project_registry, ExtraBlob,
+    guess_mime, load_role_key, project_registry, upsert_extra_blobs,
+    validate_and_apply_l2_l3_in_tx, ExtraBlob,
 };
 use crate::path_safety::{
     hash_open_file, ingest_open_file_to_cas, open_external_file_nofollow,
     open_sandbox_output_nofollow, try_ficlone, validate_safe_relpath, verify_ddp_dir_no_symlinks,
 };
 
-pub const DEFAULT_EXEC_TIMEOUT_SEC: u32 = 300;
-pub const LOG_STDOUT_PATH: &str = ".ddp_logs/stdout.log";
-pub const LOG_STDERR_PATH: &str = ".ddp_logs/stderr.log";
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct InputBinding {
-    pub coord: String,
-    pub mount_relpath: String,
-}
+pub(crate) const DEFAULT_EXEC_TIMEOUT_SEC: u32 = 300;
+pub(crate) const LOG_STDOUT_PATH: &str = ".ddp_logs/stdout.log";
+pub(crate) const LOG_STDERR_PATH: &str = ".ddp_logs/stderr.log";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum OutputPolicy {
@@ -743,17 +737,9 @@ pub fn execute_controlled(project_root: &Path, mut req: ExecRequest) -> Result<E
 
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
     for (_, _, _, eb) in &outputs_ingested {
-        match eb {
-            ExtraBlob::Inline(h, b) => upsert_blob_inline(&tx, h, b)?,
-            ExtraBlob::Local(h, sz) => upsert_blob_local(&tx, h, *sz)?,
-        }
+        upsert_extra_blobs(&tx, std::slice::from_ref(eb))?;
     }
-    for eb in [&stdout_eb, &stderr_eb] {
-        match eb {
-            ExtraBlob::Inline(h, b) => upsert_blob_inline(&tx, h, b)?,
-            ExtraBlob::Local(h, sz) => upsert_blob_local(&tx, h, *sz)?,
-        }
-    }
+    upsert_extra_blobs(&tx, &[stdout_eb, stderr_eb])?;
 
     // 1. Sub-delegation submit (agent -> environment)
     let mut submit_meta = serde_json::Map::new();
@@ -784,11 +770,17 @@ pub fn execute_controlled(project_root: &Path, mut req: ExecRequest) -> Result<E
         sha256(&submit_bytes),
         req.predecessors.clone(),
     )?;
-    let mut next_state = cur_state.clone();
-    validate_and_apply_layer2(&mut next_state, &submit_rec, &submit_op, false, Some((&tx, Some(&blobs_dir))))?;
-    run_layer3_stack(&cur_state, &submit_rec, &submit_val, &submit_op, &reg, &tx, Some(&blobs_dir))?;
+    validate_and_apply_l2_l3_in_tx(
+        &tx,
+        &mut cur_state,
+        &submit_rec,
+        &submit_val,
+        &submit_bytes,
+        &submit_op,
+        &reg,
+        Some(&blobs_dir),
+    )?;
     insert_record_in_tx(&tx, &submit_rec, &submit_bytes, None)?;
-    cur_state = next_state;
     cur_prev = submit_rec.record_hash;
     let exec_scope = submit_rec.record_hash;
     let submit_seq = submit_rec.seq;
@@ -832,21 +824,17 @@ pub fn execute_controlled(project_root: &Path, mut req: ExecRequest) -> Result<E
             sha256(&rbytes),
             req.predecessors.clone(),
         )?;
-        let allow_empty = match &rop {
-            ParsedOp::Register { scope, .. } => {
-                if let Some(del) = cur_state.delegations.get(scope) {
-                    rule_allows_empty_register(del, &reg)?
-                } else {
-                    false
-                }
-            }
-            _ => false,
-        };
-        let mut next_st = cur_state.clone();
-        validate_and_apply_layer2(&mut next_st, &rrec, &rop, allow_empty, Some((&tx, Some(&blobs_dir))))?;
-        run_layer3_stack(&cur_state, &rrec, &rval, &rop, &reg, &tx, Some(&blobs_dir))?;
+        validate_and_apply_l2_l3_in_tx(
+            &tx,
+            &mut cur_state,
+            &rrec,
+            &rval,
+            &rbytes,
+            &rop,
+            &reg,
+            Some(&blobs_dir),
+        )?;
         insert_record_in_tx(&tx, &rrec, &rbytes, None)?;
-        cur_state = next_st;
         cur_prev = rrec.record_hash;
         reg_coords.push(rrec.record_hash);
         registered_seqs.push((rrec.seq, name));
@@ -868,9 +856,16 @@ pub fn execute_controlled(project_root: &Path, mut req: ExecRequest) -> Result<E
     let norm_deliver_refs = normalize_refs(reg_coords)?;
     cur_seq += 1;
     let drec = sign_new_record(cur_seq, cur_prev, &env_sk, sha256(&dbytes), norm_deliver_refs)?;
-    let mut next_st = cur_state.clone();
-    validate_and_apply_layer2(&mut next_st, &drec, &dop, false, Some((&tx, Some(&blobs_dir))))?;
-    run_layer3_stack(&cur_state, &drec, &dval, &dop, &reg, &tx, Some(&blobs_dir))?;
+    validate_and_apply_l2_l3_in_tx(
+        &tx,
+        &mut cur_state,
+        &drec,
+        &dval,
+        &dbytes,
+        &dop,
+        &reg,
+        Some(&blobs_dir),
+    )?;
     insert_record_in_tx(&tx, &drec, &dbytes, None)?;
 
     // Atomic CAS guard on fence (Spec 04 §5 #3)
@@ -997,5 +992,3 @@ fn read_preview(f: &mut File, max_bytes: usize) -> String {
     String::from_utf8_lossy(&buf).to_string()
 }
 
-#[allow(dead_code)]
-fn _unused_map(_: HashMap<String, String>) {}

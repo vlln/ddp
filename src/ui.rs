@@ -25,13 +25,8 @@ struct UiConfig {
     rules_dir: Option<PathBuf>,
 }
 
-/// Start localhost-only live decision graph HTTP + SSE server per Spec 05 §4.
-pub fn serve_ui(target: &Path, port: u16, force_read_only: bool) -> Result<()> {
-    serve_ui_with_rules(target, port, force_read_only, None)
-}
-
 /// Start localhost-only live decision graph HTTP + SSE server with optional external rules directory.
-pub fn serve_ui_with_rules(
+pub(crate) fn serve_ui_with_rules(
     target: &Path,
     port: u16,
     force_read_only: bool,

@@ -18,7 +18,7 @@ use crate::layer1::{
     upsert_blob_inline, upsert_blob_local, verify_layer1, CommitLock, VerifyMode,
 };
 use crate::layer2::{
-    parse_body_op, validate_and_apply_layer2, ParsedOp, StateView,
+    parse_body_op, validate_and_apply_layer2_with_hook, ParsedOp, StateView,
 };
 use crate::layer3::{
     replay_and_verify_l2_l3, rule_allows_empty_register, run_layer3_stack_with_bytes, RuleRegistry,
@@ -27,7 +27,7 @@ use crate::path_safety::{
     ingest_open_file_to_cas, open_workspace_file_nofollow, verify_ddp_dir_no_symlinks,
 };
 
-pub const RESERVED_EXEC_IDEMPOTENCY_PREFIX: &str = "ddp:exec:";
+pub(crate) const RESERVED_EXEC_IDEMPOTENCY_PREFIX: &str = "ddp:exec:";
 
 pub fn keys_dir(project_root: &Path) -> PathBuf {
     project_root.join(".ddp").join("keys")
@@ -37,11 +37,11 @@ pub fn rules_dir(project_root: &Path) -> PathBuf {
     project_root.join(".ddp").join("rules")
 }
 
-pub fn project_registry(project_root: Option<&Path>) -> RuleRegistry {
+pub(crate) fn project_registry(project_root: Option<&Path>) -> RuleRegistry {
     project_registry_with_extra(project_root, None)
 }
 
-pub fn project_registry_with_extra(
+pub(crate) fn project_registry_with_extra(
     project_root: Option<&Path>,
     extra_rules_dir: Option<&Path>,
 ) -> RuleRegistry {
@@ -73,7 +73,7 @@ pub fn project_registry_with_extra(
 }
 
 /// Find project root by walking up from `start` looking for `.ddp/chain.ddp`.
-pub fn find_project_root(start: &Path) -> Result<PathBuf> {
+pub(crate) fn find_project_root(start: &Path) -> Result<PathBuf> {
     let mut cur = fs::canonicalize(start).unwrap_or_else(|_| start.to_path_buf());
     loop {
         if chain_db_path(&cur).is_file() {
@@ -126,7 +126,7 @@ pub fn load_role_pubkey(project_root: &Path, name: &str) -> Result<PubKey32> {
 }
 
 /// Report the human key custody mode for a project root.
-pub fn detect_human_key_mode(project_root: &Path) -> &'static str {
+pub(crate) fn detect_human_key_mode(project_root: &Path) -> &'static str {
     let kdir = keys_dir(project_root);
     let key_path = kdir.join("human.key");
     if key_path.is_file() {
@@ -153,6 +153,56 @@ pub enum ExtraBlob {
     Inline(Hash32, Vec<u8>),
     Local(Hash32, u64),
 }
+
+pub(crate) fn upsert_extra_blobs(tx: &Connection, extra_blobs: &[ExtraBlob]) -> Result<()> {
+    for eb in extra_blobs {
+        match eb {
+            ExtraBlob::Inline(h, data) => upsert_blob_inline(tx, h, data)?,
+            ExtraBlob::Local(h, sz) => upsert_blob_local(tx, h, *sz)?,
+        }
+    }
+    Ok(())
+}
+
+/// Zero-clone canonical Layer 2 + Layer 3 validation and in-place state transition inside a DB tx.
+pub(crate) fn validate_and_apply_l2_l3_in_tx(
+    tx: &Connection,
+    state: &mut StateView,
+    rec: &crate::layer1::RecordRow,
+    body_val: &Value,
+    body_bytes: &[u8],
+    parsed_op: &ParsedOp,
+    reg: &RuleRegistry,
+    blobs_dir: Option<&Path>,
+) -> Result<()> {
+    let allow_empty = match parsed_op {
+        ParsedOp::Register { scope, .. } => match state.delegations.get(scope) {
+            Some(del) => rule_allows_empty_register(del, reg)?,
+            None => false,
+        },
+        _ => false,
+    };
+    validate_and_apply_layer2_with_hook(
+        state,
+        rec,
+        parsed_op,
+        allow_empty,
+        Some((tx, blobs_dir)),
+        |pre_st| {
+            run_layer3_stack_with_bytes(
+                pre_st,
+                rec,
+                body_val,
+                Some(body_bytes),
+                parsed_op,
+                reg,
+                tx,
+                blobs_dir,
+            )
+        },
+    )
+}
+
 
 /// Append a single record under `.ddp/commit.lock` with full idempotency, Layer 2, and Layer 3 checks.
 /// If `validate_only == true`, performs all checks without writing to DB.
@@ -238,42 +288,19 @@ pub fn append_record_locked(
     };
     let rec = sign_new_record(next_seq, prev_hash, sk, body_hash, refs)?;
 
-    let allow_empty = match &parsed_op {
-        ParsedOp::Register { scope, .. } => {
-            if let Some(del) = pre_state.delegations.get(scope) {
-                rule_allows_empty_register(del, &reg)?
-            } else {
-                false
-            }
-        }
-        _ => false,
-    };
-
     // Use a transaction so extra_blobs are visible during validation, and roll back if validate_only
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    for eb in &extra_blobs {
-        match eb {
-            ExtraBlob::Inline(h, data) => upsert_blob_inline(&tx, h, data)?,
-            ExtraBlob::Local(h, sz) => upsert_blob_local(&tx, h, *sz)?,
-        }
-    }
+    upsert_extra_blobs(&tx, &extra_blobs)?;
 
-    let mut next_state = pre_state.clone();
-    validate_and_apply_layer2(
-        &mut next_state,
-        &rec,
-        &parsed_op,
-        allow_empty,
-        Some((&tx, Some(&blobs_dir))),
-    )?;
-    run_layer3_stack_with_bytes(
-        &pre_state,
+    let mut state = pre_state;
+    validate_and_apply_l2_l3_in_tx(
+        &tx,
+        &mut state,
         &rec,
         &parsed_val,
-        Some(&body_bytes),
+        &body_bytes,
         &parsed_op,
         &reg,
-        &tx,
         Some(&blobs_dir),
     )?;
 
@@ -457,7 +484,7 @@ fn get_or_create_key(path: &Path, passphrase: Option<&str>) -> Result<SigningKey
     }
 }
 
-pub fn guess_mime(name: &str) -> &'static str {
+pub(crate) fn guess_mime(name: &str) -> &'static str {
     let lower = name.to_ascii_lowercase();
     if lower.ends_with(".md") || lower.ends_with(".markdown") {
         "text/markdown"
@@ -548,16 +575,6 @@ pub fn verify_target_path_with_rules(
         }
     }
     Ok((state, records, mode))
-}
-
-#[allow(dead_code)]
-pub fn open_conn_for_path(target: &Path) -> Result<(Connection, Option<PathBuf>, VerifyMode)> {
-    if target.is_dir() {
-        let db = chain_db_path(target);
-        Ok((open_readonly(&db)?, Some(blobs_dir_path(target)), VerifyMode::RuntimeDir))
-    } else {
-        Ok((open_readonly(target)?, None, VerifyMode::OfflineBundle))
-    }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -974,22 +991,15 @@ pub fn apply_signed_approval(
     };
 
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    let mut next_state = pre_state.clone();
-    validate_and_apply_layer2(
-        &mut next_state,
-        &rec,
-        &parsed_op,
-        false,
-        Some((&tx, Some(&blobs_dir))),
-    )?;
-    run_layer3_stack_with_bytes(
-        &pre_state,
+    let mut state = pre_state;
+    validate_and_apply_l2_l3_in_tx(
+        &tx,
+        &mut state,
         &rec,
         &parsed_val,
-        Some(&body_bytes),
+        &body_bytes,
         &parsed_op,
         &reg,
-        &tx,
         Some(&blobs_dir),
     )?;
     insert_record_in_tx(&tx, &rec, &body_bytes, None)?;

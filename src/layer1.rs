@@ -13,9 +13,9 @@ use crate::crypto::{
 };
 use crate::error::{DdpError, Result};
 
-pub const SCHEMA_VERSION: &str = "2";
+pub(crate) const SCHEMA_VERSION: &str = "2";
 
-pub const SCHEMA_SQL: &str = r#"
+pub(crate) const SCHEMA_SQL: &str = r#"
 CREATE TABLE IF NOT EXISTS records (
     seq         INTEGER PRIMARY KEY CHECK (seq >= 1),
     record_hash BLOB    NOT NULL UNIQUE CHECK (length(record_hash) = 32),
@@ -50,7 +50,7 @@ CREATE TABLE IF NOT EXISTS meta (
 ) STRICT;
 "#;
 
-pub const BUNDLE_SCHEMA_SQL: &str = r#"
+pub(crate) const BUNDLE_SCHEMA_SQL: &str = r#"
 CREATE TABLE records (
     seq         INTEGER PRIMARY KEY CHECK (seq >= 1),
     record_hash BLOB    NOT NULL UNIQUE CHECK (length(record_hash) = 32),
@@ -229,7 +229,7 @@ pub fn read_blob_verified(
     Ok(bytes)
 }
 
-pub fn get_blob_meta(conn: &Connection, hash: &Hash32) -> Result<Option<BlobMeta>> {
+pub(crate) fn get_blob_meta(conn: &Connection, hash: &Hash32) -> Result<Option<BlobMeta>> {
     let row: Option<(i64, String)> = conn
         .query_row(
             "SELECT size, storage FROM blobs WHERE hash = ?1",
@@ -261,7 +261,7 @@ pub fn upsert_blob_local(conn: &Connection, hash: &Hash32, size: u64) -> Result<
 }
 
 /// Normalize refs: sort lexicographically by 32-byte unsigned order and deduplicate.
-pub fn normalize_refs(mut refs: Vec<Hash32>) -> Result<Vec<Hash32>> {
+pub(crate) fn normalize_refs(mut refs: Vec<Hash32>) -> Result<Vec<Hash32>> {
     refs.sort_unstable();
     refs.dedup();
     if refs.len() > MAX_REFS {
@@ -273,7 +273,7 @@ pub fn normalize_refs(mut refs: Vec<Hash32>) -> Result<Vec<Hash32>> {
     Ok(refs)
 }
 
-pub fn encode_refs_blob(refs: &[Hash32]) -> Vec<u8> {
+pub(crate) fn encode_refs_blob(refs: &[Hash32]) -> Vec<u8> {
     let mut out = Vec::with_capacity(refs.len() * 32);
     for r in refs {
         out.extend_from_slice(r);
@@ -281,7 +281,7 @@ pub fn encode_refs_blob(refs: &[Hash32]) -> Vec<u8> {
     out
 }
 
-pub fn decode_refs_blob(blob: &[u8]) -> Result<Vec<Hash32>> {
+pub(crate) fn decode_refs_blob(blob: &[u8]) -> Result<Vec<Hash32>> {
     if blob.len() % 32 != 0 {
         return Err(DdpError::Layer1("refs blob length not multiple of 32".into()));
     }

@@ -16,7 +16,7 @@ const CLAUDE_HOOK_CMD: &str = "ddp hook claude";
 const GEMINI_HOOK_CMD: &str = "ddp hook gemini";
 
 /// Auto-detect host agent when `--agent` is omitted.
-pub fn detect_default_agent(cwd: &Path) -> &'static str {
+pub(crate) fn detect_default_agent(cwd: &Path) -> &'static str {
     if cwd.join(".claude").exists() || cwd.join("CLAUDE.md").is_file() {
         "claude-code"
     } else if cwd.join(".gemini").exists() {
@@ -64,7 +64,7 @@ fn set_manifest_strict(base_dir: &Path, enabled: Option<bool>) -> Result<()> {
 }
 
 #[allow(clippy::too_many_arguments)]
-pub fn run_init(
+pub(crate) fn run_init(
     cwd: &Path,
     global: bool,
     project: bool,
@@ -541,7 +541,7 @@ fn render_skill_md(
 }
 
 /// Zero-regex detector matching `.ddp/+(\./+)*keys([^[:alnum:]_-]|$)`.
-pub fn contains_ddp_keys_access(input: &str) -> bool {
+pub(crate) fn contains_ddp_keys_access(input: &str) -> bool {
     let bytes = input.as_bytes();
     let needle = b".ddp";
     let mut i = 0;
@@ -757,7 +757,7 @@ fn remove_hook_entry(path: &Path, event_key: &str, command: &str) -> Result<()> 
     Ok(())
 }
 
-pub fn probe_manifest_drift(root: &Path) -> (&'static str, Vec<String>) {
+pub(crate) fn probe_manifest_drift(root: &Path) -> (&'static str, Vec<String>) {
     let mp = manifest_path(root);
     if !mp.is_file() {
         return ("absent", Vec::new());

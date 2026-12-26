@@ -20,13 +20,13 @@ use crate::layer1::{read_blob_verified, RecordRow};
 use crate::layer2::{is_human_gate_rejected, parse_body_op, validate_and_apply_layer2_with_hook, Delegation, ParsedOp, Role, SpaceEntry, StateView};
 use crate::path_safety::{glob_match, sanitize_hint};
 
-pub const BUILTIN_OODA_TOML: &str = include_str!("../rules/ooda.toml");
-pub const BUILTIN_EXECUTION_TOML: &str = include_str!("../rules/execution.toml");
-pub const CHECKER_TIMEOUT_SECS: u64 = 5;
-pub const MAX_CHECKER_STDOUT_BYTES: usize = 64 * 1024;
+pub(crate) const BUILTIN_OODA_TOML: &str = include_str!("../rules/ooda.toml");
+pub(crate) const BUILTIN_EXECUTION_TOML: &str = include_str!("../rules/execution.toml");
+pub(crate) const CHECKER_TIMEOUT_SECS: u64 = 5;
+pub(crate) const MAX_CHECKER_STDOUT_BYTES: usize = 64 * 1024;
 
 #[derive(Debug, Clone, Deserialize)]
-pub struct SlotDef {
+pub(crate) struct SlotDef {
     pub pattern: String,
     pub writer_role: String,
     pub cardinality: String, // "once" | "many"
@@ -36,24 +36,22 @@ pub struct SlotDef {
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
-pub struct DeliveryDef {
+pub(crate) struct DeliveryDef {
     #[serde(default)]
     pub required_slots: Vec<String>,
 }
 
 #[derive(Debug, Clone)]
-pub struct TomlRule {
+pub(crate) struct TomlRule {
     pub name: String,
-    pub version: String,
     pub allow_empty: bool,
     pub predecessors: HashMap<String, Vec<String>>,
     pub slots: Vec<SlotDef>,
     pub delivery: DeliveryDef,
-    pub raw_sha256: String,
 }
 
 #[derive(Debug, Clone)]
-pub enum LoadedRule {
+pub(crate) enum LoadedRule {
     Declarative(TomlRule),
     ExternalChecker {
         name: String,
@@ -64,7 +62,7 @@ pub enum LoadedRule {
 }
 
 #[derive(Debug, Clone, Serialize)]
-pub struct SlotHead {
+pub(crate) struct SlotHead {
     pub coord: String,
     pub hash: String,
     pub author: String,
@@ -137,10 +135,10 @@ impl RuleRegistry {
     }
 
     /// Load a rule/checker strictly verifying SHA-256 against `expected_pin_hex` (Fail-Closed).
-    pub fn load_pinned(&self, name: &str, expected_pin_hex: &str) -> Result<LoadedRule> {
+    pub(crate) fn load_pinned(&self, name: &str, expected_pin_hex: &str) -> Result<LoadedRule> {
         if let Some((raw, h)) = self.builtin_toml.get(name) {
             if h == expected_pin_hex {
-                let parsed = parse_toml_rule(raw, h)?;
+                let parsed = parse_toml_rule(raw)?;
                 return Ok(LoadedRule::Declarative(parsed));
             }
         }
@@ -159,7 +157,7 @@ impl RuleRegistry {
                                 hint: sanitize_hint(&format!("rule '{name}' invalid UTF-8: {e}")),
                             }
                         })?;
-                        let parsed = parse_toml_rule(&raw, &h)?;
+                        let parsed = parse_toml_rule(&raw)?;
                         return Ok(LoadedRule::Declarative(parsed));
                     }
                 }
@@ -201,7 +199,7 @@ impl RuleRegistry {
     }
 }
 
-pub fn parse_toml_rule(raw: &str, raw_sha256: &str) -> Result<TomlRule> {
+pub(crate) fn parse_toml_rule(raw: &str) -> Result<TomlRule> {
     let val: toml::Value = toml::from_str(raw).map_err(|e| DdpError::Layer3 {
         code: "rule_parse_error".into(),
         hint: sanitize_hint(&format!("failed to parse TOML rule: {e}")),
@@ -215,7 +213,7 @@ pub fn parse_toml_rule(raw: &str, raw_sha256: &str) -> Result<TomlRule> {
         .and_then(|v| v.as_str())
         .unwrap_or("unnamed")
         .to_string();
-    let version = tbl
+    let _version = tbl
         .get("version")
         .and_then(|v| v.as_str())
         .unwrap_or("1")
@@ -281,12 +279,10 @@ pub fn parse_toml_rule(raw: &str, raw_sha256: &str) -> Result<TomlRule> {
 
     Ok(TomlRule {
         name,
-        version,
         allow_empty,
         predecessors,
         slots,
         delivery,
-        raw_sha256: raw_sha256.to_string(),
     })
 }
 
@@ -371,7 +367,7 @@ fn compute_external_slot_heads(
 }
 
 /// Determine whether a delegation's active rule stack allows empty `refs` on `register`.
-pub fn rule_allows_empty_register(
+pub(crate) fn rule_allows_empty_register(
     del: &Delegation,
     registry: &RuleRegistry,
 ) -> Result<bool> {
@@ -565,19 +561,6 @@ unsafe fn apply_linux_landlock_rules(ro_paths: &[CString], rw_paths: &[CString])
 
     let _ = libc::syscall(SYS_LANDLOCK_RESTRICT_SELF, ruleset_fd, 0u32);
     libc::close(ruleset_fd);
-}
-
-/// Execute the full conjunctive Layer 3 check stack (AND / Fail-Fast) on `pre_state` (Spec 03 §1).
-pub fn run_layer3_stack(
-    pre_state: &StateView,
-    rec: &RecordRow,
-    body_val: &Value,
-    op: &ParsedOp,
-    registry: &RuleRegistry,
-    conn: &Connection,
-    blobs_dir: Option<&Path>,
-) -> Result<()> {
-    run_layer3_stack_with_bytes(pre_state, rec, body_val, None, op, registry, conn, blobs_dir)
 }
 
 /// Execute the full conjunctive Layer 3 check stack with optional exact raw `body_bytes`

@@ -14,7 +14,7 @@ use sha2::{Digest, Sha256};
 
 use crate::error::{DdpError, Result};
 
-pub const SIGN_MAGIC: &[u8; 4] = b"DDP2";
+pub(crate) const SIGN_MAGIC: &[u8; 4] = b"DDP2";
 pub const MAX_REFS: usize = 4096;
 
 pub type Hash32 = [u8; 32];
@@ -263,7 +263,7 @@ pub fn load_pubkey_from_file(path: &Path) -> Result<PubKey32> {
     Ok(pk)
 }
 
-pub fn random_hex16() -> String {
+pub(crate) fn random_hex16() -> String {
     let mut buf = [0u8; 16];
     OsRng.fill_bytes(&mut buf);
     hex_encode(&buf)

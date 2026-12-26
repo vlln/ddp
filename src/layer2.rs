@@ -584,7 +584,7 @@ pub fn validate_and_apply_layer2(
 
 /// Validate Layer 2 on `state`, invoke `after_l2_validate(&state)` on the unmodified pre-state
 /// (e.g. Layer 3 checkers), and only then mutate `state` in place — avoiding O(N) StateView clones.
-pub fn validate_and_apply_layer2_with_hook<F>(
+pub(crate) fn validate_and_apply_layer2_with_hook<F>(
     state: &mut StateView,
     rec: &RecordRow,
     op: &ParsedOp,
@@ -1336,7 +1336,7 @@ where
 }
 
 /// Helper: determine whether a candidate record is a Human Gate `rejected` delivery (Spec 02 §2.3 #3 & Spec 03 §1).
-pub fn is_human_gate_rejected(state: &StateView, op: &ParsedOp) -> bool {
+pub(crate) fn is_human_gate_rejected(state: &StateView, op: &ParsedOp) -> bool {
     let ParsedOp::Deliver {
         scope,
         gate_decision,

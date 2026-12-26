@@ -19,7 +19,7 @@ use crate::path_safety::{
 };
 
 /// Run zero-dependency JSON-RPC 2.0 MCP server over stdio (`agent` lane only).
-pub fn serve_stdio(explicit_root: Option<PathBuf>) -> Result<()> {
+pub(crate) fn serve_stdio(explicit_root: Option<PathBuf>) -> Result<()> {
     let stdin = io::stdin();
     let stdout = io::stdout();
     let mut out = stdout.lock();

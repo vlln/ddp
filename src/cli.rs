@@ -24,13 +24,13 @@ use crate::unpack::{unpack_bundle_with_rules, UnpackScope};
 
 #[derive(Parser)]
 #[command(name = "ddp", version, about = "Verifiable Decision-Execution Provenance (DDP v2)")]
-pub struct Cli {
+pub(crate) struct Cli {
     #[command(subcommand)]
     pub command: Commands,
 }
 
 #[derive(Subcommand)]
-pub enum Commands {
+pub(crate) enum Commands {
     /// Inject MCP config, managed SKILL.md, and native Deny Gate hook for your AI agent.
     Init {
         /// Install into user home directory instead of the current project.
@@ -247,7 +247,7 @@ pub enum Commands {
 }
 
 #[derive(Subcommand)]
-pub enum McpCmd {
+pub(crate) enum McpCmd {
     Serve {
         #[arg(long = "project-root")]
         project_root: Option<PathBuf>,
@@ -255,7 +255,7 @@ pub enum McpCmd {
 }
 
 #[derive(Subcommand)]
-pub enum FenceCmd {
+pub(crate) enum FenceCmd {
     List {
         #[arg(default_value = ".")]
         root: PathBuf,
