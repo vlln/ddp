@@ -1,9 +1,9 @@
-use std::collections::HashMap;
-use std::sync::{Mutex, OnceLock};
 use crate::layer1::{load_records_after, verify_delta_records_l1};
+use std::collections::HashMap;
 use std::collections::{BTreeMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, OnceLock};
 
 use ed25519_dalek::SigningKey;
 use rusqlite::{Connection, TransactionBehavior};
@@ -18,13 +18,13 @@ use crate::crypto::{
 use crate::error::{DdpError, Result};
 use crate::layer1::{
     blobs_dir_path, chain_db_path, get_head, get_meta, insert_record_in_tx, load_all_records,
-    normalize_refs, open_readonly, open_runtime_rw, read_blob_verified,     upsert_blob_inline, upsert_blob_local, verify_layer1, CommitLock, VerifyMode,
+    normalize_refs, open_readonly, open_runtime_rw, read_blob_verified, upsert_blob_inline,
+    upsert_blob_local, verify_layer1, CommitLock, VerifyMode,
 };
-use crate::layer2::{
-    parse_body_op, validate_and_apply_layer2_with_hook, ParsedOp, StateView,
-};
+use crate::layer2::{parse_body_op, validate_and_apply_layer2_with_hook, ParsedOp, StateView};
 use crate::layer3::{
-    replay_and_verify_l2_l3, replay_records_into_state, rule_allows_empty_register, run_layer3_stack_with_bytes, RuleRegistry,
+    replay_and_verify_l2_l3, replay_records_into_state, rule_allows_empty_register,
+    run_layer3_stack_with_bytes, RuleRegistry,
 };
 use crate::path_safety::{
     ingest_open_file_to_cas, open_workspace_file_nofollow, verify_ddp_dir_no_symlinks,
@@ -91,7 +91,6 @@ pub(crate) fn find_project_root(start: &Path) -> Result<PathBuf> {
     }
 }
 
-
 struct CachedRuntimeState {
     chain_id: Option<String>,
     head_seq: i64,
@@ -112,12 +111,14 @@ fn cache_key(project_root: &Path) -> PathBuf {
 /// - Exact `(chain_id, head_seq, head_hash)` hit -> O(1), zero SQLite scan.
 /// - Monotonic forward delta (`head_seq > cached.head_seq` with same `chain_id`) -> loads & verifies ONLY `seq > cached.head_seq`.
 /// - Miss / reset / fork / mismatch -> full cold Layer 2+3 replay.
+type RuntimeStateLoad = (StateView, Option<(i64, Hash32)>, Option<String>);
+
 pub(crate) fn take_or_load_runtime_state(
     conn: &Connection,
     project_root: &Path,
     blobs_dir: &Path,
     reg: &RuleRegistry,
-) -> Result<(StateView, Option<(i64, Hash32)>, Option<String>)> {
+) -> Result<RuntimeStateLoad> {
     let head = get_head(conn)?;
     let chain_id = get_meta(conn, "chain_id")?;
     let key = cache_key(project_root);
@@ -135,10 +136,10 @@ pub(crate) fn take_or_load_runtime_state(
             if db_seq > cached.head_seq {
                 let delta = load_records_after(conn, cached.head_seq)?;
                 if !delta.is_empty()
-                    && verify_delta_records_l1(cached.head_seq + 1, cached.head_hash, &delta).is_ok()
+                    && verify_delta_records_l1(cached.head_seq + 1, cached.head_hash, &delta)
+                        .is_ok()
                     && delta.last().map(|r| (r.seq, r.record_hash)) == Some((db_seq, db_hash))
-                {
-                    if replay_records_into_state(
+                    && replay_records_into_state(
                         &mut cached.state,
                         &delta,
                         conn,
@@ -147,9 +148,8 @@ pub(crate) fn take_or_load_runtime_state(
                         chain_id.as_deref(),
                     )
                     .is_ok()
-                    {
-                        return Ok((cached.state, head, chain_id));
-                    }
+                {
+                    return Ok((cached.state, head, chain_id));
                 }
             }
         }
@@ -204,7 +204,8 @@ pub(crate) fn with_cached_runtime_state<R>(
     let conn = open_readonly(&db)?;
     let blobs_dir = blobs_dir_path(project_root);
     let reg = project_registry(Some(project_root));
-    let (state, head, chain_id) = take_or_load_runtime_state(&conn, project_root, &blobs_dir, &reg)?;
+    let (state, head, chain_id) =
+        take_or_load_runtime_state(&conn, project_root, &blobs_dir, &reg)?;
     let res = f(&state);
     if let Some((hseq, hhash)) = head {
         put_runtime_state(project_root, chain_id, hseq, hhash, state);
@@ -212,7 +213,9 @@ pub(crate) fn with_cached_runtime_state<R>(
     res
 }
 
-pub fn load_verified_runtime_state(project_root: &Path) -> Result<(StateView, Vec<crate::layer1::RecordRow>)> {
+pub fn load_verified_runtime_state(
+    project_root: &Path,
+) -> Result<(StateView, Vec<crate::layer1::RecordRow>)> {
     verify_ddp_dir_no_symlinks(project_root)?;
     let db = chain_db_path(project_root);
     if !db.is_file() {
@@ -225,11 +228,16 @@ pub fn load_verified_runtime_state(project_root: &Path) -> Result<(StateView, Ve
     let records = verify_layer1(&conn, &db, Some(&blobs_dir), VerifyMode::RuntimeDir, None)?;
     let chain_id = get_meta(&conn, "chain_id")?;
     let reg = project_registry(Some(project_root));
-    let state = replay_and_verify_l2_l3(&records, &conn, Some(&blobs_dir), &reg, chain_id.as_deref())?;
+    let state =
+        replay_and_verify_l2_l3(&records, &conn, Some(&blobs_dir), &reg, chain_id.as_deref())?;
     Ok((state, records))
 }
 
-pub fn load_role_key(project_root: &Path, name: &str, passphrase: Option<&str>) -> Result<SigningKey> {
+pub fn load_role_key(
+    project_root: &Path,
+    name: &str,
+    passphrase: Option<&str>,
+) -> Result<SigningKey> {
     verify_ddp_dir_no_symlinks(project_root)?;
     let p = keys_dir(project_root).join(format!("{name}.key"));
     load_key_file(&p, passphrase)
@@ -289,6 +297,7 @@ pub(crate) fn upsert_extra_blobs(tx: &Connection, extra_blobs: &[ExtraBlob]) -> 
 }
 
 /// Zero-clone canonical Layer 2 + Layer 3 validation and in-place state transition inside a DB tx.
+#[allow(clippy::too_many_arguments)] // all parameters are distinct transaction/state/validation inputs
 pub(crate) fn validate_and_apply_l2_l3_in_tx(
     tx: &Connection,
     state: &mut StateView,
@@ -326,7 +335,6 @@ pub(crate) fn validate_and_apply_l2_l3_in_tx(
         },
     )
 }
-
 
 /// Append a single record under `.ddp/commit.lock` with full idempotency, Layer 2, and Layer 3 checks.
 /// If `validate_only == true`, performs all checks without writing to DB.
@@ -370,6 +378,7 @@ pub fn append_record_locked(
 /// Core single-record commit path shared by direct local mode and `ddp daemon` (zero duplication).
 /// `sign_fn(next_seq, prev_hash, body_bytes, refs_norm)` returns the Ed25519 signature over
 /// `SignFrame` without exposing the writer's private key to the daemon.
+#[allow(clippy::too_many_arguments)] // shared commit path; a params struct would duplicate every call site
 pub(crate) fn append_record_with_signer<F>(
     project_root: &Path,
     writer: PubKey32,
@@ -392,9 +401,15 @@ where
 
     if !allow_reserved_idemp_prefix {
         let idemp_key = match &parsed_op {
-            ParsedOp::Submit { idempotency_key, .. }
-            | ParsedOp::Register { idempotency_key, .. }
-            | ParsedOp::Deliver { idempotency_key, .. } => idempotency_key.as_deref(),
+            ParsedOp::Submit {
+                idempotency_key, ..
+            }
+            | ParsedOp::Register {
+                idempotency_key, ..
+            }
+            | ParsedOp::Deliver {
+                idempotency_key, ..
+            } => idempotency_key.as_deref(),
         };
         if let Some(k) = idemp_key {
             if k.starts_with(RESERVED_EXEC_IDEMPOTENCY_PREFIX) {
@@ -616,8 +631,15 @@ pub fn start_project(
         }
     });
 
-    let (gen_seq, gen_hash, _) =
-        append_record_locked(project_root, &host_sk, &genesis_body, vec![], vec![], false, false)?;
+    let (gen_seq, gen_hash, _) = append_record_locked(
+        project_root,
+        &host_sk,
+        &genesis_body,
+        vec![],
+        vec![],
+        false,
+        false,
+    )?;
 
     let blobs_dir = blobs_dir_path(project_root);
     let mut input_coords = Vec::new();
@@ -643,8 +665,15 @@ pub fn start_project(
             },
             "meta": {}
         });
-        let (seq, rh, _) =
-            append_record_locked(project_root, &human_sk, &reg_body, vec![], extra, false, false)?;
+        let (seq, rh, _) = append_record_locked(
+            project_root,
+            &human_sk,
+            &reg_body,
+            vec![],
+            extra,
+            false,
+            false,
+        )?;
         input_coords.push(rh);
         registered_inputs.push((seq, rel.clone()));
     }
@@ -758,13 +787,7 @@ pub fn verify_target_path_with_rules(
         )));
     }
     let conn = open_readonly(&db_path)?;
-    let records = verify_layer1(
-        &conn,
-        &db_path,
-        blobs_dir.as_deref(),
-        mode,
-        expect_head,
-    )?;
+    let records = verify_layer1(&conn, &db_path, blobs_dir.as_deref(), mode, expect_head)?;
     let chain_id = get_meta(&conn, "chain_id")?;
     let reg = project_registry_with_extra(reg_root, extra_rules_dir);
     let state = replay_and_verify_l2_l3(
@@ -848,7 +871,8 @@ pub fn gc_orphan_blobs(repo_root: &Path, dry_run: bool) -> Result<GcReport> {
     let mut reachable: HashSet<String> = HashSet::new();
     // Union all blobs table rows with storage = 'local' into reachability (Spec 04 §5 #6).
     {
-        let mut stmt = conn.prepare("SELECT lower(hex(hash)) FROM blobs WHERE storage = 'local'")?;
+        let mut stmt =
+            conn.prepare("SELECT lower(hex(hash)) FROM blobs WHERE storage = 'local'")?;
         let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
         for row in rows {
             reachable.insert(row?);
@@ -912,7 +936,6 @@ pub fn gc_orphan_blobs(repo_root: &Path, dry_run: bool) -> Result<GcReport> {
         dry_run,
     })
 }
-
 
 pub use crate::slice::{export_causal_slice, SliceExportReport};
 
@@ -1094,7 +1117,8 @@ pub fn sign_prepared_approval(
     for r in &req.refs {
         refs.push(crate::crypto::decode_hex32(r)?);
     }
-    let expected_frame = crate::crypto::build_sign_frame(&prev, &writer, &computed_body_hash, &refs)?;
+    let expected_frame =
+        crate::crypto::build_sign_frame(&prev, &writer, &computed_body_hash, &refs)?;
     if hex_encode(&expected_frame) != req.sign_frame_hex {
         return Err(DdpError::InvalidInput(
             "prepared approval sign_frame_hex does not match canonical Layer 1 frame".into(),
@@ -1176,8 +1200,8 @@ pub fn apply_signed_approval(
             "signed approval writer is not registered as human role".into(),
         ));
     }
-    let (cur_seq, cur_head) = get_head(&conn)?
-        .ok_or_else(|| DdpError::NotStarted("chain has no records".into()))?;
+    let (cur_seq, cur_head) =
+        get_head(&conn)?.ok_or_else(|| DdpError::NotStarted("chain has no records".into()))?;
     if cur_seq + 1 != req.next_seq || cur_head != prev {
         return Err(DdpError::InvalidInput(format!(
             "stale approval request: chain head advanced (expected seq={}, prev={}; current head seq={}, hash={}); re-run --prepare",

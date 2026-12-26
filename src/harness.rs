@@ -112,13 +112,23 @@ pub(crate) fn run_init(
     let managed_md = format!(
         "{MANAGED_BEGIN}\n## DDP Provenance Protocol\n- Project: {project_name}\n- Use `ddp_list`, `ddp_read`, `ddp_register`, `ddp_submit`, `ddp_exec`, and `ddp_deliver` for all formal provenance steps.\n- Active checkers: {active_checkers:?}\n- Strict mode: {strict}\n{MANAGED_END}\n",
     );
-    let skill_md = render_skill_md(&base_dir, &project_name, target_agent, &active_checkers, strict);
+    let skill_md = render_skill_md(
+        &base_dir,
+        &project_name,
+        target_agent,
+        &active_checkers,
+        strict,
+    );
 
     match target_agent {
         "claude-code" | "claude" => {
             let mcp_path = base_dir.join(".mcp.json");
             let md_path = base_dir.join("CLAUDE.md");
-            let skill_path = base_dir.join(".claude").join("skills").join("ddp").join("SKILL.md");
+            let skill_path = base_dir
+                .join(".claude")
+                .join("skills")
+                .join("ddp")
+                .join("SKILL.md");
             let settings_path = base_dir.join(".claude").join("settings.local.json");
             let legacy_hook_path = base_dir.join(LEGACY_DENY_GATE_HOOK_REL);
             let hook_entry = json!({
@@ -133,19 +143,47 @@ pub(crate) fn run_init(
 
             if dry_run {
                 if uninstall {
-                    println!("[dry-run] would remove mcpServers.ddp from {}", mcp_path.display());
-                    println!("[dry-run] would remove DDP managed block from {}", md_path.display());
-                    println!("[dry-run] would remove SKILL.md at {}", skill_path.display());
-                    println!("[dry-run] would remove PreToolUse hook ({CLAUDE_HOOK_CMD}) from {}", settings_path.display());
+                    println!(
+                        "[dry-run] would remove mcpServers.ddp from {}",
+                        mcp_path.display()
+                    );
+                    println!(
+                        "[dry-run] would remove DDP managed block from {}",
+                        md_path.display()
+                    );
+                    println!(
+                        "[dry-run] would remove SKILL.md at {}",
+                        skill_path.display()
+                    );
+                    println!(
+                        "[dry-run] would remove PreToolUse hook ({CLAUDE_HOOK_CMD}) from {}",
+                        settings_path.display()
+                    );
                 } else {
                     println!("[dry-run] project: {project_name}");
-                    println!("[dry-run] would merge into {}:\n{}", mcp_path.display(), serde_json::to_string_pretty(&mcp_snippet).unwrap());
-                    println!("[dry-run] would upsert managed block in {}:\n{}", md_path.display(), managed_md.trim_end());
-                    println!("[dry-run] would write SKILL.md to {} ({} bytes)", skill_path.display(), skill_md.len());
+                    println!(
+                        "[dry-run] would merge into {}:\n{}",
+                        mcp_path.display(),
+                        serde_json::to_string_pretty(&mcp_snippet).unwrap()
+                    );
+                    println!(
+                        "[dry-run] would upsert managed block in {}:\n{}",
+                        md_path.display(),
+                        managed_md.trim_end()
+                    );
+                    println!(
+                        "[dry-run] would write SKILL.md to {} ({} bytes)",
+                        skill_path.display(),
+                        skill_md.len()
+                    );
                     if strict {
                         println!("[dry-run] would register native hook command: {CLAUDE_HOOK_CMD}");
                         let hook_preview = json!({ "hooks": { "PreToolUse": [hook_entry] } });
-                        println!("[dry-run] would merge into {}:\n{}", settings_path.display(), serde_json::to_string_pretty(&hook_preview).unwrap());
+                        println!(
+                            "[dry-run] would merge into {}:\n{}",
+                            settings_path.display(),
+                            serde_json::to_string_pretty(&hook_preview).unwrap()
+                        );
                     }
                 }
                 return Ok(());
@@ -158,7 +196,11 @@ pub(crate) fn run_init(
                 remove_hook_entry(&settings_path, "PreToolUse", LEGACY_DENY_GATE_HOOK_REL)?;
                 remove_managed_file(&base_dir, &legacy_hook_path)?;
                 set_manifest_strict(&base_dir, None)?;
-                println!("Uninstalled DDP config, SKILL.md, hooks, and managed block from {} and {}", mcp_path.display(), md_path.display());
+                println!(
+                    "Uninstalled DDP config, SKILL.md, hooks, and managed block from {} and {}",
+                    mcp_path.display(),
+                    md_path.display()
+                );
             } else {
                 let md_bak_path = PathBuf::from(format!("{}.bak", md_path.display()));
                 let md_backup = FileSnapshot::capture(&md_path);
@@ -169,8 +211,17 @@ pub(crate) fn run_init(
                     merge_json_file(&mcp_path, &mcp_snippet)?;
                     write_managed_file(&base_dir, &skill_path, skill_md.as_bytes(), 0o644)?;
                     if strict {
-                        let _ = remove_hook_entry(&settings_path, "PreToolUse", LEGACY_DENY_GATE_HOOK_REL);
-                        merge_hook_entry(&settings_path, "PreToolUse", hook_entry, CLAUDE_HOOK_CMD)?;
+                        let _ = remove_hook_entry(
+                            &settings_path,
+                            "PreToolUse",
+                            LEGACY_DENY_GATE_HOOK_REL,
+                        );
+                        merge_hook_entry(
+                            &settings_path,
+                            "PreToolUse",
+                            hook_entry,
+                            CLAUDE_HOOK_CMD,
+                        )?;
                         remove_managed_file(&base_dir, &legacy_hook_path)?;
                         set_manifest_strict(&base_dir, Some(true))?;
                     }
@@ -188,7 +239,11 @@ pub(crate) fn run_init(
         "gemini-cli" | "gemini" => {
             let settings_path = base_dir.join(".gemini").join("settings.json");
             let md_path = base_dir.join(".gemini").join("GEMINI.md");
-            let skill_path = base_dir.join(".gemini").join("skills").join("ddp").join("SKILL.md");
+            let skill_path = base_dir
+                .join(".gemini")
+                .join("skills")
+                .join("ddp")
+                .join("SKILL.md");
             let legacy_hook_path = base_dir.join(LEGACY_DENY_GATE_HOOK_REL);
             let hook_entry = json!({
                 "matcher": "run_shell_command|write_file|replace",
@@ -203,17 +258,39 @@ pub(crate) fn run_init(
             if dry_run {
                 if uninstall {
                     println!("[dry-run] would remove mcpServers.ddp and BeforeTool hook ({GEMINI_HOOK_CMD}) from {}", settings_path.display());
-                    println!("[dry-run] would remove DDP managed block from {}", md_path.display());
-                    println!("[dry-run] would remove SKILL.md at {}", skill_path.display());
+                    println!(
+                        "[dry-run] would remove DDP managed block from {}",
+                        md_path.display()
+                    );
+                    println!(
+                        "[dry-run] would remove SKILL.md at {}",
+                        skill_path.display()
+                    );
                 } else {
                     println!("[dry-run] project: {project_name}");
-                    println!("[dry-run] would merge into {}:\n{}", settings_path.display(), serde_json::to_string_pretty(&mcp_snippet).unwrap());
-                    println!("[dry-run] would upsert managed block in {}:\n{}", md_path.display(), managed_md.trim_end());
-                    println!("[dry-run] would write SKILL.md to {} ({} bytes)", skill_path.display(), skill_md.len());
+                    println!(
+                        "[dry-run] would merge into {}:\n{}",
+                        settings_path.display(),
+                        serde_json::to_string_pretty(&mcp_snippet).unwrap()
+                    );
+                    println!(
+                        "[dry-run] would upsert managed block in {}:\n{}",
+                        md_path.display(),
+                        managed_md.trim_end()
+                    );
+                    println!(
+                        "[dry-run] would write SKILL.md to {} ({} bytes)",
+                        skill_path.display(),
+                        skill_md.len()
+                    );
                     if strict {
                         println!("[dry-run] would register native hook command: {GEMINI_HOOK_CMD}");
                         let hook_preview = json!({ "hooks": { "BeforeTool": [hook_entry] } });
-                        println!("[dry-run] would merge into {}:\n{}", settings_path.display(), serde_json::to_string_pretty(&hook_preview).unwrap());
+                        println!(
+                            "[dry-run] would merge into {}:\n{}",
+                            settings_path.display(),
+                            serde_json::to_string_pretty(&hook_preview).unwrap()
+                        );
                     }
                 }
                 return Ok(());
@@ -226,7 +303,11 @@ pub(crate) fn run_init(
                 remove_managed_file(&base_dir, &skill_path)?;
                 remove_managed_file(&base_dir, &legacy_hook_path)?;
                 set_manifest_strict(&base_dir, None)?;
-                println!("Uninstalled DDP config, SKILL.md, hooks, and managed block from {} and {}", settings_path.display(), md_path.display());
+                println!(
+                    "Uninstalled DDP config, SKILL.md, hooks, and managed block from {} and {}",
+                    settings_path.display(),
+                    md_path.display()
+                );
             } else {
                 let md_backup = FileSnapshot::capture(&md_path);
                 let md_bak_path = PathBuf::from(format!("{}.bak", md_path.display()));
@@ -237,8 +318,17 @@ pub(crate) fn run_init(
                     merge_json_file(&settings_path, &mcp_snippet)?;
                     write_managed_file(&base_dir, &skill_path, skill_md.as_bytes(), 0o644)?;
                     if strict {
-                        let _ = remove_hook_entry(&settings_path, "BeforeTool", LEGACY_DENY_GATE_HOOK_REL);
-                        merge_hook_entry(&settings_path, "BeforeTool", hook_entry, GEMINI_HOOK_CMD)?;
+                        let _ = remove_hook_entry(
+                            &settings_path,
+                            "BeforeTool",
+                            LEGACY_DENY_GATE_HOOK_REL,
+                        );
+                        merge_hook_entry(
+                            &settings_path,
+                            "BeforeTool",
+                            hook_entry,
+                            GEMINI_HOOK_CMD,
+                        )?;
                         remove_managed_file(&base_dir, &legacy_hook_path)?;
                         set_manifest_strict(&base_dir, Some(true))?;
                     }
@@ -254,7 +344,9 @@ pub(crate) fn run_init(
             }
         }
         other => {
-            eprintln!("Agent '{other}' uses soft_rule_only (strict_unsupported). Standard MCP config:");
+            eprintln!(
+                "Agent '{other}' uses soft_rule_only (strict_unsupported). Standard MCP config:"
+            );
             println!("{}", serde_json::to_string_pretty(&mcp_snippet).unwrap());
         }
     }
@@ -407,7 +499,12 @@ fn upsert_managed_block(base_dir: &Path, path: &Path, block: &str, force: bool) 
         fs::copy(path, &bak)?;
     }
     let updated = if let Some((s, end_idx)) = span {
-        format!("{}{}{}", &existing[..s], desired_trimmed, &existing[end_idx..])
+        format!(
+            "{}{}{}",
+            &existing[..s],
+            desired_trimmed,
+            &existing[end_idx..]
+        )
     } else if existing.is_empty() {
         block.to_string()
     } else {
@@ -423,7 +520,11 @@ fn remove_managed_block(base_dir: &Path, path: &Path) -> Result<()> {
     if path.is_file() {
         let existing = fs::read_to_string(path)?;
         if let Some((s, end_idx)) = find_managed_block_span(&existing, path)? {
-            let updated = format!("{}{}", existing[..s].trim_end(), existing[end_idx..].trim_start());
+            let updated = format!(
+                "{}{}",
+                existing[..s].trim_end(),
+                existing[end_idx..].trim_start()
+            );
             atomic_write(path, updated.as_bytes())?;
         }
     }
@@ -574,7 +675,22 @@ pub(crate) fn contains_ddp_keys_access(input: &str) -> bool {
         c.is_whitespace()
             || matches!(
                 c,
-                '"' | '\'' | '`' | '|' | '&' | ';' | '(' | ')' | '<' | '>' | ',' | '{' | '}' | '[' | ']' | '=' | ':'
+                '"' | '\''
+                    | '`'
+                    | '|'
+                    | '&'
+                    | ';'
+                    | '('
+                    | ')'
+                    | '<'
+                    | '>'
+                    | ','
+                    | '{'
+                    | '}'
+                    | '['
+                    | ']'
+                    | '='
+                    | ':'
             )
     }) {
         if !token.contains(".ddp") {
@@ -606,7 +722,10 @@ pub(crate) fn contains_ddp_keys_access(input: &str) -> bool {
 /// Native binary Deny Gate hook (`ddp hook claude|gemini|deny-gate`).
 /// Exit 0 = allow, Exit 2 = block tool execution (Claude Code PreToolUse / Gemini CLI BeforeTool).
 pub fn run_hook(cwd: &Path, agent: &str) -> i32 {
-    if !matches!(agent, "claude" | "claude-code" | "gemini" | "gemini-cli" | "deny-gate") {
+    if !matches!(
+        agent,
+        "claude" | "claude-code" | "gemini" | "gemini-cli" | "deny-gate"
+    ) {
         eprintln!("DDP Deny Gate: unsupported hook target '{agent}'. Expected: claude, gemini, or deny-gate.");
         return 2;
     }
@@ -711,25 +830,39 @@ fn merge_hook_entry(path: &Path, event_key: &str, entry: Value, command: &str) -
     let mut base: Value = if path.is_file() {
         let bak = PathBuf::from(format!("{}.bak", path.display()));
         fs::copy(path, &bak)?;
-        serde_json::from_slice(&fs::read(path)?)
-            .map_err(|e| DdpError::InvalidInput(format!("invalid JSON in {}: {e}", path.display())))?
+        serde_json::from_slice(&fs::read(path)?).map_err(|e| {
+            DdpError::InvalidInput(format!("invalid JSON in {}: {e}", path.display()))
+        })?
     } else {
         json!({})
     };
-    let root_obj = base
-        .as_object_mut()
-        .ok_or_else(|| DdpError::InvalidInput(format!("{} must contain a JSON object", path.display())))?;
+    let root_obj = base.as_object_mut().ok_or_else(|| {
+        DdpError::InvalidInput(format!("{} must contain a JSON object", path.display()))
+    })?;
     let hooks_obj = root_obj
         .entry("hooks")
         .or_insert_with(|| json!({}))
         .as_object_mut()
-        .ok_or_else(|| DdpError::InvalidInput(format!("'hooks' in {} must be a JSON object", path.display())))?;
+        .ok_or_else(|| {
+            DdpError::InvalidInput(format!(
+                "'hooks' in {} must be a JSON object",
+                path.display()
+            ))
+        })?;
     let arr = hooks_obj
         .entry(event_key)
         .or_insert_with(|| json!([]))
         .as_array_mut()
-        .ok_or_else(|| DdpError::InvalidInput(format!("'hooks.{event_key}' in {} must be a JSON array", path.display())))?;
-    if !arr.iter().any(|e| hook_entry_references_command(e, command)) {
+        .ok_or_else(|| {
+            DdpError::InvalidInput(format!(
+                "'hooks.{event_key}' in {} must be a JSON array",
+                path.display()
+            ))
+        })?;
+    if !arr
+        .iter()
+        .any(|e| hook_entry_references_command(e, command))
+    {
         arr.push(entry);
     }
     atomic_write(path, &serde_json::to_vec_pretty(&base).unwrap())
@@ -794,7 +927,7 @@ pub(crate) fn probe_manifest_drift(root: &Path) -> (&'static str, Vec<String>) {
                 continue;
             };
             let actual = match find_managed_block_span(&content, &full) {
-                Ok(Some((s, end_idx))) => hex_encode(&sha256(content[s..end_idx].as_bytes())),
+                Ok(Some((s, end_idx))) => hex_encode(&sha256(&content.as_bytes()[s..end_idx])),
                 _ => {
                     drifted.push(rel.clone());
                     continue;

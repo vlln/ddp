@@ -65,7 +65,10 @@ fn obs_a1_layer2_monotonic_rules_passthrough_roles_and_cross_scope_isolation() {
             "contract": { "outputs": ["**"], "required": [], "allow_passthrough": false }
         }),
     );
-    assert!(weaken.is_err(), "agent weakening parent rule must be rejected");
+    assert!(
+        weaken.is_err(),
+        "agent weakening parent rule must be rejected"
+    );
     assert_eq!(weaken.unwrap_err().code(), "LAYER2_REFUSAL");
 
     // 2. Agent cannot enable allow_passthrough=true when parent has allow_passthrough=false
@@ -80,7 +83,10 @@ fn obs_a1_layer2_monotonic_rules_passthrough_roles_and_cross_scope_isolation() {
             "contract": { "outputs": ["**"], "required": [], "allow_passthrough": true }
         }),
     );
-    assert!(passthrough.is_err(), "agent enabling allow_passthrough must be rejected");
+    assert!(
+        passthrough.is_err(),
+        "agent enabling allow_passthrough must be rejected"
+    );
     assert_eq!(passthrough.unwrap_err().code(), "LAYER2_REFUSAL");
 
     // 3. Agent cannot introduce a new 'environment' role
@@ -97,7 +103,10 @@ fn obs_a1_layer2_monotonic_rules_passthrough_roles_and_cross_scope_isolation() {
             "rule": ["execution"]
         }),
     );
-    assert!(env_intro.is_err(), "agent introducing environment pubkey must be rejected");
+    assert!(
+        env_intro.is_err(),
+        "agent introducing environment pubkey must be rejected"
+    );
     assert_eq!(env_intro.unwrap_err().code(), "LAYER2_REFUSAL");
 
     // 4. Agent cannot overwrite ancestor rule_pins
@@ -112,7 +121,10 @@ fn obs_a1_layer2_monotonic_rules_passthrough_roles_and_cross_scope_isolation() {
             "rule_pins": { "ooda": "0".repeat(64) }
         }),
     );
-    assert!(pin_overwrite.is_err(), "overwriting ancestor rule_pins must be rejected");
+    assert!(
+        pin_overwrite.is_err(),
+        "overwriting ancestor rule_pins must be rejected"
+    );
     assert_eq!(pin_overwrite.unwrap_err().code(), "LAYER2_REFUSAL");
 
     // 5. Conflicting meta.to_role on already-registered pubkey must be rejected
@@ -127,7 +139,10 @@ fn obs_a1_layer2_monotonic_rules_passthrough_roles_and_cross_scope_isolation() {
             "rule": []
         }),
     );
-    assert!(conflict_role.is_err(), "conflicting meta.to_role must be rejected");
+    assert!(
+        conflict_role.is_err(),
+        "conflicting meta.to_role must be rejected"
+    );
     assert_eq!(conflict_role.unwrap_err().code(), "LAYER2_REFUSAL");
 
     // 6. Cross-scope borrowing: register orient in scope A, then try to cite it in scope B -> MUST fail!
@@ -142,13 +157,12 @@ fn obs_a1_layer2_monotonic_rules_passthrough_roles_and_cross_scope_isolation() {
         }),
     )
     .unwrap();
-    let orient_a_seq = serde_json::from_str::<serde_json::Value>(
-        orient_a[0]["text"].as_str().unwrap(),
-    )
-    .unwrap()["seq"]
-        .as_str()
-        .unwrap()
-        .to_string();
+    let orient_a_seq =
+        serde_json::from_str::<serde_json::Value>(orient_a[0]["text"].as_str().unwrap()).unwrap()
+            ["seq"]
+            .as_str()
+            .unwrap()
+            .to_string();
 
     let cross_scope = dispatch_tool(
         root,
@@ -160,7 +174,10 @@ fn obs_a1_layer2_monotonic_rules_passthrough_roles_and_cross_scope_isolation() {
             "item": { "name": "decisions/b.md", "content_utf8": "borrowed from A" }
         }),
     );
-    assert!(cross_scope.is_err(), "cross-scope predecessor borrowing must be rejected");
+    assert!(
+        cross_scope.is_err(),
+        "cross-scope predecessor borrowing must be rejected"
+    );
     assert_eq!(cross_scope.unwrap_err().code(), "LAYER2_REFUSAL");
 
     // 7. Genesis #1 cannot be closed by deliver
@@ -177,7 +194,10 @@ fn obs_a1_layer2_monotonic_rules_passthrough_roles_and_cross_scope_isolation() {
         false,
         false,
     );
-    assert!(close_genesis.is_err(), "closing genesis #1 must be rejected");
+    assert!(
+        close_genesis.is_err(),
+        "closing genesis #1 must be rejected"
+    );
     assert_eq!(close_genesis.unwrap_err().code(), "LAYER2_REFUSAL");
 
     // 8. Human Gate deliver without gate_decision or invalid gate_decision must be rejected
@@ -207,7 +227,10 @@ fn obs_a1_layer2_monotonic_rules_passthrough_roles_and_cross_scope_isolation() {
         false,
         false,
     );
-    assert!(missing_dec.is_err(), "human gate without gate_decision must fail");
+    assert!(
+        missing_dec.is_err(),
+        "human gate without gate_decision must fail"
+    );
     assert_eq!(missing_dec.unwrap_err().code(), "LAYER2_REFUSAL");
 
     let invalid_dec = append_record_locked(
@@ -219,7 +242,10 @@ fn obs_a1_layer2_monotonic_rules_passthrough_roles_and_cross_scope_isolation() {
         false,
         false,
     );
-    assert!(invalid_dec.is_err(), "human gate with invalid gate_decision must fail");
+    assert!(
+        invalid_dec.is_err(),
+        "human gate with invalid gate_decision must fail"
+    );
     assert_eq!(invalid_dec.unwrap_err().code(), "LAYER2_REFUSAL");
 }
 
@@ -337,7 +363,8 @@ required_slots = ["plan.json", "out/result.txt"]
         }),
     )
     .unwrap();
-    let run1_v: serde_json::Value = serde_json::from_str(run1[0]["text"].as_str().unwrap()).unwrap();
+    let run1_v: serde_json::Value =
+        serde_json::from_str(run1[0]["text"].as_str().unwrap()).unwrap();
     let res1_seq = run1_v["registered_seqs"]
         .as_array()
         .unwrap()
@@ -357,7 +384,8 @@ required_slots = ["plan.json", "out/result.txt"]
         }),
     )
     .unwrap();
-    let run2_v: serde_json::Value = serde_json::from_str(run2[0]["text"].as_str().unwrap()).unwrap();
+    let run2_v: serde_json::Value =
+        serde_json::from_str(run2[0]["text"].as_str().unwrap()).unwrap();
     let res2_seq = run2_v["registered_seqs"]
         .as_array()
         .unwrap()
@@ -372,7 +400,10 @@ required_slots = ["plan.json", "out/result.txt"]
         "ddp_deliver",
         &json!({ "scope": scope, "refs": [plan_seq, res1_seq] }),
     );
-    assert!(stale_del.is_err(), "delivering stale head of cardinality=many slot must fail");
+    assert!(
+        stale_del.is_err(),
+        "delivering stale head of cardinality=many slot must fail"
+    );
     assert_eq!(stale_del.unwrap_err().code(), "LAYER3_REFUSAL");
 
     // 7. Delivering plan_seq + latest res2_seq (preserving original environment author!) -> MUST succeed!
@@ -381,7 +412,11 @@ required_slots = ["plan.json", "out/result.txt"]
         "ddp_deliver",
         &json!({ "scope": scope, "refs": [plan_seq, res2_seq] }),
     );
-    assert!(ok_del.is_ok(), "delivering latest environment slot head should pass: {:?}", ok_del);
+    assert!(
+        ok_del.is_ok(),
+        "delivering latest environment slot head should pass: {:?}",
+        ok_del
+    );
 }
 
 #[test]

@@ -136,10 +136,14 @@ pub fn unpack_bundle_with_rules(
                     .ok_or_else(|| DdpError::UnpackError("target record not found".into()))?;
                 let body_bytes = read_blob_verified(&conn, None, &rec.body)?;
                 let (_, op) = crate::layer2::parse_body_op(&body_bytes)?;
-                if let crate::layer2::ParsedOp::Deliver { scope: del_scope, .. } = op {
-                    let del = state.delegations.get(&del_scope).ok_or_else(|| {
-                        DdpError::UnpackError("deliver scope not found".into())
-                    })?;
+                if let crate::layer2::ParsedOp::Deliver {
+                    scope: del_scope, ..
+                } = op
+                {
+                    let del = state
+                        .delegations
+                        .get(&del_scope)
+                        .ok_or_else(|| DdpError::UnpackError("deliver scope not found".into()))?;
                     for r in &del.delivered_refs {
                         let e = state.entries_by_coord.get(r).ok_or_else(|| {
                             DdpError::UnpackError("delivered ref entry missing".into())
@@ -254,7 +258,9 @@ pub fn unpack_bundle_with_rules(
                         prev, rel
                     )));
                 }
-                seen_dirs.entry(dir_prefix.to_string()).or_insert(rel.as_str());
+                seen_dirs
+                    .entry(dir_prefix.to_string())
+                    .or_insert(rel.as_str());
                 slash_idx = dir_end + 1;
             }
             seen_files.insert(lower, rel.as_str());
@@ -299,7 +305,12 @@ pub fn unpack_bundle_with_rules(
     res
 }
 
-fn write_file_safely_at(root_fd: i32, rel: &str, force: bool, write_fn: impl FnOnce(&mut File) -> Result<u64>) -> Result<u64> {
+fn write_file_safely_at(
+    root_fd: i32,
+    rel: &str,
+    force: bool,
+    write_fn: impl FnOnce(&mut File) -> Result<u64>,
+) -> Result<u64> {
     let segs: Vec<&str> = rel.split('/').collect();
     let mut cur_fd = root_fd;
     let mut owned_fds: Vec<OwnedFd> = Vec::new();
@@ -367,7 +378,8 @@ fn write_file_safely_at(root_fd: i32, rel: &str, force: bool, write_fn: impl FnO
     } else {
         // Check leaf is not an existing directory
         let mut st: libc::stat = unsafe { std::mem::zeroed() };
-        let rc = unsafe { libc::fstatat(cur_fd, leaf_c.as_ptr(), &mut st, libc::AT_SYMLINK_NOFOLLOW) };
+        let rc =
+            unsafe { libc::fstatat(cur_fd, leaf_c.as_ptr(), &mut st, libc::AT_SYMLINK_NOFOLLOW) };
         if rc == 0 && (st.st_mode & libc::S_IFMT) == libc::S_IFDIR {
             return Err(DdpError::UnpackError(format!(
                 "refusing to overwrite existing directory '{rel}' with --force"

@@ -12,12 +12,14 @@ use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
-use crate::crypto::{build_sign_frame, compute_record_hash, decode_hex32, hex_encode, random_hex16, sha256, sign_frame, verify_sig_strict, Hash32, PubKey32, Sig64};
+use crate::crypto::{
+    build_sign_frame, compute_record_hash, decode_hex32, hex_encode, random_hex16, sha256,
+    sign_frame, verify_sig_strict, Hash32, PubKey32, Sig64,
+};
 use crate::error::{DdpError, Result};
 use crate::layer1::{
-    blobs_dir_path, get_head, insert_record_in_tx, normalize_refs,
-    materialize_blob_to_file_verified, open_runtime_rw, read_blob_verified, sign_new_record,
-    CommitLock,
+    blobs_dir_path, get_head, insert_record_in_tx, materialize_blob_to_file_verified,
+    normalize_refs, open_runtime_rw, read_blob_verified, sign_new_record, CommitLock,
 };
 use crate::layer2::parse_body_op;
 use crate::ops::{
@@ -26,7 +28,8 @@ use crate::ops::{
 };
 use crate::path_safety::{
     hash_open_file, ingest_open_file_to_cas, open_external_file_nofollow,
-    open_sandbox_output_nofollow, try_ficlone, try_macos_fclonefileat, validate_safe_relpath, verify_ddp_dir_no_symlinks,
+    open_sandbox_output_nofollow, try_ficlone, try_macos_fclonefileat, validate_safe_relpath,
+    verify_ddp_dir_no_symlinks,
 };
 
 pub(crate) const DEFAULT_EXEC_TIMEOUT_SEC: u32 = 300;
@@ -106,6 +109,7 @@ impl FenceLock {
             .read(true)
             .write(true)
             .create(true)
+            .truncate(false) // flock file is empty; never truncate while another process holds the lock
             .mode(0o600)
             .open(&lock_path)?;
         let rc = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) };
@@ -170,7 +174,6 @@ fn is_sensitive_env_key(k: &str) -> bool {
         || up.contains("API_KEY")
         || up == "AWS_ACCESS_KEY_ID"
 }
-
 
 /// Probe whether the host kernel permits unprivileged Linux user+network namespace isolation
 /// (`CLONE_NEWUSER | CLONE_NEWNET`) without root privileges.
@@ -271,7 +274,11 @@ where
     let mut seen_mount_low: HashSet<String> = HashSet::new();
     for (coord, rel) in &req.inputs {
         validate_safe_relpath(rel)?;
-        if rel == ".ddp_logs" || rel.starts_with(".ddp_logs/") || rel == ".ddp" || rel.starts_with(".ddp/") {
+        if rel == ".ddp_logs"
+            || rel.starts_with(".ddp_logs/")
+            || rel == ".ddp"
+            || rel.starts_with(".ddp/")
+        {
             return Err(DdpError::InvalidInput(format!(
                 "input mount path '{rel}' cannot use reserved .ddp/.ddp_logs namespace"
             )));
@@ -299,8 +306,6 @@ where
         }
     }
 
-
-
     // Load current state to resolve env_profile and verify inputs exist
     let blobs_dir = blobs_dir_path(project_root);
     let reg = project_registry(Some(project_root));
@@ -311,7 +316,9 @@ where
         return Err(DdpError::NotStarted("chain not started".into()));
     }
 
-    let env_entry = state.resolve_env_profile(req.env_profile.as_deref())?.clone();
+    let env_entry = state
+        .resolve_env_profile(req.env_profile.as_deref())?
+        .clone();
     let env_sk = load_role_key(project_root, &format!("env_{}", env_entry.profile), None)?;
     if env_sk.verifying_key().to_bytes() != env_entry.pk {
         return Err(DdpError::KeyMissing(format!(
@@ -320,7 +327,10 @@ where
         )));
     }
 
-    if matches!(std::env::var("DDP_EXEC_NET_ISOLATED").as_deref(), Ok("1") | Ok("true")) {
+    if matches!(
+        std::env::var("DDP_EXEC_NET_ISOLATED").as_deref(),
+        Ok("1") | Ok("true")
+    ) {
         req.net_isolated = true;
     }
     let effective_net_isolated = req.net_isolated;
@@ -340,10 +350,10 @@ where
         if inserted == 0 {
             let (fstate, f_req_hash, f_rec_hash): (String, Option<Vec<u8>>, Option<Vec<u8>>) = tx
                 .query_row(
-                    "SELECT state, request_hash, record_hash FROM fence WHERE intent_id = ?1",
-                    params![intent_id],
-                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-                )?;
+                "SELECT state, request_hash, record_hash FROM fence WHERE intent_id = ?1",
+                params![intent_id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )?;
             tx.rollback()?;
             match fstate.as_str() {
                 "committed" => {
@@ -378,7 +388,8 @@ where
                         stderr_hash: String::new(),
                         read_set: vec![],
                         write_set: vec![],
-                        tcb_claim: override_tcb_claim.unwrap_or_else(|| env_entry.tcb_claim.clone()),
+                        tcb_claim: override_tcb_claim
+                            .unwrap_or_else(|| env_entry.tcb_claim.clone()),
                         net_isolated: effective_net_isolated,
                     });
                     return Ok(ExecResult {
@@ -493,7 +504,9 @@ where
                     .create_new(true)
                     .mode(0o600)
                     .open(&dst_path)?;
-                if let Err(e) = materialize_blob_to_file_verified(&conn, Some(&blobs_dir), &ih, &mut dst) {
+                if let Err(e) =
+                    materialize_blob_to_file_verified(&conn, Some(&blobs_dir), &ih, &mut dst)
+                {
                     drop(dst);
                     let _ = fs::remove_file(&dst_path);
                     return Err(e);
@@ -580,10 +593,8 @@ where
             Path::new("/dev"),
             Path::new("/proc"),
         ]);
-        let rw = crate::layer3::canonical_landlock_paths(&[
-            sandbox_dir.as_path(),
-            Path::new("/tmp"),
-        ]);
+        let rw =
+            crate::layer3::canonical_landlock_paths(&[sandbox_dir.as_path(), Path::new("/tmp")]);
         (ro, rw)
     };
     let drop_uid_gid = exec_uid_gid.filter(|&(u, _)| u != unsafe { libc::geteuid() });
@@ -669,7 +680,7 @@ where
     };
 
     // Step D: Collect outputs & logs into CAS (keep fence 'uncertain' on any post-spawn failure!)
-    let collect_res = (|| -> Result<(
+    type CollectedExecOutputs = (
         Vec<(String, Hash32, u64, ExtraBlob)>,
         Hash32,
         u64,
@@ -679,13 +690,19 @@ where
         ExtraBlob,
         String,
         String,
-    )> {
+    );
+    let collect_res = (|| -> Result<CollectedExecOutputs> {
         let is_explicit = matches!(&req.outputs, OutputPolicy::Explicit(_));
         let mut collected_paths: Vec<String> = match &req.outputs {
             OutputPolicy::Explicit(list) => list.clone(),
             OutputPolicy::ObservedDiff => {
                 let mut discovered = Vec::new();
-                walk_sandbox_outputs(&sandbox_dir, &sandbox_dir, &initial_input_paths, &mut discovered)?;
+                walk_sandbox_outputs(
+                    &sandbox_dir,
+                    &sandbox_dir,
+                    &initial_input_paths,
+                    &mut discovered,
+                )?;
                 discovered
             }
         };
@@ -802,7 +819,10 @@ where
     submit_meta.insert("argv".into(), json!(req.argv));
     submit_meta.insert("env_profile".into(), json!(env_entry.profile));
     if let Some(ref k) = req.idempotency_key {
-        submit_meta.insert("idempotency_key".into(), json!(format!("ddp:exec:{k}:submit")));
+        submit_meta.insert(
+            "idempotency_key".into(),
+            json!(format!("ddp:exec:{k}:submit")),
+        );
     }
     let submit_body = json!({
         "op": "submit",
@@ -824,21 +844,33 @@ where
         .iter()
         .map(|(p, h, sz, _)| (p.clone(), *h, *sz, guess_mime(p)))
         .collect();
-    all_reg_items.push((LOG_STDOUT_PATH.to_string(), stdout_hash, stdout_size, "text/plain"));
-    all_reg_items.push((LOG_STDERR_PATH.to_string(), stderr_hash, stderr_size, "text/plain"));
+    all_reg_items.push((
+        LOG_STDOUT_PATH.to_string(),
+        stdout_hash,
+        stdout_size,
+        "text/plain",
+    ));
+    all_reg_items.push((
+        LOG_STDERR_PATH.to_string(),
+        stderr_hash,
+        stderr_size,
+        "text/plain",
+    ));
     let log_blobs = [stdout_eb, stderr_eb];
 
     const MAX_EXEC_OCC_RETRIES: usize = 5;
     for _attempt in 0..MAX_EXEC_OCC_RETRIES {
         // 1. Read head snapshot and obtain agent submit signature WITHOUT holding CommitLock or write tx.
         let (snap_seq, snap_prev) = {
-            let ro_conn = crate::layer1::open_readonly(&crate::layer1::chain_db_path(project_root))?;
+            let ro_conn =
+                crate::layer1::open_readonly(&crate::layer1::chain_db_path(project_root))?;
             get_head(&ro_conn)?.ok_or_else(|| {
                 DdpError::NotStarted("missing chain head during exec commit".into())
             })?
         };
         let submit_seq = snap_seq + 1;
-        let submit_sig = sign_agent_submit(submit_seq, &snap_prev, &submit_bytes, &req.predecessors)?;
+        let submit_sig =
+            sign_agent_submit(submit_seq, &snap_prev, &submit_bytes, &req.predecessors)?;
         let submit_frame = build_sign_frame(&snap_prev, &agent_pk, &submit_bh, &req.predecessors)?;
         verify_sig_strict(&agent_pk, &submit_frame, &submit_sig)?;
         let submit_rh = compute_record_hash(&submit_frame, &submit_sig);
@@ -847,9 +879,8 @@ where
         let _commit_lock = CommitLock::acquire(project_root)?;
         let mut conn = open_runtime_rw(project_root)?;
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let (live_seq, live_prev) = get_head(&tx)?.ok_or_else(|| {
-            DdpError::NotStarted("missing chain head during exec commit".into())
-        })?;
+        let (live_seq, live_prev) = get_head(&tx)?
+            .ok_or_else(|| DdpError::NotStarted("missing chain head during exec commit".into()))?;
         if live_seq != snap_seq || live_prev != snap_prev {
             drop(tx);
             drop(conn);
@@ -895,7 +926,10 @@ where
         for (idx, (name, h, sz, mime)) in all_reg_items.iter().enumerate() {
             let mut rmeta = serde_json::Map::new();
             if let Some(ref k) = req.idempotency_key {
-                rmeta.insert("idempotency_key".into(), json!(format!("ddp:exec:{k}:reg:{idx}")));
+                rmeta.insert(
+                    "idempotency_key".into(),
+                    json!(format!("ddp:exec:{k}:reg:{idx}")),
+                );
             }
             let rbody = json!({
                 "op": "register",
@@ -938,9 +972,15 @@ where
 
         // 3. Deliver (environment -> agent) with ExecWitness
         let mut dmeta = serde_json::Map::new();
-        dmeta.insert("exec_witness".into(), serde_json::to_value(&witness).unwrap());
+        dmeta.insert(
+            "exec_witness".into(),
+            serde_json::to_value(&witness).unwrap(),
+        );
         if let Some(ref k) = req.idempotency_key {
-            dmeta.insert("idempotency_key".into(), json!(format!("ddp:exec:{k}:deliver")));
+            dmeta.insert(
+                "idempotency_key".into(),
+                json!(format!("ddp:exec:{k}:deliver")),
+            );
         }
         let dbody = json!({
             "op": "deliver",
@@ -951,7 +991,13 @@ where
         let (dval, dop) = parse_body_op(&dbytes)?;
         let norm_deliver_refs = normalize_refs(reg_coords)?;
         cur_seq += 1;
-        let drec = sign_new_record(cur_seq, cur_prev, &env_sk, sha256(&dbytes), norm_deliver_refs)?;
+        let drec = sign_new_record(
+            cur_seq,
+            cur_prev,
+            &env_sk,
+            sha256(&dbytes),
+            norm_deliver_refs,
+        )?;
         validate_and_apply_l2_l3_in_tx(
             &tx,
             &mut cur_state,
@@ -977,7 +1023,13 @@ where
             )));
         }
         tx.commit()?;
-        put_runtime_state(project_root, latest_cid, drec.seq, drec.record_hash, cur_state);
+        put_runtime_state(
+            project_root,
+            latest_cid,
+            drec.seq,
+            drec.record_hash,
+            cur_state,
+        );
 
         return Ok(ExecResult {
             submit_seq,
@@ -1093,4 +1145,3 @@ fn read_preview(f: &mut File, max_bytes: usize) -> String {
     let _ = f.seek(std::io::SeekFrom::Start(0));
     String::from_utf8_lossy(&buf).to_string()
 }
-

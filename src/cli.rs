@@ -15,15 +15,18 @@ use crate::executor::{
 };
 use crate::layer1::{chain_db_path, export_delivery_bundle, VerifyMode};
 use crate::ops::{
-    append_record_locked, export_causal_slice, find_project_root, load_role_key, load_verified_runtime_state,
-    start_project, verify_target_path_with_rules,
+    append_record_locked, export_causal_slice, find_project_root, load_role_key,
+    load_verified_runtime_state, start_project, verify_target_path_with_rules,
 };
 use crate::path_safety::{try_ficlone, try_macos_fclonefileat, verify_ddp_dir_no_symlinks};
 use crate::unpack::{unpack_bundle_with_rules, UnpackScope};
 
-
 #[derive(Parser)]
-#[command(name = "ddp", version, about = "Verifiable Decision-Execution Provenance (DDP v2)")]
+#[command(
+    name = "ddp",
+    version,
+    about = "Verifiable Decision-Execution Provenance (DDP v2)"
+)]
 pub(crate) struct Cli {
     #[command(subcommand)]
     pub command: Commands,
@@ -391,8 +394,7 @@ pub fn run_cli() -> Result<()> {
                         .delegations
                         .values()
                         .filter(|d| {
-                            d.to == agent_pk
-                                && d.status == crate::layer2::DelegationStatus::Open
+                            d.to == agent_pk && d.status == crate::layer2::DelegationStatus::Open
                         })
                         .collect();
                     if opens.len() == 1 {
@@ -407,14 +409,16 @@ pub fn run_cli() -> Result<()> {
             };
 
             let mut all_preds = Vec::new();
-            for p in predecessors.into_iter().chain(decision.into_iter()) {
+            for p in predecessors.into_iter().chain(decision) {
                 all_preds.push(state.resolve_coord(&p)?);
             }
 
             let mut parsed_inputs = Vec::new();
             for spec in inputs {
                 let (c_str, rel) = spec.split_once(':').ok_or_else(|| {
-                    DdpError::InvalidInput(format!("--inputs must be <coord>:<relpath>, got '{spec}'"))
+                    DdpError::InvalidInput(format!(
+                        "--inputs must be <coord>:<relpath>, got '{spec}'"
+                    ))
                 })?;
                 parsed_inputs.push((state.resolve_coord(c_str)?, rel.to_string()));
             }
@@ -475,10 +479,14 @@ pub fn run_cli() -> Result<()> {
                     ));
                 }
                 let raw = read_file_or_stdin(&req_path)?;
-                let req: crate::ops::PreparedApproval = serde_json::from_slice(&raw)
-                    .map_err(|e| DdpError::InvalidInput(format!("invalid prepared approval JSON: {e}")))?;
-                let resolved_pass = resolve_key_passphrase(&key_path, passphrase, passphrase_stdin)?;
-                let signed = crate::ops::sign_prepared_approval(&req, &key_path, resolved_pass.as_deref())?;
+                let req: crate::ops::PreparedApproval =
+                    serde_json::from_slice(&raw).map_err(|e| {
+                        DdpError::InvalidInput(format!("invalid prepared approval JSON: {e}"))
+                    })?;
+                let resolved_pass =
+                    resolve_key_passphrase(&key_path, passphrase, passphrase_stdin)?;
+                let signed =
+                    crate::ops::sign_prepared_approval(&req, &key_path, resolved_pass.as_deref())?;
                 println!("{}", serde_json::to_string_pretty(&signed).unwrap());
                 return Ok(());
             }
@@ -499,8 +507,10 @@ pub fn run_cli() -> Result<()> {
             }
             if let Some(sig_path) = apply_sig {
                 let raw = read_file_or_stdin(&sig_path)?;
-                let signed: crate::ops::SignedApproval = serde_json::from_slice(&raw)
-                    .map_err(|e| DdpError::InvalidInput(format!("invalid signed approval JSON: {e}")))?;
+                let signed: crate::ops::SignedApproval =
+                    serde_json::from_slice(&raw).map_err(|e| {
+                        DdpError::InvalidInput(format!("invalid signed approval JSON: {e}"))
+                    })?;
                 let (seq, rh) = crate::ops::apply_signed_approval(&proj, &signed)?;
                 println!(
                     "{}",
@@ -631,9 +641,14 @@ pub fn run_cli() -> Result<()> {
             let head_seq: i64 = crate::layer1::get_meta(&vconn, "head_seq")?
                 .and_then(|s| s.parse().ok())
                 .unwrap_or_else(|| records.last().map(|r| r.seq).unwrap_or(0));
-            let head_hash = crate::layer1::get_meta(&vconn, "head_hash")?
-                .unwrap_or_else(|| records.last().map(|r| hex_encode(&r.record_hash)).unwrap_or_default());
-            let export_mode = crate::layer1::get_meta(&vconn, "export_mode")?.unwrap_or_else(|| "runtime".into());
+            let head_hash = crate::layer1::get_meta(&vconn, "head_hash")?.unwrap_or_else(|| {
+                records
+                    .last()
+                    .map(|r| hex_encode(&r.record_hash))
+                    .unwrap_or_default()
+            });
+            let export_mode =
+                crate::layer1::get_meta(&vconn, "export_mode")?.unwrap_or_else(|| "runtime".into());
             let spine_count = crate::layer1::load_all_spine(&vconn)?.len();
             println!(
                 "{}",
@@ -716,13 +731,8 @@ pub fn run_cli() -> Result<()> {
                     ));
                 }
             };
-            let summary = unpack_bundle_with_rules(
-                &bundle,
-                &output,
-                scope,
-                force,
-                rules_dir.as_deref(),
-            )?;
+            let summary =
+                unpack_bundle_with_rules(&bundle, &output, scope, force, rules_dir.as_deref())?;
             println!("{}", serde_json::to_string_pretty(&summary).unwrap());
             Ok(())
         }
@@ -836,7 +846,6 @@ pub fn run_cli() -> Result<()> {
         }
     }
 }
-
 
 fn read_file_or_stdin(path: &Path) -> Result<Vec<u8>> {
     if path.as_os_str() == "-" {
@@ -1098,4 +1107,3 @@ fn probe_linux_sandbox() -> (Value, String) {
         "unsandboxed-clean-env-killpg".to_string(),
     )
 }
-

@@ -490,7 +490,13 @@ fn v020_spine_adversarial_tamper_suite_all_fail_closed() {
 
     fs::write(root.join("seed.txt"), "seed\n").unwrap();
     let out = run_cli(
-        &["start", "--input", "seed.txt", "--instructions", "spine tamper tests"],
+        &[
+            "start",
+            "--input",
+            "seed.txt",
+            "--instructions",
+            "spine tamper tests",
+        ],
         Some(&root),
     );
     assert!(
@@ -634,7 +640,8 @@ fn v020_spine_adversarial_tamper_suite_all_fail_closed() {
                 |r| Ok((r.get(0)?, r.get(1)?)),
             )
             .unwrap();
-        conn.execute("DELETE FROM records WHERE seq = 1", []).unwrap();
+        conn.execute("DELETE FROM records WHERE seq = 1", [])
+            .unwrap();
         conn.execute(
             "INSERT INTO spine (seq, record_hash, prev) VALUES (1, ?1, ?2)",
             rusqlite::params![rh, prev],

@@ -180,19 +180,30 @@ fn obs_r3_1_mcp_stdio_framing_malformed_and_invalid_dispatch() {
         stdin.flush().unwrap();
         let resp = read_line_json();
         assert_eq!(resp["id"], id);
-        assert_eq!(resp["result"]["isError"], true, "{name} invalid params must error");
+        assert_eq!(
+            resp["result"]["isError"], true,
+            "{name} invalid params must error"
+        );
     }
 
     // (g) Clean EOF without panic or hang
     drop(stdin);
     let status = child.wait().expect("wait for mcp serve EOF exit");
     let mut stderr_buf = String::new();
-    child.stderr.take().unwrap().read_to_string(&mut stderr_buf).unwrap();
+    child
+        .stderr
+        .take()
+        .unwrap()
+        .read_to_string(&mut stderr_buf)
+        .unwrap();
     assert!(
         status.success(),
         "mcp serve should exit 0 on EOF, got {status}, stderr={stderr_buf}"
     );
-    assert!(!stderr_buf.contains("panicked"), "panic on stderr: {stderr_buf}");
+    assert!(
+        !stderr_buf.contains("panicked"),
+        "panic on stderr: {stderr_buf}"
+    );
 }
 
 /// 2. `ddp_exec` idempotency replay vs mismatched args + sandbox path/symlink/hardlink escape guards.
@@ -209,18 +220,14 @@ fn obs_r3_2_mcp_exec_idempotency_replay_vs_mismatch_and_sandbox_escape() {
     let req = ExecRequest {
         scope,
         predecessors: vec![seed],
-        argv: vec![
-            "sh".into(),
-            "-c".into(),
-            "cat paper.txt > out.txt".into(),
-        ],
+        argv: vec!["sh".into(), "-c".into(), "cat paper.txt > out.txt".into()],
         inputs: vec![(seed, "paper.txt".into())],
         outputs: OutputPolicy::ObservedDiff,
         env_profile: None,
         env_vars: BTreeMap::new(),
         timeout_sec: 15,
         net_isolated: false,
-                idempotency_key: Some("r3-exec-k1".into()),
+        idempotency_key: Some("r3-exec-k1".into()),
     };
     let r1 = execute_controlled(root, req.clone()).unwrap();
     assert!(!r1.idempotent_hit);
@@ -254,8 +261,12 @@ fn obs_r3_2_mcp_exec_idempotency_replay_vs_mismatch_and_sandbox_escape() {
     );
 
     // (d) Sandbox input path escape attempts rejected pre-spawn
-    for bad_path in ["../escape.txt", "/etc/passwd", ".ddp/keys/agent.key", ".ddp_logs/stdout.log"]
-    {
+    for bad_path in [
+        "../escape.txt",
+        "/etc/passwd",
+        ".ddp/keys/agent.key",
+        ".ddp_logs/stdout.log",
+    ] {
         let bad_req = ExecRequest {
             scope,
             predecessors: vec![seed],
@@ -266,7 +277,7 @@ fn obs_r3_2_mcp_exec_idempotency_replay_vs_mismatch_and_sandbox_escape() {
             env_vars: BTreeMap::new(),
             timeout_sec: 5,
             net_isolated: false,
-                idempotency_key: Some(format!("r3-bad-{bad_path}")),
+            idempotency_key: Some(format!("r3-bad-{bad_path}")),
         };
         assert!(
             execute_controlled(root, bad_req).is_err(),
@@ -282,14 +293,18 @@ fn obs_r3_2_mcp_exec_idempotency_replay_vs_mismatch_and_sandbox_escape() {
     let sym_req = ExecRequest {
         scope,
         predecessors: vec![seed],
-        argv: vec!["sh".into(), "-c".into(), "ln -s /etc/passwd leak.txt".into()],
+        argv: vec![
+            "sh".into(),
+            "-c".into(),
+            "ln -s /etc/passwd leak.txt".into(),
+        ],
         inputs: vec![(seed, "paper.txt".into())],
         outputs: OutputPolicy::ObservedDiff,
         env_profile: None,
         env_vars: BTreeMap::new(),
         timeout_sec: 10,
         net_isolated: false,
-                idempotency_key: Some("r3-sym-escape".into()),
+        idempotency_key: Some("r3-sym-escape".into()),
     };
     let sym_err = execute_controlled(root, sym_req).unwrap_err();
     assert!(
@@ -308,7 +323,7 @@ fn obs_r3_2_mcp_exec_idempotency_replay_vs_mismatch_and_sandbox_escape() {
         env_vars: BTreeMap::new(),
         timeout_sec: 10,
         net_isolated: false,
-                idempotency_key: Some("r3-hardlink-escape".into()),
+        idempotency_key: Some("r3-hardlink-escape".into()),
     };
     let hl_err = execute_controlled(root, hl_req).unwrap_err();
     assert!(
@@ -366,7 +381,10 @@ fn obs_r3_3_ui_host_rebinding_csrf_readonly_and_malformed_http() {
             port,
             &format!("GET /api/graph HTTP/1.1\r\nHost: {good_host}\r\nConnection: close\r\n\r\n"),
         );
-        assert!(resp.starts_with("HTTP/1.1 200 OK"), "valid host {good_host} failed: {resp}");
+        assert!(
+            resp.starts_with("HTTP/1.1 200 OK"),
+            "valid host {good_host} failed: {resp}"
+        );
     }
 
     // Extract CSRF token from index HTML
@@ -443,7 +461,10 @@ fn obs_r3_3_ui_host_rebinding_csrf_readonly_and_malformed_http() {
         port,
         &format!("GET /api/graph HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n"),
     );
-    assert!(alive.starts_with("HTTP/1.1 200 OK"), "server must remain healthy after malformed HTTP");
+    assert!(
+        alive.starts_with("HTTP/1.1 200 OK"),
+        "server must remain healthy after malformed HTTP"
+    );
 
     kill_and_wait(ui_child);
 
@@ -569,7 +590,14 @@ fn obs_r3_4_layer2_double_deliver_cross_scope_and_forward_refs() {
         "meta": {}
     }))
     .unwrap();
-    let r5 = sign_new_record(5, r4.record_hash, &agent_sk, sha256(&b5), vec![r2.record_hash]).unwrap();
+    let r5 = sign_new_record(
+        5,
+        r4.record_hash,
+        &agent_sk,
+        sha256(&b5),
+        vec![r2.record_hash],
+    )
+    .unwrap();
     let (_, op5) = parse_body_op(&b5).unwrap();
     validate_and_apply_layer2(&mut state, &r5, &op5, false, Some((&conn, None))).unwrap();
 
@@ -585,10 +613,29 @@ fn obs_r3_4_layer2_double_deliver_cross_scope_and_forward_refs() {
         "meta": {}
     }))
     .unwrap();
-    let r_cross = sign_new_record(6, r5.record_hash, &agent_sk, sha256(&b_cross), vec![r5.record_hash]).unwrap();
+    let r_cross = sign_new_record(
+        6,
+        r5.record_hash,
+        &agent_sk,
+        sha256(&b_cross),
+        vec![r5.record_hash],
+    )
+    .unwrap();
     let (_, op_cross) = parse_body_op(&b_cross).unwrap();
-    let err_cross = validate_and_apply_layer2(&mut state.clone(), &r_cross, &op_cross, false, Some((&conn, None))).unwrap_err();
-    assert!(err_cross.to_string().contains("does not belong to current scope"), "got: {err_cross}");
+    let err_cross = validate_and_apply_layer2(
+        &mut state.clone(),
+        &r_cross,
+        &op_cross,
+        false,
+        Some((&conn, None)),
+    )
+    .unwrap_err();
+    assert!(
+        err_cross
+            .to_string()
+            .contains("does not belong to current scope"),
+        "got: {err_cross}"
+    );
 
     // (b) Cross-scope deliver violation: deliver #5 (from Scope A) in Scope B
     let b_del_b = serde_json::to_vec(&json!({
@@ -597,17 +644,48 @@ fn obs_r3_4_layer2_double_deliver_cross_scope_and_forward_refs() {
         "meta": {}
     }))
     .unwrap();
-    let r_del_b = sign_new_record(6, r5.record_hash, &agent_sk, sha256(&b_del_b), vec![r5.record_hash]).unwrap();
+    let r_del_b = sign_new_record(
+        6,
+        r5.record_hash,
+        &agent_sk,
+        sha256(&b_del_b),
+        vec![r5.record_hash],
+    )
+    .unwrap();
     let (_, op_del_b) = parse_body_op(&b_del_b).unwrap();
-    let err_del_b = validate_and_apply_layer2(&mut state.clone(), &r_del_b, &op_del_b, false, None).unwrap_err();
-    assert!(err_del_b.to_string().contains("foreign scope"), "got: {err_del_b}");
+    let err_del_b = validate_and_apply_layer2(&mut state.clone(), &r_del_b, &op_del_b, false, None)
+        .unwrap_err();
+    assert!(
+        err_del_b.to_string().contains("foreign scope"),
+        "got: {err_del_b}"
+    );
 
     // (c) Non-existent / forward seq refs rejected
-    assert!(state.resolve_coord("#999").is_err(), "forward/unknown #999 must fail");
+    assert!(
+        state.resolve_coord("#999").is_err(),
+        "forward/unknown #999 must fail"
+    );
     let fake_ref = [0xab; 32];
-    let r_fwd = sign_new_record(6, r5.record_hash, &agent_sk, sha256(&b_cross), vec![fake_ref]).unwrap();
-    let err_fwd = validate_and_apply_layer2(&mut state.clone(), &r_fwd, &op_cross, false, Some((&conn, None))).unwrap_err();
-    assert!(err_fwd.to_string().contains("not visible in writer space"), "got: {err_fwd}");
+    let r_fwd = sign_new_record(
+        6,
+        r5.record_hash,
+        &agent_sk,
+        sha256(&b_cross),
+        vec![fake_ref],
+    )
+    .unwrap();
+    let err_fwd = validate_and_apply_layer2(
+        &mut state.clone(),
+        &r_fwd,
+        &op_cross,
+        false,
+        Some((&conn, None)),
+    )
+    .unwrap_err();
+    assert!(
+        err_fwd.to_string().contains("not visible in writer space"),
+        "got: {err_fwd}"
+    );
 
     // (d) First deliver closes Scope A
     let b6 = serde_json::to_vec(&json!({
@@ -616,19 +694,54 @@ fn obs_r3_4_layer2_double_deliver_cross_scope_and_forward_refs() {
         "meta": {}
     }))
     .unwrap();
-    let r6 = sign_new_record(6, r5.record_hash, &agent_sk, sha256(&b6), vec![r5.record_hash]).unwrap();
+    let r6 = sign_new_record(
+        6,
+        r5.record_hash,
+        &agent_sk,
+        sha256(&b6),
+        vec![r5.record_hash],
+    )
+    .unwrap();
     let (_, op6) = parse_body_op(&b6).unwrap();
     validate_and_apply_layer2(&mut state, &r6, &op6, false, None).unwrap();
 
     // (e) Double-deliver on closed Scope A -> rejected
-    let r7_dup = sign_new_record(7, r6.record_hash, &agent_sk, sha256(&b6), vec![r5.record_hash]).unwrap();
-    let err_dup = validate_and_apply_layer2(&mut state.clone(), &r7_dup, &op6, false, None).unwrap_err();
-    assert!(err_dup.to_string().contains("already closed"), "got: {err_dup}");
+    let r7_dup = sign_new_record(
+        7,
+        r6.record_hash,
+        &agent_sk,
+        sha256(&b6),
+        vec![r5.record_hash],
+    )
+    .unwrap();
+    let err_dup =
+        validate_and_apply_layer2(&mut state.clone(), &r7_dup, &op6, false, None).unwrap_err();
+    assert!(
+        err_dup.to_string().contains("already closed"),
+        "got: {err_dup}"
+    );
 
     // (f) Register on closed Scope A -> rejected
-    let r7_reg = sign_new_record(7, r6.record_hash, &agent_sk, sha256(&b5), vec![r2.record_hash]).unwrap();
-    let err_reg = validate_and_apply_layer2(&mut state.clone(), &r7_reg, &op5, false, Some((&conn, None))).unwrap_err();
-    assert!(err_reg.to_string().contains("already closed"), "got: {err_reg}");
+    let r7_reg = sign_new_record(
+        7,
+        r6.record_hash,
+        &agent_sk,
+        sha256(&b5),
+        vec![r2.record_hash],
+    )
+    .unwrap();
+    let err_reg = validate_and_apply_layer2(
+        &mut state.clone(),
+        &r7_reg,
+        &op5,
+        false,
+        Some((&conn, None)),
+    )
+    .unwrap_err();
+    assert!(
+        err_reg.to_string().contains("already closed"),
+        "got: {err_reg}"
+    );
 }
 
 /// 5. Layer 3b external checker failure modes: malformed JSON, missing `ok`, nonzero exit, missing exe, stderr flood.
@@ -651,7 +764,8 @@ fn obs_r3_5_layer3b_malformed_json_nonzero_exit_missing_exe_and_stderr_flood() {
     let (pin_bad_json, _) = mk_plugin("bad_json", "#!/bin/sh\nprintf '{not json'\n");
     let (pin_no_ok, _) = mk_plugin("no_ok", "#!/bin/sh\nprintf '{\"status\":\"pass\"}'\n");
     let (pin_nonzero, _) = mk_plugin("nonzero", "#!/bin/sh\nprintf '{\"ok\":true}'\nexit 7\n");
-    let (pin_missing, exe_missing) = mk_plugin("missing_exe", "#!/bin/sh\nprintf '{\"ok\":true}'\n");
+    let (pin_missing, exe_missing) =
+        mk_plugin("missing_exe", "#!/bin/sh\nprintf '{\"ok\":true}'\n");
     let (pin_stderr, _) = mk_plugin(
         "stderr_flood",
         "#!/bin/sh\ni=0\nwhile [ $i -lt 512 ]; do\n  printf '%0512d' 0 >&2\n  i=$((i+1))\ndone\nprintf '{\"ok\":true}'\n",
@@ -695,7 +809,8 @@ fn obs_r3_5_layer3b_malformed_json_nonzero_exit_missing_exe_and_stderr_flood() {
             "meta": {}
         }))
         .unwrap();
-        let r_seed = sign_new_record(2, r1.record_hash, &human_sk, sha256(&b_seed), vec![]).unwrap();
+        let r_seed =
+            sign_new_record(2, r1.record_hash, &human_sk, sha256(&b_seed), vec![]).unwrap();
         insert_record_in_tx(&conn, &r_seed, &b_seed, None).unwrap();
 
         let b2 = serde_json::to_vec(&json!({
@@ -706,7 +821,14 @@ fn obs_r3_5_layer3b_malformed_json_nonzero_exit_missing_exe_and_stderr_flood() {
             "meta": { "to_role": "agent" }
         }))
         .unwrap();
-        let r2 = sign_new_record(3, r_seed.record_hash, &human_sk, sha256(&b2), vec![r_seed.record_hash]).unwrap();
+        let r2 = sign_new_record(
+            3,
+            r_seed.record_hash,
+            &human_sk,
+            sha256(&b2),
+            vec![r_seed.record_hash],
+        )
+        .unwrap();
         insert_record_in_tx(&conn, &r2, &b2, None).unwrap();
 
         let item = b"payload";
@@ -720,7 +842,14 @@ fn obs_r3_5_layer3b_malformed_json_nonzero_exit_missing_exe_and_stderr_flood() {
             "meta": {}
         }))
         .unwrap();
-        let r3 = sign_new_record(4, r2.record_hash, &agent_sk, sha256(&b3), vec![r_seed.record_hash]).unwrap();
+        let r3 = sign_new_record(
+            4,
+            r2.record_hash,
+            &agent_sk,
+            sha256(&b3),
+            vec![r_seed.record_hash],
+        )
+        .unwrap();
         insert_record_in_tx(&conn, &r3, &b3, None).unwrap();
 
         let all = load_all_records(&conn).unwrap();
@@ -784,7 +913,9 @@ fn obs_r3_6_mcp_non_object_env_vars_and_ui_xss_413_hardening() {
     {
         let mut stdin = mcp.stdin.take().unwrap();
         stdin
-            .write_all(b"42\n[]\n\"hello\"\n{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"tools/list\"}\n")
+            .write_all(
+                b"42\n[]\n\"hello\"\n{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"tools/list\"}\n",
+            )
             .unwrap();
     }
     let out = mcp.wait_with_output().unwrap();
@@ -794,9 +925,16 @@ fn obs_r3_6_mcp_non_object_env_vars_and_ui_xss_413_hardening() {
         .lines()
         .map(|l| serde_json::from_str(l).unwrap())
         .collect();
-    assert_eq!(lines.len(), 4, "expected 3 -32600 errors + 1 tools/list response: {lines:?}");
+    assert_eq!(
+        lines.len(),
+        4,
+        "expected 3 -32600 errors + 1 tools/list response: {lines:?}"
+    );
     for err_line in &lines[..3] {
-        assert_eq!(err_line["error"]["code"], -32600, "expected -32600: {err_line}");
+        assert_eq!(
+            err_line["error"]["code"], -32600,
+            "expected -32600: {err_line}"
+        );
         assert_eq!(err_line["id"], Value::Null);
     }
     assert_eq!(lines[3]["id"], 7);
@@ -815,7 +953,10 @@ fn obs_r3_6_mcp_non_object_env_vars_and_ui_xss_413_hardening() {
     );
     assert!(bad_env.is_err());
     assert!(
-        bad_env.unwrap_err().to_string().contains("must be a string"),
+        bad_env
+            .unwrap_err()
+            .to_string()
+            .contains("must be a string"),
         "expected string type error for env_vars"
     );
 

@@ -271,15 +271,16 @@ pub(crate) fn open_workspace_file_nofollow(project_root: &Path, relpath: &str) -
 ///   component is a symlink.
 /// - Hard-fails with `DdpError::ExecError` on any intermediate or leaf symlink (`ELOOP`),
 ///   non-directory intermediate (`ENOTDIR`), non-regular file (FIFO/socket/device/dir), or hardlink (`nlink > 1`).
-pub(crate) fn open_sandbox_output_nofollow(sandbox_dir: &Path, relpath: &str) -> Result<Option<File>> {
+pub(crate) fn open_sandbox_output_nofollow(
+    sandbox_dir: &Path,
+    relpath: &str,
+) -> Result<Option<File>> {
     validate_safe_relpath(relpath)?;
     let segs: Vec<&str> = relpath.split('/').collect();
-    let Some(cur_dir) = open_dir_chain_nofollow(
-        sandbox_dir,
-        &segs[..segs.len() - 1],
-        true,
-        |m| DdpError::ExecError(format!("command output '{relpath}': {m}")),
-    )? else {
+    let Some(cur_dir) = open_dir_chain_nofollow(sandbox_dir, &segs[..segs.len() - 1], true, |m| {
+        DdpError::ExecError(format!("command output '{relpath}': {m}"))
+    })?
+    else {
         return Ok(None);
     };
 
@@ -321,7 +322,9 @@ pub(crate) fn open_sandbox_output_nofollow(sandbox_dir: &Path, relpath: &str) ->
 /// and hard-rejects any path resolving inside `<project_root>/.ddp`.
 pub(crate) fn open_external_file_nofollow(project_root: &Path, source: &str) -> Result<File> {
     if source.is_empty() || source.len() > 1024 || contains_forbidden_chars(source) {
-        return Err(DdpError::InvalidInput("invalid external source path".into()));
+        return Err(DdpError::InvalidInput(
+            "invalid external source path".into(),
+        ));
     }
     let raw_path = PathBuf::from(source);
     let abs_path = if raw_path.is_absolute() {
@@ -602,7 +605,14 @@ pub(crate) fn try_macos_fclonefileat(src: &File, dst_path: &Path) -> bool {
     let Ok(c_dst) = CString::new(dst_path.as_os_str().as_encoded_bytes()) else {
         return false;
     };
-    let rc = unsafe { fclonefileat(src.as_raw_fd(), libc::AT_FDCWD, c_dst.as_ptr(), CLONE_NOFOLLOW) };
+    let rc = unsafe {
+        fclonefileat(
+            src.as_raw_fd(),
+            libc::AT_FDCWD,
+            c_dst.as_ptr(),
+            CLONE_NOFOLLOW,
+        )
+    };
     rc == 0
 }
 
@@ -767,4 +777,3 @@ pub fn has_prefix_conflict(a: &str, b: &str) -> bool {
     (b_low.starts_with(&a_low) && b_low.as_bytes().get(a_low.len()) == Some(&b'/'))
         || (a_low.starts_with(&b_low) && a_low.as_bytes().get(b_low.len()) == Some(&b'/'))
 }
-

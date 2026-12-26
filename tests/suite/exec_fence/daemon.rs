@@ -78,7 +78,13 @@ fn obs_daemon_e2e_ping_doctor_append_and_exec_attest() {
     // 1. Initialize project: #1 genesis, #2 input.txt, #3 root agent delegation
     let start = Command::new(ddp_bin())
         .current_dir(root)
-        .args(["start", "--input", "input.txt", "--instructions", "daemon-e2e"])
+        .args([
+            "start",
+            "--input",
+            "input.txt",
+            "--instructions",
+            "daemon-e2e",
+        ])
         .output()
         .expect("ddp start");
     assert!(
@@ -117,11 +123,24 @@ fn obs_daemon_e2e_ping_doctor_append_and_exec_attest() {
     assert_eq!(doc_json["daemon"]["connected"], true);
     assert_eq!(doc_json["daemon"]["tcb_claim"], "dev-same-uid");
     assert_eq!(doc_json["daemon"]["isolated_uid_ready"], false);
-    assert_eq!(doc_json["landlock_wrapped_ready"], !doc_json["sandbox"]["landlock_abi"].is_null());
     assert_eq!(
-        doc_json["cow_clone_supported"].as_bool().unwrap(),
-        doc_json["ficlone_supported"].as_bool().unwrap()
+        doc_json["landlock_wrapped_ready"],
+        !doc_json["sandbox"]["landlock_abi"].is_null()
     );
+    let ficlone_supported = doc_json["ficlone_supported"].as_bool().unwrap();
+    let cow_clone_supported = doc_json["cow_clone_supported"].as_bool().unwrap();
+    // `cow_clone_supported` is the disjunction of Linux FICLONE and macOS APFS
+    // `fclonefileat`, so it can never be weaker than `ficlone_supported`.
+    assert!(cow_clone_supported || !ficlone_supported);
+    if cfg!(target_os = "macos") {
+        assert!(!ficlone_supported, "FICLONE is Linux-only");
+        assert!(
+            cow_clone_supported,
+            "APFS fclonefileat CoW should be available"
+        );
+    } else {
+        assert_eq!(cow_clone_supported, ficlone_supported);
+    }
 
     // 5. Run `ddp mcp serve` with DDP_DAEMON_SOCK to execute `ddp_register` (2-phase append_record)
     let mut mcp = Command::new(ddp_bin())
@@ -256,7 +275,10 @@ fn obs_daemon_e2e_ping_doctor_append_and_exec_attest() {
     let last_bytes = read_blob_verified(&conn, None, &recs.last().unwrap().body).unwrap();
     let last_body: Value = serde_json::from_slice(&last_bytes).unwrap();
     assert_eq!(last_body["op"], "deliver");
-    assert_eq!(last_body["meta"]["exec_witness"]["tcb_claim"], "dev-same-uid");
+    assert_eq!(
+        last_body["meta"]["exec_witness"]["tcb_claim"],
+        "dev-same-uid"
+    );
     assert_eq!(last_body["meta"]["exec_witness"]["exit_code"], 0);
 
     let ping_after = client_ping(&sock).expect("client_ping after writes");
@@ -372,7 +394,13 @@ fn obs_daemon_concurrent_clients_occ_and_slowloris_isolation() {
 
     let start = Command::new(ddp_bin())
         .current_dir(root)
-        .args(["start", "--input", "input.txt", "--instructions", "daemon-conc"])
+        .args([
+            "start",
+            "--input",
+            "input.txt",
+            "--instructions",
+            "daemon-conc",
+        ])
         .output()
         .expect("ddp start");
     assert!(start.status.success());
@@ -459,7 +487,8 @@ fn obs_daemon_concurrent_clients_occ_and_slowloris_isolation() {
             let sock_p = sock.clone();
             handles.push(s.spawn(move || {
                 let out_name = format!("conc_out_{idx}.txt");
-                let cmd_str = format!("cat input.txt > {out_name} && echo worker_{idx} >> {out_name}");
+                let cmd_str =
+                    format!("cat input.txt > {out_name} && echo worker_{idx} >> {out_name}");
                 let out = Command::new(ddp_bin())
                     .current_dir(&root_p)
                     .env(DAEMON_SOCK_ENV, &sock_p)
@@ -512,8 +541,8 @@ fn obs_daemon_concurrent_clients_occ_and_slowloris_isolation() {
         "expected >= 15 records after concurrent writes, got {}",
         recs.len()
     );
-    let (_state, verified_recs, mode) =
-        verify_target_path(root, None, None).expect("cold verify failed after concurrent daemon load");
+    let (_state, verified_recs, mode) = verify_target_path(root, None, None)
+        .expect("cold verify failed after concurrent daemon load");
     assert_eq!(mode, VerifyMode::RuntimeDir);
     assert_eq!(verified_recs.len(), recs.len());
 }
@@ -583,14 +612,18 @@ fn obs_daemon_adversarial_refuses_non_socket_unlink_and_confused_deputy() {
             "refs": []
         }))
         .unwrap();
-        s.write_all(&(challenge.len() as u32).to_be_bytes()).unwrap();
+        s.write_all(&(challenge.len() as u32).to_be_bytes())
+            .unwrap();
         s.write_all(&challenge).unwrap();
         s.flush().unwrap();
 
         // Client must NOT send a signature back (must close connection)
         let mut sig_len = [0u8; 4];
         let read_res = s.read_exact(&mut sig_len);
-        assert!(read_res.is_err(), "client must refuse to sign forged submit body");
+        assert!(
+            read_res.is_err(),
+            "client must refuse to sign forged submit body"
+        );
     });
 
     let exec_out = Command::new(ddp_bin())
@@ -599,7 +632,10 @@ fn obs_daemon_adversarial_refuses_non_socket_unlink_and_confused_deputy() {
         .args(["exec", "--", "/bin/echo", "benign"])
         .output()
         .expect("ddp exec against malicious daemon");
-    assert!(!exec_out.status.success(), "client must fail on forged submit body");
+    assert!(
+        !exec_out.status.success(),
+        "client must fail on forged submit body"
+    );
     let stderr = String::from_utf8_lossy(&exec_out.stderr).to_lowercase();
     assert!(
         stderr.contains("mismatched") || stderr.contains("refusing to sign"),
@@ -695,9 +731,15 @@ fn obs_wrap_embedded_daemon_honest_tcb_claim_and_require_landlock_gate() {
     if has_landlock {
         assert!(req_ll.status.success());
     } else {
-        assert!(!req_ll.status.success(), "--require-landlock must fail-closed when Landlock is absent");
+        assert!(
+            !req_ll.status.success(),
+            "--require-landlock must fail-closed when Landlock is absent"
+        );
         let stderr = String::from_utf8_lossy(&req_ll.stderr).to_lowercase();
-        assert!(stderr.contains("landlock"), "expected landlock error, got: {stderr}");
+        assert!(
+            stderr.contains("landlock"),
+            "expected landlock error, got: {stderr}"
+        );
     }
 
     // 5. Unit-verify evaluate_daemon_tcb_claim_with_wrap precedence

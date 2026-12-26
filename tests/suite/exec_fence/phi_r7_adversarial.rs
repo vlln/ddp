@@ -153,7 +153,10 @@ fn obs_phi_r7_f04_gc_fails_closed_on_missing_fence_table_and_corrupt_body() {
         err.to_string().contains("fence") || err.to_string().contains("SQLITE"),
         "expected fail-closed SQLite error on missing fence table, got: {err}"
     );
-    assert!(orphan_path.is_file(), "GC must NOT delete any blob when fence query fails");
+    assert!(
+        orphan_path.is_file(),
+        "GC must NOT delete any blob when fence query fails"
+    );
 
     // Case 2: corrupt body blob MUST fail-closed (never delete orphan)
     let (td2, _) = setup_started_repo();
@@ -163,8 +166,11 @@ fn obs_phi_r7_f04_gc_fails_closed_on_missing_fence_table_and_corrupt_body() {
     fs::write(&orphan_path2, b"orphan-blob-data").unwrap();
     {
         let conn = open_runtime_rw(td2.path()).unwrap();
-        conn.execute("UPDATE blobs SET data = zeroblob(length(data)) WHERE storage = 'inline'", [])
-            .unwrap();
+        conn.execute(
+            "UPDATE blobs SET data = zeroblob(length(data)) WHERE storage = 'inline'",
+            [],
+        )
+        .unwrap();
     }
     let err2 = gc_orphan_blobs(td2.path(), false).unwrap_err();
     assert!(
@@ -185,7 +191,9 @@ fn obs_phi_r7_f05_f16_mcp_read_space_isolation_and_register_payload_exclusivity(
     let agent_sk = load_role_key(td.path(), "agent", None).unwrap();
     let input_coord = {
         let conn = open_runtime_rw(td.path()).unwrap();
-        let mut st = conn.prepare("SELECT record_hash FROM records WHERE seq = 2").unwrap();
+        let mut st = conn
+            .prepare("SELECT record_hash FROM records WHERE seq = 2")
+            .unwrap();
         let bytes: Vec<u8> = st.query_row([], |r| r.get(0)).unwrap();
         let mut h = [0u8; 32];
         h.copy_from_slice(&bytes);
@@ -278,13 +286,17 @@ fn obs_phi_r7_f05_f16_mcp_read_space_isolation_and_register_payload_exclusivity(
     let tools = lines[0]["result"]["tools"].as_array().unwrap();
     let exec_tool = tools.iter().find(|t| t["name"] == "ddp_exec").unwrap();
     assert!(
-        exec_tool["inputSchema"]["properties"].get("net_isolated").is_some(),
+        exec_tool["inputSchema"]["properties"]
+            .get("net_isolated")
+            .is_some(),
         "ddp_exec tool definition must expose net_isolated"
     );
 
     // F-05: private sub-agent coord denied
     assert_eq!(lines[1]["result"]["isError"].as_bool(), Some(true));
-    let err2 = lines[1]["result"]["content"][0]["text"].as_str().unwrap_or("");
+    let err2 = lines[1]["result"]["content"][0]["text"]
+        .as_str()
+        .unwrap_or("");
     assert!(
         err2.contains("not visible in agent space") || err2.contains("LAYER2_REFUSAL"),
         "expected space visibility denial, got: {err2}"
@@ -299,7 +311,9 @@ fn obs_phi_r7_f05_f16_mcp_read_space_isolation_and_register_payload_exclusivity(
 
     // F-16a: dual payload fields rejected
     assert_eq!(lines[3]["result"]["isError"].as_bool(), Some(true));
-    let err4 = lines[3]["result"]["content"][0]["text"].as_str().unwrap_or("");
+    let err4 = lines[3]["result"]["content"][0]["text"]
+        .as_str()
+        .unwrap_or("");
     assert!(
         err4.contains("exactly one"),
         "expected exactly-one payload rejection, got: {err4}"
@@ -340,7 +354,9 @@ fn obs_phi_r7_f06_f15_layer3b_large_stdin_timeout_no_deadlock_and_symlink_exe_re
     let agent_sk = load_role_key(td.path(), "agent", None).unwrap();
     let input_coord = {
         let conn = open_runtime_rw(td.path()).unwrap();
-        let mut st = conn.prepare("SELECT record_hash FROM records WHERE seq = 2").unwrap();
+        let mut st = conn
+            .prepare("SELECT record_hash FROM records WHERE seq = 2")
+            .unwrap();
         let bytes: Vec<u8> = st.query_row([], |r| r.get(0)).unwrap();
         let mut h = [0u8; 32];
         h.copy_from_slice(&bytes);
@@ -532,7 +548,10 @@ fn obs_phi_r7_f10_f11_harness_reversed_markers_and_ddp_keys_traversal() {
         .current_dir(td.path())
         .output()
         .unwrap();
-    assert!(!out_init.status.success(), "init must fail gracefully on reversed markers");
+    assert!(
+        !out_init.status.success(),
+        "init must fail gracefully on reversed markers"
+    );
     let stderr_init = String::from_utf8_lossy(&out_init.stderr);
     assert!(
         !stderr_init.contains("panicked at"),
@@ -556,10 +575,16 @@ fn obs_phi_r7_f10_f11_harness_reversed_markers_and_ddp_keys_traversal() {
         .arg(td.path())
         .output()
         .unwrap();
-    assert!(out_doc.status.success(), "doctor must not panic on reversed markers");
+    assert!(
+        out_doc.status.success(),
+        "doctor must not panic on reversed markers"
+    );
     let doc_json: Value = serde_json::from_slice(&out_doc.stdout).unwrap();
     let doc_str = doc_json.to_string();
-    assert!(doc_str.contains("drifted") && doc_str.contains("CLAUDE.md"), "expected drifted CLAUDE.md in doctor JSON: {doc_str}");
+    assert!(
+        doc_str.contains("drifted") && doc_str.contains("CLAUDE.md"),
+        "expected drifted CLAUDE.md in doctor JSON: {doc_str}"
+    );
 
     // F-11: Deny Gate hook must block `.ddp/blobs/../keys/` and JSON-escaped `.ddp\/keys`
     let payloads = [
@@ -575,7 +600,12 @@ fn obs_phi_r7_f10_f11_harness_reversed_markers_and_ddp_keys_traversal() {
             .stderr(Stdio::piped())
             .spawn()
             .unwrap();
-        child.stdin.take().unwrap().write_all(payload.as_bytes()).unwrap();
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(payload.as_bytes())
+            .unwrap();
         let out = child.wait_with_output().unwrap();
         assert_eq!(
             out.status.code(),
@@ -637,7 +667,11 @@ fn obs_phi_r7_f12_f13_non_default_env_profile_and_validate_before_sign() {
     drop(_daemon);
     let keys_dir = td.path().join(".ddp/keys");
     let expected_pk = load_role_pubkey(td.path(), "env_default").unwrap();
-    fs::rename(keys_dir.join("env_default.key"), keys_dir.join("env_custom.key")).unwrap();
+    fs::rename(
+        keys_dir.join("env_default.key"),
+        keys_dir.join("env_custom.key"),
+    )
+    .unwrap();
 
     let sock2 = td.path().join("custom_env.sock");
     let _daemon2 = spawn_daemon(td.path(), &sock2);

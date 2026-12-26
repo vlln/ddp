@@ -10,8 +10,8 @@ use crate::executor::{execute_controlled, ExecRequest, OutputPolicy, DEFAULT_EXE
 use crate::layer1::{blobs_dir_path, chain_db_path, open_readonly, read_blob_verified};
 use crate::layer2::{DelegationStatus, StateView};
 use crate::ops::{
-    append_record_locked, find_project_root, guess_mime, load_role_key,
-    with_cached_runtime_state, ExtraBlob,
+    append_record_locked, find_project_root, guess_mime, load_role_key, with_cached_runtime_state,
+    ExtraBlob,
 };
 use crate::path_safety::{
     hash_open_file, ingest_open_file_to_cas, open_external_file_nofollow,
@@ -269,7 +269,9 @@ pub fn dispatch_tool(project_root: &Path, name: &str, args: &Value) -> Result<Ve
         "ddp_submit" => handle_submit(project_root, args),
         "ddp_exec" => handle_exec(project_root, args),
         "ddp_deliver" => handle_deliver(project_root, args),
-        other => Err(DdpError::InvalidInput(format!("unknown MCP tool '{other}'"))),
+        other => Err(DdpError::InvalidInput(format!(
+            "unknown MCP tool '{other}'"
+        ))),
     }
 }
 
@@ -280,9 +282,8 @@ fn parse_opt_usize(args: &Value, key: &str, default: usize, min_val: usize) -> R
             let n = v.as_u64().ok_or_else(|| {
                 DdpError::InvalidInput(format!("'{key}' must be a non-negative integer"))
             })?;
-            let u = usize::try_from(n).map_err(|_| {
-                DdpError::InvalidInput(format!("'{key}' exceeds platform range"))
-            })?;
+            let u = usize::try_from(n)
+                .map_err(|_| DdpError::InvalidInput(format!("'{key}' exceeds platform range")))?;
             if u < min_val {
                 return Err(DdpError::InvalidInput(format!(
                     "'{key}' must be >= {min_val}"
@@ -300,128 +301,136 @@ fn parse_opt_u32(args: &Value, key: &str, default: u32) -> Result<u32> {
             let n = v.as_u64().ok_or_else(|| {
                 DdpError::InvalidInput(format!("'{key}' must be a non-negative integer"))
             })?;
-            u32::try_from(n).map_err(|_| {
-                DdpError::InvalidInput(format!("'{key}' exceeds u32::MAX"))
-            })
+            u32::try_from(n)
+                .map_err(|_| DdpError::InvalidInput(format!("'{key}' exceeds u32::MAX")))
         }
     }
 }
 
 fn handle_list(project_root: &Path, args: &Value) -> Result<Vec<Value>> {
     with_cached_runtime_state(project_root, |state| {
-    let agent_sk = load_role_key(project_root, "agent", None)?;
-    let agent_pk = agent_sk.verifying_key().to_bytes();
+        let agent_sk = load_role_key(project_root, "agent", None)?;
+        let agent_pk = agent_sk.verifying_key().to_bytes();
 
-    let scope_arg = args.get("scope").and_then(|v| v.as_str());
-    let limit = parse_opt_usize(args, "limit", 50, 1)?;
-    let cursor = parse_opt_usize(args, "cursor", 0, 0)?;
+        let scope_arg = args.get("scope").and_then(|v| v.as_str());
+        let limit = parse_opt_usize(args, "limit", 50, 1)?;
+        let cursor = parse_opt_usize(args, "cursor", 0, 0)?;
 
-    if scope_arg == Some("environments") {
-        let envs: Vec<Value> = state
-            .environments
-            .iter()
-            .map(|e| {
+        if scope_arg == Some("environments") {
+            let envs: Vec<Value> = state
+                .environments
+                .iter()
+                .map(|e| {
+                    json!({
+                        "profile": e.profile,
+                        "pk": hex_encode(&e.pk),
+                        "tcb_claim": e.tcb_claim
+                    })
+                })
+                .collect();
+            return Ok(vec![
+                json!({ "type": "text", "text": serde_json::to_string_pretty(&envs).unwrap() }),
+            ]);
+        }
+        if scope_arg == Some("gates") {
+            let status_filter = args.get("status").and_then(|v| v.as_str());
+            let gates: Vec<Value> = state
+                .gates()
+                .into_iter()
+                .filter(|g| status_filter.map(|sf| g.status == sf).unwrap_or(true))
+                .map(|g| {
+                    let mut v = serde_json::to_value(&g).unwrap();
+                    if let Some(obj) = v.as_object_mut() {
+                        obj.insert("seq".into(), json!(format!("#{}", g.seq)));
+                    }
+                    v
+                })
+                .collect();
+            return Ok(vec![
+                json!({ "type": "text", "text": serde_json::to_string_pretty(&gates).unwrap() }),
+            ]);
+        }
+
+        let filter_scope: Option<Hash32> = match scope_arg {
+            Some(s) => Some(state.resolve_coord(s)?),
+            None => None,
+        };
+
+        let kind_filter = args.get("kind").and_then(|v| v.as_str());
+        let exclude_logs = args
+            .get("exclude_logs")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false);
+
+        let mut items: Vec<Value> = Vec::new();
+        if let Some(sp) = state.spaces.get(&agent_pk) {
+            let mut entries: Vec<_> = sp
+                .iter()
+                .filter_map(|c| state.entries_by_coord.get(c))
+                .collect();
+            entries.sort_by_key(|e| e.seq);
+            for e in entries {
+                if let Some(kf) = kind_filter {
+                    if e.kind != kf {
+                        continue;
+                    }
+                }
+                if exclude_logs && e.item.name.starts_with(".ddp_logs/") {
+                    continue;
+                }
+                let origin = filter_scope
+                    .map(|fs| StateView::origin_in_scope(e, &fs, &agent_pk).as_str())
+                    .unwrap_or("visible");
+                items.push(json!({
+                    "seq": format!("#{}", e.seq),
+                    "coord": hex_encode(&e.coord),
+                    "name": e.item.name,
+                    "kind": e.kind,
+                    "author": hex_encode(&e.author),
+                    "origin_in_scope": origin,
+                    "size": e.item.size,
+                    "mime": e.item.mime,
+                    "external": e.item.external.is_some()
+                }));
+            }
+        }
+
+        let total = items.len();
+        let page: Vec<Value> = items.into_iter().skip(cursor).take(limit).collect();
+        let next_cursor = if cursor + page.len() < total {
+            Some(cursor + page.len())
+        } else {
+            None
+        };
+
+        // Also include open delegations assigned to agent for convenience
+        let mut open_dels: Vec<_> = state
+            .delegations
+            .values()
+            .filter(|d| d.to == agent_pk && d.status == DelegationStatus::Open)
+            .collect();
+        open_dels.sort_by_key(|d| d.seq);
+        let open_scopes: Vec<Value> = open_dels
+            .into_iter()
+            .map(|d| {
                 json!({
-                    "profile": e.profile,
-                    "pk": hex_encode(&e.pk),
-                    "tcb_claim": e.tcb_claim
+                    "seq": format!("#{}", d.seq),
+                    "scope": hex_encode(&d.scope),
+                    "rule": d.rule,
+                    "instructions": d.instructions
                 })
             })
             .collect();
-        return Ok(vec![json!({ "type": "text", "text": serde_json::to_string_pretty(&envs).unwrap() })]);
-    }
-    if scope_arg == Some("gates") {
-        let status_filter = args.get("status").and_then(|v| v.as_str());
-        let gates: Vec<Value> = state
-            .gates()
-            .into_iter()
-            .filter(|g| status_filter.map(|sf| g.status == sf).unwrap_or(true))
-            .map(|g| {
-                let mut v = serde_json::to_value(&g).unwrap();
-                if let Some(obj) = v.as_object_mut() {
-                    obj.insert("seq".into(), json!(format!("#{}", g.seq)));
-                }
-                v
-            })
-            .collect();
-        return Ok(vec![json!({ "type": "text", "text": serde_json::to_string_pretty(&gates).unwrap() })]);
-    }
 
-    let filter_scope: Option<Hash32> = match scope_arg {
-        Some(s) => Some(state.resolve_coord(s)?),
-        None => None,
-    };
-
-    let kind_filter = args.get("kind").and_then(|v| v.as_str());
-    let exclude_logs = args
-        .get("exclude_logs")
-        .and_then(|v| v.as_bool())
-        .unwrap_or(false);
-
-    let mut items: Vec<Value> = Vec::new();
-    if let Some(sp) = state.spaces.get(&agent_pk) {
-        let mut entries: Vec<_> = sp.iter().filter_map(|c| state.entries_by_coord.get(c)).collect();
-        entries.sort_by_key(|e| e.seq);
-        for e in entries {
-            if let Some(kf) = kind_filter {
-                if e.kind != kf {
-                    continue;
-                }
-            }
-            if exclude_logs && e.item.name.starts_with(".ddp_logs/") {
-                continue;
-            }
-            let origin = filter_scope
-                .map(|fs| StateView::origin_in_scope(e, &fs, &agent_pk).as_str())
-                .unwrap_or("visible");
-            items.push(json!({
-                "seq": format!("#{}", e.seq),
-                "coord": hex_encode(&e.coord),
-                "name": e.item.name,
-                "kind": e.kind,
-                "author": hex_encode(&e.author),
-                "origin_in_scope": origin,
-                "size": e.item.size,
-                "mime": e.item.mime,
-                "external": e.item.external.is_some()
-            }));
-        }
-    }
-
-    let total = items.len();
-    let page: Vec<Value> = items.into_iter().skip(cursor).take(limit).collect();
-    let next_cursor = if cursor + page.len() < total {
-        Some(cursor + page.len())
-    } else {
-        None
-    };
-
-    // Also include open delegations assigned to agent for convenience
-    let mut open_dels: Vec<_> = state
-        .delegations
-        .values()
-        .filter(|d| d.to == agent_pk && d.status == DelegationStatus::Open)
-        .collect();
-    open_dels.sort_by_key(|d| d.seq);
-    let open_scopes: Vec<Value> = open_dels
-        .into_iter()
-        .map(|d| {
-            json!({
-                "seq": format!("#{}", d.seq),
-                "scope": hex_encode(&d.scope),
-                "rule": d.rule,
-                "instructions": d.instructions
-            })
-        })
-        .collect();
-
-    let out = json!({
-        "open_scopes": open_scopes,
-        "items": page,
-        "total": total,
-        "next_cursor": next_cursor
-    });
-    Ok(vec![json!({ "type": "text", "text": serde_json::to_string_pretty(&out).unwrap() })])
+        let out = json!({
+            "open_scopes": open_scopes,
+            "items": page,
+            "total": total,
+            "next_cursor": next_cursor
+        });
+        Ok(vec![
+            json!({ "type": "text", "text": serde_json::to_string_pretty(&out).unwrap() }),
+        ])
     })
 }
 
@@ -436,80 +445,86 @@ fn handle_read(project_root: &Path, args: &Value) -> Result<Vec<Value>> {
 
     let agent_pk = crate::ops::load_role_pubkey(project_root, "agent")?;
     with_cached_runtime_state(project_root, |state| {
-    let coord = state.resolve_coord(ref_str)?;
-    let entry = if state.spaces.get(&agent_pk).is_some_and(|sp| sp.contains(&coord)) {
-        state.entries_by_coord.get(&coord)
-    } else {
-        None
-    }
+        let coord = state.resolve_coord(ref_str)?;
+        let entry = if state
+            .spaces
+            .get(&agent_pk)
+            .is_some_and(|sp| sp.contains(&coord))
+        {
+            state.entries_by_coord.get(&coord)
+        } else {
+            None
+        }
         .ok_or_else(|| {
             if state.entries_by_coord.contains_key(&coord) {
-                DdpError::Layer2(format!(
-                    "coord {ref_str} is not visible in agent space"
-                ))
+                DdpError::Layer2(format!("coord {ref_str} is not visible in agent space"))
             } else {
                 DdpError::InvalidInput(format!("coord {ref_str} is not a registered item"))
             }
         })?;
 
-    if mode == "meta" || entry.item.external.is_some() {
-        let meta = json!({
+        if mode == "meta" || entry.item.external.is_some() {
+            let meta = json!({
+                "seq": format!("#{}", entry.seq),
+                "coord": hex_encode(&entry.coord),
+                "kind": entry.kind,
+                "author": hex_encode(&entry.author),
+                "item": entry.item
+            });
+            return Ok(vec![
+                json!({ "type": "text", "text": serde_json::to_string_pretty(&meta).unwrap() }),
+            ]);
+        }
+
+        let conn = open_readonly(&chain_db_path(project_root))?;
+        let blobs_dir = blobs_dir_path(project_root);
+        let ih = decode_hex32(&entry.item.hash)?;
+        let bytes = read_blob_verified(&conn, Some(&blobs_dir), &ih)?;
+
+        let is_image = matches!(
+            entry.item.mime.as_str(),
+            "image/png" | "image/jpeg" | "image/webp" | "image/gif"
+        );
+        if mode == "image" && !is_image {
+            return Err(DdpError::InvalidInput(format!(
+                "cannot read non-image MIME '{}' in image mode",
+                entry.item.mime
+            )));
+        }
+        if mode == "image" || (mode == "auto" && is_image) {
+            let b64 = base64_encode(&bytes);
+            return Ok(vec![json!({
+                "type": "image",
+                "data": b64,
+                "mimeType": entry.item.mime
+            })]);
+        }
+
+        let text = String::from_utf8_lossy(&bytes);
+        let total_chars = text.chars().count();
+        let slice: String = text.chars().skip(offset).take(limit).collect();
+        let returned_chars = slice.chars().count();
+        let truncated = offset.saturating_add(returned_chars) < total_chars;
+        let next_offset = if truncated {
+            Some(offset.saturating_add(returned_chars))
+        } else {
+            None
+        };
+        let out = json!({
             "seq": format!("#{}", entry.seq),
-            "coord": hex_encode(&entry.coord),
-            "kind": entry.kind,
-            "author": hex_encode(&entry.author),
-            "item": entry.item
+            "name": entry.item.name,
+            "mime": entry.item.mime,
+            "size": entry.item.size,
+            "offset": offset,
+            "total_chars": total_chars,
+            "returned_chars": returned_chars,
+            "truncated": truncated,
+            "next_offset": next_offset,
+            "content": slice
         });
-        return Ok(vec![json!({ "type": "text", "text": serde_json::to_string_pretty(&meta).unwrap() })]);
-    }
-
-    let conn = open_readonly(&chain_db_path(project_root))?;
-    let blobs_dir = blobs_dir_path(project_root);
-    let ih = decode_hex32(&entry.item.hash)?;
-    let bytes = read_blob_verified(&conn, Some(&blobs_dir), &ih)?;
-
-    let is_image = matches!(
-        entry.item.mime.as_str(),
-        "image/png" | "image/jpeg" | "image/webp" | "image/gif"
-    );
-    if mode == "image" && !is_image {
-        return Err(DdpError::InvalidInput(format!(
-            "cannot read non-image MIME '{}' in image mode",
-            entry.item.mime
-        )));
-    }
-    if mode == "image" || (mode == "auto" && is_image) {
-        let b64 = base64_encode(&bytes);
-        return Ok(vec![json!({
-            "type": "image",
-            "data": b64,
-            "mimeType": entry.item.mime
-        })]);
-    }
-
-    let text = String::from_utf8_lossy(&bytes);
-    let total_chars = text.chars().count();
-    let slice: String = text.chars().skip(offset).take(limit).collect();
-    let returned_chars = slice.chars().count();
-    let truncated = offset.saturating_add(returned_chars) < total_chars;
-    let next_offset = if truncated {
-        Some(offset.saturating_add(returned_chars))
-    } else {
-        None
-    };
-    let out = json!({
-        "seq": format!("#{}", entry.seq),
-        "name": entry.item.name,
-        "mime": entry.item.mime,
-        "size": entry.item.size,
-        "offset": offset,
-        "total_chars": total_chars,
-        "returned_chars": returned_chars,
-        "truncated": truncated,
-        "next_offset": next_offset,
-        "content": slice
-    });
-    Ok(vec![json!({ "type": "text", "text": serde_json::to_string_pretty(&out).unwrap() })])
+        Ok(vec![
+            json!({ "type": "text", "text": serde_json::to_string_pretty(&out).unwrap() }),
+        ])
     })
 }
 
@@ -527,7 +542,9 @@ fn handle_register(project_root: &Path, args: &Value) -> Result<Vec<Value>> {
     let preds_arr = args
         .get("predecessors")
         .and_then(|v| v.as_array())
-        .ok_or_else(|| DdpError::InvalidInput("ddp_register missing array 'predecessors'".into()))?;
+        .ok_or_else(|| {
+            DdpError::InvalidInput("ddp_register missing array 'predecessors'".into())
+        })?;
     let (scope, refs) = with_cached_runtime_state(project_root, |state| {
         let scope = state.resolve_coord(scope_str)?;
         let mut refs = Vec::with_capacity(preds_arr.len());
@@ -565,41 +582,40 @@ fn handle_register(project_root: &Path, args: &Value) -> Result<Vec<Value>> {
 
     let blobs_dir = blobs_dir_path(project_root);
     let mut extra_blobs = Vec::new();
-    let (item_hash_hex, item_size, external_val) = if let Some(utf8) =
-        item_obj.get("content_utf8").and_then(|v| v.as_str())
-    {
-        let bytes = utf8.as_bytes().to_vec();
-        let h = sha256(&bytes);
-        let sz = bytes.len() as u64;
-        extra_blobs.push(ExtraBlob::Inline(h, bytes));
-        (hex_encode(&h), sz, Value::Null)
-    } else if let Some(src_rel) = item_obj.get("source_path").and_then(|v| v.as_str()) {
-        let mut f = open_workspace_file_nofollow(project_root, src_rel)?;
-        let ing = ingest_open_file_to_cas(&blobs_dir, &mut f)?;
-        match ing.inline_data {
-            Some(b) => extra_blobs.push(ExtraBlob::Inline(ing.hash, b)),
-            None => extra_blobs.push(ExtraBlob::Local(ing.hash, ing.size)),
-        }
-        (hex_encode(&ing.hash), ing.size, Value::Null)
-    } else if let Some(ext_obj) = item_obj.get("external").and_then(|v| v.as_object()) {
-        let source = ext_obj
-            .get("source")
-            .and_then(|v| v.as_str())
-            .ok_or_else(|| DdpError::InvalidInput("external missing 'source'".into()))?;
-        reject_ddp_external_source(project_root, source)?;
-        let mut f = open_external_file_nofollow(project_root, source)?;
-        let (h, sz) = hash_open_file(&mut f)?;
-        let mut ext_json = serde_json::Map::new();
-        ext_json.insert("source".into(), json!(source));
-        if let Some(note) = ext_obj.get("note").and_then(|v| v.as_str()) {
-            ext_json.insert("note".into(), json!(note));
-        }
-        (hex_encode(&h), sz, Value::Object(ext_json))
-    } else {
-        return Err(DdpError::InvalidInput(
-            "item must specify one of 'content_utf8', 'source_path', or 'external'".into(),
-        ));
-    };
+    let (item_hash_hex, item_size, external_val) =
+        if let Some(utf8) = item_obj.get("content_utf8").and_then(|v| v.as_str()) {
+            let bytes = utf8.as_bytes().to_vec();
+            let h = sha256(&bytes);
+            let sz = bytes.len() as u64;
+            extra_blobs.push(ExtraBlob::Inline(h, bytes));
+            (hex_encode(&h), sz, Value::Null)
+        } else if let Some(src_rel) = item_obj.get("source_path").and_then(|v| v.as_str()) {
+            let mut f = open_workspace_file_nofollow(project_root, src_rel)?;
+            let ing = ingest_open_file_to_cas(&blobs_dir, &mut f)?;
+            match ing.inline_data {
+                Some(b) => extra_blobs.push(ExtraBlob::Inline(ing.hash, b)),
+                None => extra_blobs.push(ExtraBlob::Local(ing.hash, ing.size)),
+            }
+            (hex_encode(&ing.hash), ing.size, Value::Null)
+        } else if let Some(ext_obj) = item_obj.get("external").and_then(|v| v.as_object()) {
+            let source = ext_obj
+                .get("source")
+                .and_then(|v| v.as_str())
+                .ok_or_else(|| DdpError::InvalidInput("external missing 'source'".into()))?;
+            reject_ddp_external_source(project_root, source)?;
+            let mut f = open_external_file_nofollow(project_root, source)?;
+            let (h, sz) = hash_open_file(&mut f)?;
+            let mut ext_json = serde_json::Map::new();
+            ext_json.insert("source".into(), json!(source));
+            if let Some(note) = ext_obj.get("note").and_then(|v| v.as_str()) {
+                ext_json.insert("note".into(), json!(note));
+            }
+            (hex_encode(&h), sz, Value::Object(ext_json))
+        } else {
+            return Err(DdpError::InvalidInput(
+                "item must specify one of 'content_utf8', 'source_path', or 'external'".into(),
+            ));
+        };
 
     let mut meta = serde_json::Map::new();
     if let Some(k) = args.get("idempotency_key").and_then(|v| v.as_str()) {
@@ -641,7 +657,9 @@ fn handle_register(project_root: &Path, args: &Value) -> Result<Vec<Value>> {
         "seq": format!("#{seq}"),
         "coord": hex_encode(&rh)
     });
-    Ok(vec![json!({ "type": "text", "text": serde_json::to_string_pretty(&out).unwrap() })])
+    Ok(vec![
+        json!({ "type": "text", "text": serde_json::to_string_pretty(&out).unwrap() }),
+    ])
 }
 
 fn handle_submit(project_root: &Path, args: &Value) -> Result<Vec<Value>> {
@@ -679,7 +697,11 @@ fn handle_submit(project_root: &Path, args: &Value) -> Result<Vec<Value>> {
                 refs.push(state.resolve_coord(rs)?);
             }
             let to_is_unknown = state.role_of(&to_pk).is_none();
-                    let is_human = state.bootstrap.as_ref().map(|b| b.human == to_pk).unwrap_or(false);
+            let is_human = state
+                .bootstrap
+                .as_ref()
+                .map(|b| b.human == to_pk)
+                .unwrap_or(false);
             Ok((parent_scope, to_pk, refs, to_is_unknown, is_human))
         })?;
 
@@ -738,7 +760,9 @@ fn handle_submit(project_root: &Path, args: &Value) -> Result<Vec<Value>> {
         "scope": hex_encode(&rh),
         "status": if is_human { "pending" } else { "open" }
     });
-    Ok(vec![json!({ "type": "text", "text": serde_json::to_string_pretty(&out).unwrap() })])
+    Ok(vec![
+        json!({ "type": "text", "text": serde_json::to_string_pretty(&out).unwrap() }),
+    ])
 }
 
 fn handle_exec(project_root: &Path, args: &Value) -> Result<Vec<Value>> {
@@ -799,7 +823,11 @@ fn handle_exec(project_root: &Path, args: &Value) -> Result<Vec<Value>> {
                 .collect::<Result<Vec<_>>>()?;
             OutputPolicy::Explicit(list)
         }
-        _ => return Err(DdpError::InvalidInput("outputs must be array of strings".into())),
+        _ => {
+            return Err(DdpError::InvalidInput(
+                "outputs must be array of strings".into(),
+            ))
+        }
     };
 
     let mut env_vars = BTreeMap::new();
@@ -858,7 +886,9 @@ fn handle_exec(project_root: &Path, args: &Value) -> Result<Vec<Value>> {
             .collect();
         obj.insert("registered_seqs".into(), Value::Array(reg_refs));
     }
-    Ok(vec![json!({ "type": "text", "text": serde_json::to_string_pretty(&val).unwrap() })])
+    Ok(vec![
+        json!({ "type": "text", "text": serde_json::to_string_pretty(&val).unwrap() }),
+    ])
 }
 
 fn handle_deliver(project_root: &Path, args: &Value) -> Result<Vec<Value>> {
@@ -909,15 +939,8 @@ fn handle_deliver(project_root: &Path, args: &Value) -> Result<Vec<Value>> {
         "scope": hex_encode(&scope),
         "meta": meta
     });
-    let (seq, rh, idemp_hit) = append_record_locked(
-        project_root,
-        &agent_sk,
-        &body,
-        refs,
-        vec![],
-        false,
-        false,
-    )?;
+    let (seq, rh, idemp_hit) =
+        append_record_locked(project_root, &agent_sk, &body, refs, vec![], false, false)?;
 
     let out = json!({
         "ok": true,
@@ -926,7 +949,9 @@ fn handle_deliver(project_root: &Path, args: &Value) -> Result<Vec<Value>> {
         "coord": hex_encode(&rh),
         "status": "closed"
     });
-    Ok(vec![json!({ "type": "text", "text": serde_json::to_string_pretty(&out).unwrap() })])
+    Ok(vec![
+        json!({ "type": "text", "text": serde_json::to_string_pretty(&out).unwrap() }),
+    ])
 }
 
 /// Minimal zero-dependency RFC 4648 base64 encoder for MCP image blocks.

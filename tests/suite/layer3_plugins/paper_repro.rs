@@ -21,14 +21,22 @@ fn paper_repro_plugin_full_workflow_zero_kernel_changes() {
     let plugin_dst = root.join(".ddp/rules/paper-repro");
     fs::create_dir_all(&plugin_dst).unwrap();
     fs::copy(plugin_src.join("checker"), plugin_dst.join("checker")).unwrap();
-    fs::set_permissions(plugin_dst.join("checker"), fs::Permissions::from_mode(0o755)).unwrap();
+    fs::set_permissions(
+        plugin_dst.join("checker"),
+        fs::Permissions::from_mode(0o755),
+    )
+    .unwrap();
     fs::copy(
         plugin_src.join("manifest.json"),
         plugin_dst.join("manifest.json"),
     )
     .unwrap();
 
-    fs::write(root.join("paper.md"), b"# Paper\nFigure 1 shows mean=42.0\n").unwrap();
+    fs::write(
+        root.join("paper.md"),
+        b"# Paper\nFigure 1 shows mean=42.0\n",
+    )
+    .unwrap();
     fs::write(root.join("raw.csv"), b"40\n42\n44\n").unwrap();
 
     let start = start_project(
@@ -104,12 +112,10 @@ fn paper_repro_plugin_full_workflow_zero_kernel_changes() {
         }),
     );
     assert!(bad_scope.is_err());
-    assert!(
-        bad_scope
-            .unwrap_err()
-            .to_string()
-            .contains("scope_unaccounted_target")
-    );
+    assert!(bad_scope
+        .unwrap_err()
+        .to_string()
+        .contains("scope_unaccounted_target"));
 
     // 3. Valid scope.json accounting for both fig1 (included) and table1 (excluded)
     let sc = dispatch_tool(
@@ -213,7 +219,11 @@ fn paper_repro_plugin_full_workflow_zero_kernel_changes() {
     let home_plugin = fake_home.path().join(".ddp/rules/paper-repro");
     fs::create_dir_all(&home_plugin).unwrap();
     fs::copy(plugin_src.join("checker"), home_plugin.join("checker")).unwrap();
-    fs::set_permissions(home_plugin.join("checker"), fs::Permissions::from_mode(0o755)).unwrap();
+    fs::set_permissions(
+        home_plugin.join("checker"),
+        fs::Permissions::from_mode(0o755),
+    )
+    .unwrap();
     fs::copy(
         plugin_src.join("manifest.json"),
         home_plugin.join("manifest.json"),

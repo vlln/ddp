@@ -47,7 +47,10 @@ fn b2_1_claude_init_strict_hooks_skill_and_clean_uninstall() {
     )
     .unwrap();
 
-    let out = run_ddp(root, &["init", "--project", "--agent", "claude", "--strict"]);
+    let out = run_ddp(
+        root,
+        &["init", "--project", "--agent", "claude", "--strict"],
+    );
     assert!(
         out.status.success(),
         "claude strict init failed: {}",
@@ -56,7 +59,10 @@ fn b2_1_claude_init_strict_hooks_skill_and_clean_uninstall() {
 
     // Native binary hook: no legacy shell script created
     let legacy_hook_path = root.join(".ddp/hooks/deny-gate.sh");
-    assert!(!legacy_hook_path.exists(), "native hook must not create legacy deny-gate.sh");
+    assert!(
+        !legacy_hook_path.exists(),
+        "native hook must not create legacy deny-gate.sh"
+    );
 
     // Test native `ddp hook claude` blocks .ddp/keys/ access with exit code 2
     let mut hook_child = Command::new(ddp_bin())
@@ -99,18 +105,24 @@ fn b2_1_claude_init_strict_hooks_skill_and_clean_uninstall() {
     assert_eq!(settings["permissions"]["allow"][0], "Read");
     let pre = settings["hooks"]["PreToolUse"].as_array().unwrap();
     assert_eq!(pre.len(), 2, "must keep user hook and add DDP hook");
-    assert!(pre.iter().any(|e| {
-        e["hooks"][0]["command"].as_str() == Some("echo user-hook")
-    }));
-    assert!(pre.iter().any(|e| {
-        e["hooks"][0]["command"].as_str() == Some("ddp hook claude")
-    }));
+    assert!(pre
+        .iter()
+        .any(|e| { e["hooks"][0]["command"].as_str() == Some("echo user-hook") }));
+    assert!(pre
+        .iter()
+        .any(|e| { e["hooks"][0]["command"].as_str() == Some("ddp hook claude") }));
 
     // Idempotent second run does not duplicate hook entry
-    let out2 = run_ddp(root, &["init", "--project", "--agent", "claude", "--strict"]);
+    let out2 = run_ddp(
+        root,
+        &["init", "--project", "--agent", "claude", "--strict"],
+    );
     assert!(out2.status.success());
     let settings2: Value = serde_json::from_slice(&fs::read(&settings_path).unwrap()).unwrap();
-    assert_eq!(settings2["hooks"]["PreToolUse"].as_array().unwrap().len(), 2);
+    assert_eq!(
+        settings2["hooks"]["PreToolUse"].as_array().unwrap().len(),
+        2
+    );
 
     // SKILL.md created and includes project name
     let skill_path = root.join(".claude/skills/ddp/SKILL.md");
@@ -129,9 +141,12 @@ fn b2_1_claude_init_strict_hooks_skill_and_clean_uninstall() {
 
     // Manifest records strict=true and tracks SKILL.md
     let manifest: Value =
-        serde_json::from_slice(&fs::read(root.join(".ddp/managed_manifest.json")).unwrap()).unwrap();
+        serde_json::from_slice(&fs::read(root.join(".ddp/managed_manifest.json")).unwrap())
+            .unwrap();
     assert_eq!(manifest["strict"], true);
-    assert!(manifest["files"].get(".claude/skills/ddp/SKILL.md").is_some());
+    assert!(manifest["files"]
+        .get(".claude/skills/ddp/SKILL.md")
+        .is_some());
 
     // Uninstall removes DDP hook, strict flag, SKILL.md, and preserves user settings/hook
     let un = run_ddp(root, &["init", "--agent", "claude", "--uninstall"]);
@@ -141,7 +156,10 @@ fn b2_1_claude_init_strict_hooks_skill_and_clean_uninstall() {
         String::from_utf8_lossy(&un.stderr)
     );
     assert!(!legacy_hook_path.exists());
-    assert!(!skill_path.exists(), "SKILL.md must be removed on uninstall");
+    assert!(
+        !skill_path.exists(),
+        "SKILL.md must be removed on uninstall"
+    );
     let settings_after: Value = serde_json::from_slice(&fs::read(&settings_path).unwrap()).unwrap();
     assert_eq!(settings_after["permissions"]["allow"][0], "Read");
     let pre_after = settings_after["hooks"]["PreToolUse"].as_array().unwrap();
@@ -149,9 +167,12 @@ fn b2_1_claude_init_strict_hooks_skill_and_clean_uninstall() {
     assert_eq!(pre_after[0]["hooks"][0]["command"], "echo user-hook");
 
     let manifest_after: Value =
-        serde_json::from_slice(&fs::read(root.join(".ddp/managed_manifest.json")).unwrap()).unwrap();
+        serde_json::from_slice(&fs::read(root.join(".ddp/managed_manifest.json")).unwrap())
+            .unwrap();
     assert!(manifest_after.get("strict").is_none());
-    assert!(manifest_after["files"].get(".claude/skills/ddp/SKILL.md").is_none());
+    assert!(manifest_after["files"]
+        .get(".claude/skills/ddp/SKILL.md")
+        .is_none());
 }
 
 #[test]
@@ -181,9 +202,13 @@ fn b2_2_gemini_init_strict_before_tool_and_uninstall() {
 
     // Seed a legacy deny-gate.sh to verify upgrade cleans it up automatically
     fs::create_dir_all(root.join(".ddp/hooks")).unwrap();
-    fs::write(root.join(".ddp/hooks/deny-gate.sh"), "#!/bin/sh
+    fs::write(
+        root.join(".ddp/hooks/deny-gate.sh"),
+        "#!/bin/sh
 exit 0
-").unwrap();
+",
+    )
+    .unwrap();
 
     // Auto-detects gemini-cli from existing .gemini/ directory even when --agent is omitted
     let out = run_ddp(root, &["init", "--strict"]);
@@ -193,7 +218,10 @@ exit 0
         String::from_utf8_lossy(&out.stderr)
     );
 
-    assert!(!root.join(".ddp/hooks/deny-gate.sh").exists(), "legacy deny-gate.sh must be cleaned up on upgrade");
+    assert!(
+        !root.join(".ddp/hooks/deny-gate.sh").exists(),
+        "legacy deny-gate.sh must be cleaned up on upgrade"
+    );
     assert!(root.join(".gemini/skills/ddp/SKILL.md").is_file());
 
     let settings: Value = serde_json::from_slice(&fs::read(&settings_path).unwrap()).unwrap();
@@ -201,9 +229,9 @@ exit 0
     assert_eq!(settings["mcpServers"]["ddp"]["command"], "ddp");
     let bt = settings["hooks"]["BeforeTool"].as_array().unwrap();
     assert_eq!(bt.len(), 2);
-    assert!(bt.iter().any(|e| {
-        e["hooks"][0]["command"].as_str() == Some("ddp hook gemini")
-    }));
+    assert!(bt
+        .iter()
+        .any(|e| { e["hooks"][0]["command"].as_str() == Some("ddp hook gemini") }));
 
     let un = run_ddp(root, &["init", "--uninstall"]);
     assert!(un.status.success());
@@ -225,15 +253,37 @@ fn b2_3_init_dry_run_prints_detailed_preview_without_writing() {
 
     let out = run_ddp(
         root,
-        &["init", "--project", "--agent", "claude", "--strict", "--dry-run"],
+        &[
+            "init",
+            "--project",
+            "--agent",
+            "claude",
+            "--strict",
+            "--dry-run",
+        ],
     );
     assert!(out.status.success());
     let stdout = String::from_utf8_lossy(&out.stdout);
-    assert!(stdout.contains("mcpServers"), "dry-run should preview MCP JSON");
-    assert!(stdout.contains("<!-- DDP:BEGIN -->"), "dry-run should preview managed block");
-    assert!(stdout.contains("PreToolUse"), "dry-run should preview PreToolUse hook config");
-    assert!(stdout.contains("SKILL.md"), "dry-run should preview SKILL.md");
-    assert!(stdout.contains("ddp hook claude"), "dry-run should preview native ddp hook claude");
+    assert!(
+        stdout.contains("mcpServers"),
+        "dry-run should preview MCP JSON"
+    );
+    assert!(
+        stdout.contains("<!-- DDP:BEGIN -->"),
+        "dry-run should preview managed block"
+    );
+    assert!(
+        stdout.contains("PreToolUse"),
+        "dry-run should preview PreToolUse hook config"
+    );
+    assert!(
+        stdout.contains("SKILL.md"),
+        "dry-run should preview SKILL.md"
+    );
+    assert!(
+        stdout.contains("ddp hook claude"),
+        "dry-run should preview native ddp hook claude"
+    );
 
     assert!(!root.join(".mcp.json").exists());
     assert!(!root.join("CLAUDE.md").exists());

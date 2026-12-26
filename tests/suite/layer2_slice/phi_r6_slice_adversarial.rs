@@ -113,7 +113,10 @@ fn phi_r6_slice_external_only_hash_does_not_leak_stripped_local_blob() {
         &slice_ext_only,
     )
     .unwrap();
-    assert!(rep1.spine >= 1, "later controlled register should be in spine");
+    assert!(
+        rep1.spine >= 1,
+        "later controlled register should be in spine"
+    );
 
     // Verify offline
     verify_target_path(&slice_ext_only, None, None)

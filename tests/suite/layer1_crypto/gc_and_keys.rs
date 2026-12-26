@@ -14,8 +14,7 @@ use serde_json::{json, Value};
 use ddp::crypto::{hex_encode, load_key_file, sha256};
 use ddp::error::DdpError;
 use ddp::layer1::{
-    blobs_dir_path, chain_db_path, open_runtime_rw, sign_new_record, upsert_blob_local,
-    RecordRow,
+    blobs_dir_path, chain_db_path, open_runtime_rw, sign_new_record, upsert_blob_local, RecordRow,
 };
 use ddp::layer2::parse_body_op;
 use ddp::layer3::{run_layer3_stack_with_bytes, RuleRegistry};
@@ -51,19 +50,6 @@ fn write_blob_file(root: &Path, content: &[u8]) -> (String, PathBuf) {
     let p = shard.join(&h);
     fs::write(&p, content).unwrap();
     (h, p)
-}
-
-fn snapshot_ddp_chk_dirs() -> std::collections::HashSet<String> {
-    let mut set = std::collections::HashSet::new();
-    if let Ok(entries) = fs::read_dir(std::env::temp_dir()) {
-        for e in entries.flatten() {
-            let name = e.file_name().to_string_lossy().to_string();
-            if name.starts_with("ddp-chk-") {
-                set.insert(name);
-            }
-        }
-    }
-    set
 }
 
 // =========================================================================
@@ -129,8 +115,14 @@ fn gc_02_symlink_inside_blobs_and_blobs_dir_symlink() {
         outside_target.exists(),
         fs::symlink_metadata(&sym_blob).is_ok()
     );
-    assert!(outside_target.exists(), "outside symlink target was deleted!");
-    assert_eq!(fs::read(&outside_target).unwrap(), b"precious-external-data");
+    assert!(
+        outside_target.exists(),
+        "outside symlink target was deleted!"
+    );
+    assert_eq!(
+        fs::read(&outside_target).unwrap(),
+        b"precious-external-data"
+    );
 
     // Case B: .ddp/blobs itself replaced with a symlink to outside directory
     let _ = fs::remove_dir_all(blobs_dir_path(dir.path()));
@@ -162,7 +154,9 @@ fn gc_03_reachability_and_cli_roundtrip() {
     fs::write(dir.path().join("big.bin"), &large_data).unwrap();
     let large_hash = sha256(&large_data);
     let large_hex = hex_encode(&large_hash);
-    let large_blob_path = blobs_dir_path(dir.path()).join(&large_hex[0..2]).join(&large_hex);
+    let large_blob_path = blobs_dir_path(dir.path())
+        .join(&large_hex[0..2])
+        .join(&large_hex);
     {
         let human_sk = load_role_key(dir.path(), "human", None).unwrap();
         let (state, _) = load_verified_runtime_state(dir.path()).unwrap();
@@ -227,8 +221,14 @@ fn gc_03_reachability_and_cli_roundtrip() {
     let gc_json: Value = serde_json::from_slice(&gc_out.stdout).unwrap();
     eprintln!("[PROBE gc_03] gc report: {gc_json}");
 
-    assert!(large_blob_path.exists(), "referenced large item.hash blob MUST survive gc");
-    assert!(!orphan_path.exists(), "truly orphaned blob SHOULD be removed by gc");
+    assert!(
+        large_blob_path.exists(),
+        "referenced large item.hash blob MUST survive gc"
+    );
+    assert!(
+        !orphan_path.exists(),
+        "truly orphaned blob SHOULD be removed by gc"
+    );
 
     // 6. Verify `ddp verify` still passes
     let verify_out = Command::new(ddp_bin())
@@ -270,7 +270,10 @@ fn keys_01_intermediate_symlink_keys_dir_rejected() {
 
     let load_res = load_key_file(&orig_keys.join("agent.key"), None);
     eprintln!("[PROBE keys_01] load_key_file via symlinked .ddp/keys => {load_res:?}");
-    assert!(load_res.is_err(), "load_key_file MUST reject symlinked .ddp/keys");
+    assert!(
+        load_res.is_err(),
+        "load_key_file MUST reject symlinked .ddp/keys"
+    );
 
     let doc_out = Command::new(ddp_bin())
         .args(["doctor", dir.path().to_str().unwrap()])
@@ -325,11 +328,15 @@ fn keys_03_rejects_0640_and_0604_permissions() {
         fs::set_permissions(&key_path, Permissions::from_mode(bad_mode)).unwrap();
         let r1 = open_key_file_nofollow(&key_path);
         let r2 = load_key_file(&key_path, None);
-        eprintln!(
-            "[PROBE keys_03] mode={bad_mode:04o}: open={r1:?}, load={r2:?}"
+        eprintln!("[PROBE keys_03] mode={bad_mode:04o}: open={r1:?}, load={r2:?}");
+        assert!(
+            r1.is_err(),
+            "mode {bad_mode:04o} MUST be rejected by open_key_file_nofollow"
         );
-        assert!(r1.is_err(), "mode {bad_mode:04o} MUST be rejected by open_key_file_nofollow");
-        assert!(r2.is_err(), "mode {bad_mode:04o} MUST be rejected by load_key_file");
+        assert!(
+            r2.is_err(),
+            "mode {bad_mode:04o} MUST be rejected by load_key_file"
+        );
     }
 }
 
@@ -357,13 +364,11 @@ fn keys_04_doctor_manifest_drift_behavior() {
     let doc_json: Value = serde_json::from_slice(&doc_out.stdout).unwrap();
     eprintln!("[PROBE keys_04] ddp doctor after drift => {doc_json}");
     assert_eq!(doc_json["manifest_status"], "drifted");
-    assert!(
-        doc_json["drifted_paths"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|v| v.as_str() == Some("CLAUDE.md"))
-    );
+    assert!(doc_json["drifted_paths"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|v| v.as_str() == Some("CLAUDE.md")));
     // Record exact behavior of `ok` when drifted
     assert_eq!(
         doc_json["ok"], false,
@@ -375,7 +380,10 @@ fn keys_04_doctor_manifest_drift_behavior() {
 // 3. External Checker FD-Exec & blob_dir Hygiene (src/layer3.rs)
 // =========================================================================
 
-fn setup_external_checker_project(script_body: &str, dir_mode: u32) -> (tempfile::TempDir, [u8; 32], String) {
+fn setup_external_checker_project(
+    script_body: &str,
+    dir_mode: u32,
+) -> (tempfile::TempDir, [u8; 32], String) {
     let dir = tempfile::tempdir().unwrap();
     let rule_dir = dir.path().join(".ddp").join("rules").join("testchk");
     fs::create_dir_all(&rule_dir).unwrap();
@@ -401,7 +409,10 @@ fn setup_external_checker_project(script_body: &str, dir_mode: u32) -> (tempfile
     (dir, scope_bytes, summary.task_scope_hash)
 }
 
-fn make_candidate_register(root: &Path, scope_hex: &str) -> (ddp::layer2::StateView, RecordRow, Value, Vec<u8>) {
+fn make_candidate_register(
+    root: &Path,
+    scope_hex: &str,
+) -> (ddp::layer2::StateView, RecordRow, Value, Vec<u8>) {
     let (state, records) = load_verified_runtime_state(root).unwrap();
     let head = records.last().unwrap();
     let agent_sk = load_role_key(root, "agent", None).unwrap();
@@ -421,8 +432,14 @@ fn make_candidate_register(root: &Path, scope_hex: &str) -> (ddp::layer2::StateV
         "meta": {}
     });
     let body_bytes = serde_json::to_vec(&body_val).unwrap();
-    let rec = sign_new_record(head.seq + 1, head.record_hash, &agent_sk, sha256(&body_bytes), vec![])
-        .unwrap();
+    let rec = sign_new_record(
+        head.seq + 1,
+        head.record_hash,
+        &agent_sk,
+        sha256(&body_bytes),
+        vec![],
+    )
+    .unwrap();
     (state, rec, body_val, body_bytes)
 }
 
@@ -453,14 +470,20 @@ fn layer3_01_group_writable_plugin_dir_rejected() {
 
 #[test]
 fn layer3_02_blob_dir_cleaned_on_nonzero_exit_and_timeout() {
-    // Non-zero exit
-    let before = snapshot_ddp_chk_dirs();
-    let (dir_nz, _, scope_nz) =
-        setup_external_checker_project("#!/bin/sh\nexit 1\n", 0o755);
+    // Non-zero exit: record the exact blob_dir created for this invocation to avoid
+    // a global /tmp snapshot race with parallel tests.
+    let nz_marker_file = tempfile::NamedTempFile::new().unwrap();
+    let nz_marker_path = nz_marker_file.path().to_path_buf();
+    let nz_script = format!(
+        "#!/bin/sh\npython3 -c 'import json,sys; d=json.load(sys.stdin); open({:?}, \"w\").write(d[\"blob_dir\"])'\nexit 1\n",
+        nz_marker_path.to_str().unwrap()
+    );
+    let (dir_nz, _, scope_nz) = setup_external_checker_project(&nz_script, 0o755);
     let (state, rec, body_val, body_bytes) = make_candidate_register(dir_nz.path(), &scope_nz);
     let (_, op) = parse_body_op(&body_bytes).unwrap();
     let conn = open_runtime_rw(dir_nz.path()).unwrap();
-    ddp::layer1::upsert_blob_inline(&conn, &sha256(b"candidate artifact"), b"candidate artifact").unwrap();
+    ddp::layer1::upsert_blob_inline(&conn, &sha256(b"candidate artifact"), b"candidate artifact")
+        .unwrap();
     let reg = RuleRegistry::new(vec![dir_nz.path().join(".ddp").join("rules")]);
     let res_nz = run_layer3_stack_with_bytes(
         &state,
@@ -472,13 +495,21 @@ fn layer3_02_blob_dir_cleaned_on_nonzero_exit_and_timeout() {
         &conn,
         Some(&blobs_dir_path(dir_nz.path())),
     );
-    let after_nz = snapshot_ddp_chk_dirs();
     eprintln!("[PROBE layer3_02a] nonzero exit => {res_nz:?}");
     match res_nz {
         Err(DdpError::Layer3 { code, .. }) => assert_eq!(code, "checker_nonzero_exit"),
         other => panic!("expected checker_nonzero_exit, got {other:?}"),
     }
-    assert_eq!(before, after_nz, "blob_dir leaked after checker nonzero exit");
+    let recorded_nz_blob_dir = std::fs::read_to_string(&nz_marker_path).unwrap_or_default();
+    assert!(
+        !recorded_nz_blob_dir.trim().is_empty(),
+        "checker should have recorded its blob_dir before nonzero exit"
+    );
+    assert!(
+        !std::path::Path::new(recorded_nz_blob_dir.trim()).exists(),
+        "blob_dir '{}' leaked after checker nonzero exit",
+        recorded_nz_blob_dir.trim()
+    );
 
     // Timeout (> 5s): record exact blob_dir created for this invocation to avoid /tmp race with parallel tests
     let marker_file = tempfile::NamedTempFile::new().unwrap();
@@ -487,12 +518,16 @@ fn layer3_02_blob_dir_cleaned_on_nonzero_exit_and_timeout() {
         "#!/bin/sh\npython3 -c 'import json,sys; d=json.load(sys.stdin); open({:?}, \"w\").write(d[\"blob_dir\"])'\nsleep 15\n",
         marker_path.to_str().unwrap()
     );
-    let (dir_to, _, scope_to) =
-        setup_external_checker_project(&timeout_script, 0o755);
+    let (dir_to, _, scope_to) = setup_external_checker_project(&timeout_script, 0o755);
     let (state_to, rec_to, bv_to, bb_to) = make_candidate_register(dir_to.path(), &scope_to);
     let (_, op_to) = parse_body_op(&bb_to).unwrap();
     let conn_to = open_runtime_rw(dir_to.path()).unwrap();
-    ddp::layer1::upsert_blob_inline(&conn_to, &sha256(b"candidate artifact"), b"candidate artifact").unwrap();
+    ddp::layer1::upsert_blob_inline(
+        &conn_to,
+        &sha256(b"candidate artifact"),
+        b"candidate artifact",
+    )
+    .unwrap();
     let reg_to = RuleRegistry::new(vec![dir_to.path().join(".ddp").join("rules")]);
     let res_to = run_layer3_stack_with_bytes(
         &state_to,
@@ -510,7 +545,10 @@ fn layer3_02_blob_dir_cleaned_on_nonzero_exit_and_timeout() {
         other => panic!("expected checker_timeout, got {other:?}"),
     }
     let recorded_blob_dir = std::fs::read_to_string(&marker_path).unwrap_or_default();
-    assert!(!recorded_blob_dir.trim().is_empty(), "checker should have recorded its blob_dir before timing out");
+    assert!(
+        !recorded_blob_dir.trim().is_empty(),
+        "checker should have recorded its blob_dir before timing out"
+    );
     assert!(
         !std::path::Path::new(recorded_blob_dir.trim()).exists(),
         "blob_dir '{}' leaked after checker timeout",
@@ -533,9 +571,16 @@ fn approve_01_passphrase_stdin_wrong_empty_crlf() {
         "contract": { "outputs": ["**"], "required": [], "allow_passthrough": false },
         "meta": { "instructions": "please approve" }
     });
-    let (_, gate_hash, _) =
-        append_record_locked(dir.path(), &agent_sk, &gate_body, vec![], vec![], false, false)
-            .unwrap();
+    let (_, gate_hash, _) = append_record_locked(
+        dir.path(),
+        &agent_sk,
+        &gate_body,
+        vec![],
+        vec![],
+        false,
+        false,
+    )
+    .unwrap();
     let gate_hex = hex_encode(&gate_hash);
 
     // a. wrong passphrase
@@ -554,7 +599,12 @@ fn approve_01_passphrase_stdin_wrong_empty_crlf() {
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();
-    child.stdin.take().unwrap().write_all(b"wrong-pw\n").unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(b"wrong-pw\n")
+        .unwrap();
     let out_wrong = child.wait_with_output().unwrap();
     assert!(!out_wrong.status.success(), "wrong passphrase must fail");
 
@@ -594,7 +644,12 @@ fn approve_01_passphrase_stdin_wrong_empty_crlf() {
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();
-    child.stdin.take().unwrap().write_all(b"secret-pw\r\n").unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(b"secret-pw\r\n")
+        .unwrap();
     let out_ok = child.wait_with_output().unwrap();
     assert!(
         out_ok.status.success(),

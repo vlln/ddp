@@ -245,7 +245,9 @@ pub fn load_key_file(path: &Path, passphrase: Option<&str>) -> Result<SigningKey
             let sk_bytes = ZeroizeGuard(decode_hex32(secret_str)?);
             let sk = SigningKey::from_bytes(&sk_bytes);
             if hex_encode(sk.verifying_key().as_bytes()) != public_key {
-                return Err(DdpError::KeyMissing("keypair public/secret mismatch".into()));
+                return Err(DdpError::KeyMissing(
+                    "keypair public/secret mismatch".into(),
+                ));
             }
             Ok(sk)
         }
@@ -285,7 +287,9 @@ pub fn load_key_file(path: &Path, passphrase: Option<&str>) -> Result<SigningKey
             sk_bytes.copy_from_slice(&plain);
             let sk = SigningKey::from_bytes(&sk_bytes);
             if hex_encode(sk.verifying_key().as_bytes()) != public_key {
-                return Err(DdpError::KeyMissing("keypair public/secret mismatch".into()));
+                return Err(DdpError::KeyMissing(
+                    "keypair public/secret mismatch".into(),
+                ));
             }
             Ok(sk)
         }
@@ -294,7 +298,10 @@ pub fn load_key_file(path: &Path, passphrase: Option<&str>) -> Result<SigningKey
 
 pub fn load_pubkey_from_file(path: &Path) -> Result<PubKey32> {
     let pk_hex = match read_stored_key(path)? {
-        StoredKey::Plaintext { public_key, secret_key } => {
+        StoredKey::Plaintext {
+            public_key,
+            secret_key,
+        } => {
             let _guard = ZeroizeGuard(secret_key.into_bytes());
             public_key
         }
@@ -310,4 +317,3 @@ pub(crate) fn random_hex16() -> String {
     OsRng.fill_bytes(&mut buf);
     hex_encode(&buf)
 }
-

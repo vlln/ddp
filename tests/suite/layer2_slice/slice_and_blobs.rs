@@ -47,13 +47,14 @@ fn obs_r4_1_local_cas_export_materialization_and_ondisk_corruption() {
 
     // 1. Runtime DB must store it as storage='local' with NULL data, and file in .ddp/blobs/<h[0:2]>/<h>
     let blob_path = local_blob_path(root, &big_hash);
-    assert!(blob_path.is_file(), "expected local CAS blob at {}", blob_path.display());
+    assert!(
+        blob_path.is_file(),
+        "expected local CAS blob at {}",
+        blob_path.display()
+    );
     {
-        let c = Connection::open_with_flags(
-            chain_db_path(root),
-            OpenFlags::SQLITE_OPEN_READ_ONLY,
-        )
-        .unwrap();
+        let c = Connection::open_with_flags(chain_db_path(root), OpenFlags::SQLITE_OPEN_READ_ONLY)
+            .unwrap();
         let (storage, data_opt): (String, Option<Vec<u8>>) = c
             .query_row(
                 "SELECT storage, data FROM blobs WHERE hash = ?1",
@@ -71,9 +72,16 @@ fn obs_r4_1_local_cas_export_materialization_and_ondisk_corruption() {
     {
         let bc = Connection::open_with_flags(&bundle, OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
         let local_count: i64 = bc
-            .query_row("SELECT COUNT(*) FROM blobs WHERE storage = 'local'", [], |r| r.get(0))
+            .query_row(
+                "SELECT COUNT(*) FROM blobs WHERE storage = 'local'",
+                [],
+                |r| r.get(0),
+            )
             .unwrap();
-        assert_eq!(local_count, 0, "exported bundle must have zero storage='local' rows");
+        assert_eq!(
+            local_count, 0,
+            "exported bundle must have zero storage='local' rows"
+        );
 
         let (storage, data_opt, size): (String, Option<Vec<u8>>, i64) = bc
             .query_row(
@@ -106,8 +114,15 @@ fn obs_r4_1_local_cas_export_materialization_and_ondisk_corruption() {
         verify_target_path(root, None, None).is_err(),
         "bit-flipped local CAS blob must fail verify_target_path"
     );
-    let out_flip = Command::new(bin()).args(["verify"]).arg(root).output().unwrap();
-    assert!(!out_flip.status.success(), "CLI ddp verify must fail on bit-flipped local CAS blob");
+    let out_flip = Command::new(bin())
+        .args(["verify"])
+        .arg(root)
+        .output()
+        .unwrap();
+    assert!(
+        !out_flip.status.success(),
+        "CLI ddp verify must fail on bit-flipped local CAS blob"
+    );
 
     // 4b. Truncated local CAS blob must FAIL ddp verify
     fs::write(&blob_path, &big_bytes[..big_bytes.len() - 17]).unwrap();
@@ -115,8 +130,15 @@ fn obs_r4_1_local_cas_export_materialization_and_ondisk_corruption() {
         verify_target_path(root, None, None).is_err(),
         "truncated local CAS blob must fail verify_target_path"
     );
-    let out_trunc = Command::new(bin()).args(["verify"]).arg(root).output().unwrap();
-    assert!(!out_trunc.status.success(), "CLI ddp verify must fail on truncated local CAS blob");
+    let out_trunc = Command::new(bin())
+        .args(["verify"])
+        .arg(root)
+        .output()
+        .unwrap();
+    assert!(
+        !out_trunc.status.success(),
+        "CLI ddp verify must fail on truncated local CAS blob"
+    );
 
     // 4c. Deleted local CAS blob must FAIL ddp verify
     fs::remove_file(&blob_path).unwrap();
@@ -126,7 +148,11 @@ fn obs_r4_1_local_cas_export_materialization_and_ondisk_corruption() {
     );
 
     // 4d. Offline bundle remains independently valid even after runtime CAS blob deletion
-    let out_bundle = Command::new(bin()).args(["verify"]).arg(&bundle).output().unwrap();
+    let out_bundle = Command::new(bin())
+        .args(["verify"])
+        .arg(&bundle)
+        .output()
+        .unwrap();
     assert!(
         out_bundle.status.success(),
         "offline bundle must still verify independently after runtime CAS deletion: {}",
@@ -174,7 +200,10 @@ fn obs_r4_2_external_pointers_ddp_boundary_and_bundle_unpack_skip() {
             }
         }),
     );
-    assert!(r_direct.is_err(), "external.source pointing directly into .ddp/keys/ must fail");
+    assert!(
+        r_direct.is_err(),
+        "external.source pointing directly into .ddp/keys/ must fail"
+    );
 
     // 2. Traversal via ../ into .ddp/ must be hard-rejected
     let r_trav = dispatch_tool(
@@ -190,7 +219,10 @@ fn obs_r4_2_external_pointers_ddp_boundary_and_bundle_unpack_skip() {
             }
         }),
     );
-    assert!(r_trav.is_err(), "external.source traversing via ../ into .ddp/ must fail");
+    assert!(
+        r_trav.is_err(),
+        "external.source traversing via ../ into .ddp/ must fail"
+    );
 
     // 3. Symlink outside .ddp/ targeting .ddp/keys/human.key must be hard-rejected
     let sneak_link = ext_dir.path().join("innocent_link.key");
@@ -208,7 +240,10 @@ fn obs_r4_2_external_pointers_ddp_boundary_and_bundle_unpack_skip() {
             }
         }),
     );
-    assert!(r_sym.is_err(), "external.source symlink resolving into .ddp/keys/ must fail");
+    assert!(
+        r_sym.is_err(),
+        "external.source symlink resolving into .ddp/keys/ must fail"
+    );
 
     // 4. Valid external pointer outside .ddp/ succeeds
     let reg_out = dispatch_tool(
@@ -239,7 +274,10 @@ fn obs_r4_2_external_pointers_ddp_boundary_and_bundle_unpack_skip() {
                 |r| r.get(0),
             )
             .unwrap();
-        assert_eq!(cnt, 0, "external pointer payload must not be inlined in bundle blobs table");
+        assert_eq!(
+            cnt, 0,
+            "external pointer payload must not be inlined in bundle blobs table"
+        );
     }
 
     // 6. CLI ddp unpack --target <ext_seq> skips cleanly and populates skipped_external
@@ -321,8 +359,15 @@ fn obs_r4_3_meta_chain_id_mutation_and_deletion() {
         verify_target_path(&mutated, None, None).is_err(),
         "mutated meta.chain_id must fail verify_target_path"
     );
-    let cli_mut = Command::new(bin()).args(["verify"]).arg(&mutated).output().unwrap();
-    assert!(!cli_mut.status.success(), "CLI ddp verify must reject mutated meta.chain_id");
+    let cli_mut = Command::new(bin())
+        .args(["verify"])
+        .arg(&mutated)
+        .output()
+        .unwrap();
+    assert!(
+        !cli_mut.status.success(),
+        "CLI ddp verify must reject mutated meta.chain_id"
+    );
     let out_mut = root.join("out_mut");
     assert!(
         unpack_bundle(&mutated, &out_mut, UnpackScope::AllRecords, false).is_err(),
@@ -336,7 +381,8 @@ fn obs_r4_3_meta_chain_id_mutation_and_deletion() {
     fs::copy(&bundle, &deleted).unwrap();
     {
         let c = Connection::open(&deleted).unwrap();
-        c.execute("DELETE FROM meta WHERE key = 'chain_id'", []).unwrap();
+        c.execute("DELETE FROM meta WHERE key = 'chain_id'", [])
+            .unwrap();
     }
     let del_res = verify_target_path(&deleted, None, None);
     assert!(
@@ -376,8 +422,14 @@ fn obs_r4_4_unpack_cli_open_submit_and_flag_conflicts() {
         .args(["--target", &open_scope])
         .output()
         .unwrap();
-    assert!(!res_open.status.success(), "CLI unpack must reject open submit scope");
-    assert!(!out_open.exists(), "failed unpack must not create output directory");
+    assert!(
+        !res_open.status.success(),
+        "CLI unpack must reject open submit scope"
+    );
+    assert!(
+        !out_open.exists(),
+        "failed unpack must not create output directory"
+    );
 
     // 2. CLI ddp unpack with conflicting flags (--target AND --all-records) must exit non-zero
     let out_conflict = root.join("out_conflict");
@@ -389,7 +441,10 @@ fn obs_r4_4_unpack_cli_open_submit_and_flag_conflicts() {
         .args(["--target", &in_seq, "--all-records"])
         .output()
         .unwrap();
-    assert!(!res_conflict.status.success(), "CLI unpack must reject --target + --all-records");
+    assert!(
+        !res_conflict.status.success(),
+        "CLI unpack must reject --target + --all-records"
+    );
     assert!(!out_conflict.exists());
 
     // 3. CLI ddp unpack with neither --target nor --all-records must exit non-zero
@@ -401,7 +456,10 @@ fn obs_r4_4_unpack_cli_open_submit_and_flag_conflicts() {
         .arg(&out_neither)
         .output()
         .unwrap();
-    assert!(!res_neither.status.success(), "CLI unpack must require exactly one scope flag");
+    assert!(
+        !res_neither.status.success(),
+        "CLI unpack must require exactly one scope flag"
+    );
     assert!(!out_neither.exists());
 
     // 4. Confirm CLI rejects conflicting `--full` + `--targets` together

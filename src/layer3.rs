@@ -1,9 +1,12 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
+#[cfg(target_os = "linux")]
 use std::ffi::CString;
 use std::fs::{self, OpenOptions};
 use std::io::{Read, Write};
+#[cfg(target_os = "linux")]
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
+#[cfg(target_os = "linux")]
 use std::os::unix::io::{AsRawFd, RawFd};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -18,7 +21,10 @@ use serde_json::{json, Value};
 use crate::crypto::{decode_hex32, hex_encode, random_hex16, sha256, Hash32, PubKey32};
 use crate::error::{DdpError, Result};
 use crate::layer1::{read_blob_verified, RecordRow};
-use crate::layer2::{is_human_gate_rejected, parse_body_op, validate_and_apply_layer2_with_hook, Delegation, ParsedOp, Role, SpaceEntry, StateView};
+use crate::layer2::{
+    is_human_gate_rejected, parse_body_op, validate_and_apply_layer2_with_hook, Delegation,
+    ParsedOp, Role, SpaceEntry, StateView,
+};
 use crate::path_safety::{glob_match, sanitize_hint};
 
 pub(crate) const BUILTIN_OODA_TOML: &str = include_str!("../rules/ooda.toml");
@@ -72,10 +78,12 @@ pub(crate) struct SlotHead {
     pub seq: i64,
 }
 
+type TomlRuleCache = Arc<std::sync::Mutex<HashMap<(String, String), Arc<TomlRule>>>>;
+
 #[derive(Debug, Clone)]
 pub struct RuleRegistry {
     builtin_toml: HashMap<String, (Arc<TomlRule>, String)>, // name -> (pre-parsed TomlRule, sha256_hex)
-    toml_cache: Arc<std::sync::Mutex<HashMap<(String, String), Arc<TomlRule>>>>,
+    toml_cache: TomlRuleCache,
     search_dirs: Vec<PathBuf>,
 }
 
@@ -92,7 +100,9 @@ impl RuleRegistry {
         builtin_toml.insert(
             "execution".to_string(),
             (
-                Arc::new(parse_toml_rule(BUILTIN_EXECUTION_TOML).expect("valid builtin execution.toml")),
+                Arc::new(
+                    parse_toml_rule(BUILTIN_EXECUTION_TOML).expect("valid builtin execution.toml"),
+                ),
                 hex_encode(&sha256(BUILTIN_EXECUTION_TOML.as_bytes())),
             ),
         );
@@ -155,11 +165,9 @@ impl RuleRegistry {
                     let raw_bytes = fs::read(&cand)?;
                     let h = hex_encode(&sha256(&raw_bytes));
                     if h == expected_pin_hex {
-                        let raw = String::from_utf8(raw_bytes).map_err(|e| {
-                            DdpError::Layer3 {
-                                code: "rule_invalid_utf8".into(),
-                                hint: sanitize_hint(&format!("rule '{name}' invalid UTF-8: {e}")),
-                            }
+                        let raw = String::from_utf8(raw_bytes).map_err(|e| DdpError::Layer3 {
+                            code: "rule_invalid_utf8".into(),
+                            hint: sanitize_hint(&format!("rule '{name}' invalid UTF-8: {e}")),
                         })?;
                         let parsed = Arc::new(parse_toml_rule(&raw)?);
                         if let Ok(mut cache) = self.toml_cache.lock() {
@@ -336,12 +344,18 @@ fn compute_declarative_slot_refs<'a>(
 ) -> HashMap<&'a str, (i64, Hash32, PubKey32)> {
     let mut heads: HashMap<&'a str, (i64, Hash32, PubKey32)> = HashMap::with_capacity(slots.len());
     for entry in scoped_entries(state, eff_scope) {
-        if let Some(slot) = slots.iter().find(|s| glob_match(&s.pattern, &entry.item.name)) {
+        if let Some(slot) = slots
+            .iter()
+            .find(|s| glob_match(&s.pattern, &entry.item.name))
+        {
             match heads.get_mut(slot.pattern.as_str()) {
                 Some(cur) if entry.seq <= cur.0 => {}
                 Some(cur) => *cur = (entry.seq, entry.coord, entry.author),
                 None => {
-                    heads.insert(slot.pattern.as_str(), (entry.seq, entry.coord, entry.author));
+                    heads.insert(
+                        slot.pattern.as_str(),
+                        (entry.seq, entry.coord, entry.author),
+                    );
                 }
             }
         }
@@ -570,7 +584,10 @@ pub(crate) unsafe fn apply_linux_landlock_rules(
     );
     if abi < 0 {
         let err = std::io::Error::last_os_error();
-        if matches!(err.raw_os_error(), Some(libc::ENOSYS) | Some(libc::EOPNOTSUPP)) {
+        if matches!(
+            err.raw_os_error(),
+            Some(libc::ENOSYS) | Some(libc::EOPNOTSUPP)
+        ) {
             return Ok(false);
         }
         return Err(err);
@@ -606,7 +623,10 @@ pub(crate) unsafe fn apply_linux_landlock_rules(
 
     let add_paths = |paths: &[CString], access: u64| -> std::io::Result<()> {
         for p in paths {
-            let fd = libc::open(p.as_ptr(), libc::O_PATH | libc::O_CLOEXEC | libc::O_NOFOLLOW);
+            let fd = libc::open(
+                p.as_ptr(),
+                libc::O_PATH | libc::O_CLOEXEC | libc::O_NOFOLLOW,
+            );
             if fd < 0 {
                 let err = std::io::Error::last_os_error();
                 if err.raw_os_error() == Some(libc::ENOENT) {
@@ -763,15 +783,18 @@ fn check_layer3a(
         } => {
             // 1. [predecessors]
             if !rule.predecessors.is_empty() {
-                let allowed_pats = rule.predecessors.get(kind).ok_or_else(|| DdpError::Layer3 {
-                    code: "disallowed_kind".into(),
-                    hint: sanitize_hint(&format!(
-                        "rule '{}' does not allow kind '{}'; allowed kinds: {:?}",
-                        rule.name,
-                        kind,
-                        rule.predecessors.keys().collect::<Vec<_>>()
-                    )),
-                })?;
+                let allowed_pats = rule
+                    .predecessors
+                    .get(kind)
+                    .ok_or_else(|| DdpError::Layer3 {
+                        code: "disallowed_kind".into(),
+                        hint: sanitize_hint(&format!(
+                            "rule '{}' does not allow kind '{}'; allowed kinds: {:?}",
+                            rule.name,
+                            kind,
+                            rule.predecessors.keys().collect::<Vec<_>>()
+                        )),
+                    })?;
                 if rec.refs.is_empty() && !rule.allow_empty {
                     return Err(DdpError::Layer3 {
                         code: "missing_predecessor".into(),
@@ -782,12 +805,14 @@ fn check_layer3a(
                     });
                 }
                 for r in &rec.refs {
-                    let entry = pre_state.entries_by_coord.get(r).ok_or_else(|| {
-                        DdpError::Layer3 {
-                            code: "unknown_predecessor".into(),
-                            hint: "referenced predecessor not found in state".into(),
-                        }
-                    })?;
+                    let entry =
+                        pre_state
+                            .entries_by_coord
+                            .get(r)
+                            .ok_or_else(|| DdpError::Layer3 {
+                                code: "unknown_predecessor".into(),
+                                hint: "referenced predecessor not found in state".into(),
+                            })?;
                     let origin_str = StateView::origin_in_scope(entry, scope, &rec.writer).as_str();
                     let matched = allowed_pats.iter().any(|pat| {
                         pat.split_once(':').is_some_and(|(o, k)| {
@@ -818,7 +843,10 @@ fn check_layer3a(
                     .iter()
                     .find(|s| glob_match(&s.pattern, &item.name))
                 {
-                    let writer_role = pre_state.role_of(&rec.writer).map(|r| r.as_str()).unwrap_or("");
+                    let writer_role = pre_state
+                        .role_of(&rec.writer)
+                        .map(|r| r.as_str())
+                        .unwrap_or("");
                     if writer_role != slot.writer_role {
                         return Err(DdpError::Layer3 {
                             code: "slot_wrong_writer_role".into(),
@@ -832,7 +860,8 @@ fn check_layer3a(
                         || !slot.requires.is_empty()
                         || slot.lock_after.is_some();
                     if needs_slot_heads {
-                        let slot_heads = compute_declarative_slot_refs(pre_state, scope, &rule.slots);
+                        let slot_heads =
+                            compute_declarative_slot_refs(pre_state, scope, &rule.slots);
                         if slot.cardinality == "once"
                             && slot_heads.contains_key(slot.pattern.as_str())
                         {
@@ -877,8 +906,9 @@ fn check_layer3a(
                 let slot_heads = compute_declarative_slot_refs(pre_state, scope, &rule.slots);
                 let ref_set: HashSet<Hash32> = rec.refs.iter().copied().collect();
                 for req_pat in &rule.delivery.required_slots {
-                    let &(head_seq, head_coord, head_author_pk) =
-                        slot_heads.get(req_pat.as_str()).ok_or_else(|| DdpError::Layer3 {
+                    let &(head_seq, head_coord, head_author_pk) = slot_heads
+                        .get(req_pat.as_str())
+                        .ok_or_else(|| DdpError::Layer3 {
                             code: "delivery_missing_slot".into(),
                             hint: sanitize_hint(&format!(
                                 "rule '{}' requires slot '{}' before delivery",
@@ -1290,7 +1320,14 @@ pub fn replay_and_verify_l2_l3(
     expected_chain_id: Option<&str>,
 ) -> Result<StateView> {
     let mut state = StateView::new();
-    replay_records_into_state(&mut state, records, conn, blobs_dir, registry, expected_chain_id)?;
+    replay_records_into_state(
+        &mut state,
+        records,
+        conn,
+        blobs_dir,
+        registry,
+        expected_chain_id,
+    )?;
     Ok(state)
 }
 
@@ -1356,4 +1393,3 @@ pub(crate) fn replay_records_into_state(
     }
     Ok(())
 }
-

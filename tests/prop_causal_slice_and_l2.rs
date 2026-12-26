@@ -6,9 +6,7 @@ use std::time::Instant;
 use ddp::crypto::{generate_keypair, hex_encode, sha256, Hash32};
 use ddp::layer1::export_delivery_bundle;
 use ddp::layer2::DelegationStatus;
-use ddp::ops::{
-    append_record_locked, load_role_key, start_project, verify_target_path, ExtraBlob,
-};
+use ddp::ops::{append_record_locked, load_role_key, start_project, verify_target_path, ExtraBlob};
 use ddp::slice::export_causal_slice;
 use ed25519_dalek::SigningKey;
 use serde_json::{json, Value};
@@ -55,6 +53,8 @@ struct TargetMeta {
     tag: &'static str,
 }
 
+type RetryableOp = (SigningKey, Value, Vec<Hash32>, Vec<ExtraBlob>, i64, Hash32);
+
 struct ChainBuilder {
     root: std::path::PathBuf,
     agent_sk: SigningKey,
@@ -66,7 +66,7 @@ struct ChainBuilder {
     early_targets: Vec<i64>,
     final_deliveries: Vec<i64>,
     /// Keep track of ops we can re-submit identically to test idempotency.
-    retryable_ops: Vec<(SigningKey, Value, Vec<Hash32>, Vec<ExtraBlob>, i64, Hash32)>,
+    retryable_ops: Vec<RetryableOp>,
     slot_names: Vec<&'static str>,
     op_counter: usize,
     idemp_retries_done: usize,
@@ -146,8 +146,12 @@ impl ChainBuilder {
     }
 
     fn make_blob(&mut self, label: &str, bytes_len: usize) -> (Hash32, u64, ExtraBlob) {
-        let mut data = format!("seed_op={} label={label} r={}\n", self.op_counter, self.rng.next_u64())
-            .into_bytes();
+        let mut data = format!(
+            "seed_op={} label={label} r={}\n",
+            self.op_counter,
+            self.rng.next_u64()
+        )
+        .into_bytes();
         if data.len() < bytes_len {
             let pad_byte = b'a' + (self.rng.range(26) as u8);
             data.resize(bytes_len, pad_byte);
@@ -166,9 +170,16 @@ impl ChainBuilder {
         tag: &'static str,
         save_for_retry: bool,
     ) -> (i64, Hash32) {
-        let (seq, hash, deduped) =
-            append_record_locked(&self.root, sk, body, refs.clone(), extra.clone_extra(), false, false)
-                .unwrap_or_else(|e| panic!("append ({tag}) failed: {e}\nbody={body}"));
+        let (seq, hash, deduped) = append_record_locked(
+            &self.root,
+            sk,
+            body,
+            refs.clone(),
+            extra.clone_extra(),
+            false,
+            false,
+        )
+        .unwrap_or_else(|e| panic!("append ({tag}) failed: {e}\nbody={body}"));
         assert!(!deduped, "fresh op ({tag}) unexpectedly deduped");
         self.all_targets.push(TargetMeta { seq, hash, tag });
         if save_for_retry {
@@ -235,7 +246,11 @@ impl ChainBuilder {
             &dbody,
             vec![ohash],
             vec![db],
-            if is_noise { "noise_decision" } else { "decision" },
+            if is_noise {
+                "noise_decision"
+            } else {
+                "decision"
+            },
             false,
         );
 
@@ -302,7 +317,11 @@ impl ChainBuilder {
             &sbody,
             preds.clone(),
             vec![],
-            if is_noise { "noise_exec_submit" } else { "exec_submit" },
+            if is_noise {
+                "noise_exec_submit"
+            } else {
+                "exec_submit"
+            },
             idemp_prefix.is_some(),
         );
 
@@ -336,7 +355,11 @@ impl ChainBuilder {
                 &rbody,
                 preds.clone(),
                 vec![b],
-                if is_noise { "noise_exec_reg" } else { "exec_reg" },
+                if is_noise {
+                    "noise_exec_reg"
+                } else {
+                    "exec_reg"
+                },
                 false,
             );
             if name == out_name {
@@ -355,7 +378,11 @@ impl ChainBuilder {
             &dbody,
             delivered_refs,
             vec![],
-            if is_noise { "noise_exec_deliver" } else { "exec_deliver" },
+            if is_noise {
+                "noise_exec_deliver"
+            } else {
+                "exec_deliver"
+            },
             false,
         );
         self.exec_runs_done += 1;
@@ -395,7 +422,11 @@ impl ChainBuilder {
             &sbody,
             vec![input_ref],
             vec![],
-            if is_noise { "noise_sub_submit" } else { "sub_submit" },
+            if is_noise {
+                "noise_sub_submit"
+            } else {
+                "sub_submit"
+            },
             false,
         );
 
@@ -413,7 +444,11 @@ impl ChainBuilder {
             &dbody,
             vec![fhash],
             vec![],
-            if is_noise { "noise_sub_deliver" } else { "sub_deliver" },
+            if is_noise {
+                "noise_sub_deliver"
+            } else {
+                "sub_deliver"
+            },
             false,
         );
         self.sub_delegations_done += 1;
@@ -424,7 +459,12 @@ impl ChainBuilder {
     }
 
     /// Human approval gate: agent -> human -> deliver (approved or rejected).
-    fn run_human_gate(&mut self, parent_scope: Hash32, ref_coord: Hash32, approve: bool) -> (i64, Hash32) {
+    fn run_human_gate(
+        &mut self,
+        parent_scope: Hash32,
+        ref_coord: Hash32,
+        approve: bool,
+    ) -> (i64, Hash32) {
         let decision = if approve { "approved" } else { "rejected" };
         let id = self.next_id();
         let sbody = json!({
@@ -446,7 +486,11 @@ impl ChainBuilder {
             &sbody,
             vec![ref_coord],
             vec![],
-            if approve { "gate_submit_ok" } else { "gate_submit_rej" },
+            if approve {
+                "gate_submit_ok"
+            } else {
+                "gate_submit_rej"
+            },
             false,
         );
 
@@ -463,7 +507,11 @@ impl ChainBuilder {
             &dbody,
             vec![],
             vec![],
-            if approve { "gate_deliver_ok" } else { "gate_deliver_rej" },
+            if approve {
+                "gate_deliver_ok"
+            } else {
+                "gate_deliver_rej"
+            },
             false,
         );
         if approve {
@@ -705,7 +753,14 @@ fn prop_causal_slice_and_l2_randomized_chains() {
         let all_seqs: Vec<i64> = full_records.iter().map(|r| r.seq).collect();
         for i in 0..2 {
             let s = rng.pick(&all_seqs);
-            target_subsets.push((if i == 0 { "rand_single_a" } else { "rand_single_b" }, vec![s]));
+            target_subsets.push((
+                if i == 0 {
+                    "rand_single_a"
+                } else {
+                    "rand_single_b"
+                },
+                vec![s],
+            ));
         }
         for i in 0..2 {
             let k = 2 + rng.range(3); // 2..=4 targets
@@ -715,13 +770,19 @@ fn prop_causal_slice_and_l2_randomized_chains() {
             }
             let mut v: Vec<i64> = set.into_iter().collect();
             v.sort();
-            target_subsets.push((if i == 0 { "rand_multi_a" } else { "rand_multi_b" }, v));
+            target_subsets.push((
+                if i == 0 {
+                    "rand_multi_a"
+                } else {
+                    "rand_multi_b"
+                },
+                v,
+            ));
         }
 
         // 3. Export each slice and verify invariants
         for (label, target_seqs) in target_subsets {
-            let target_coords: Vec<String> =
-                target_seqs.iter().map(|s| format!("#{s}")).collect();
+            let target_coords: Vec<String> = target_seqs.iter().map(|s| format!("#{s}")).collect();
             let slice_path = tmp.path().join(format!("slice_{label}.ddp"));
             let report = export_causal_slice(&proj, &target_coords, &slice_path).unwrap_or_else(
                 |e| {

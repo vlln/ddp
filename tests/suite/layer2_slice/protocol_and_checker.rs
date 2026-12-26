@@ -106,8 +106,7 @@ fn b1_2_genesis_idempotency_key_retry_returns_same_record() {
     // Different genesis body reusing same idempotency_key must conflict
     let mut altered = genesis_body.clone();
     altered["meta"]["chain_id"] = json!("different-chain-id");
-    let conflict =
-        append_record_locked(root, &host_sk, &altered, vec![], vec![], false, false);
+    let conflict = append_record_locked(root, &host_sk, &altered, vec![], vec![], false, false);
     assert!(
         matches!(conflict, Err(DdpError::IdempotencyConflict(_))),
         "expected IdempotencyConflict, got: {conflict:?}"
@@ -258,7 +257,10 @@ print(json.dumps({"ok": True}))
     // Also verify insecure plugin dir permissions (group/world-writable) are rejected on Unix
     fs::set_permissions(&chk_dir, fs::Permissions::from_mode(0o777)).unwrap();
     let verify_res = ddp::ops::load_verified_runtime_state(root);
-    assert!(verify_res.is_err(), "group/world-writable plugin dir must be rejected");
+    assert!(
+        verify_res.is_err(),
+        "group/world-writable plugin dir must be rejected"
+    );
     let err_msg = verify_res.unwrap_err().to_string();
     assert!(
         err_msg.contains("checker_dir_insecure"),
@@ -331,8 +333,14 @@ fn b1_5_gc_orphan_blobs_preserves_reachable_and_removes_orphans() {
     assert_eq!(dry.orphans, 1);
     assert_eq!(dry.removed, 0);
     assert_eq!(dry.freed_bytes, 0);
-    assert!(ref_path.exists(), "referenced blob must exist after dry run");
-    assert!(orphan_path.exists(), "orphan blob must still exist after dry run");
+    assert!(
+        ref_path.exists(),
+        "referenced blob must exist after dry run"
+    );
+    assert!(
+        orphan_path.exists(),
+        "orphan blob must still exist after dry run"
+    );
 
     // Real GC run: deletes ONLY the orphan blob
     let real = gc_orphan_blobs(root, false).unwrap();

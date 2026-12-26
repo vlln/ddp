@@ -82,25 +82,54 @@ fn obs_r4_init_claude_and_gemini_preserve_user_keys_idempotent_and_uninstall() {
 
     // --dry-run MUST NOT modify files
     let dry = run_ddp(root, &["init", "--agent", "claude-code", "--dry-run"]);
-    assert!(dry.status.success(), "dry-run failed: {}", String::from_utf8_lossy(&dry.stderr));
+    assert!(
+        dry.status.success(),
+        "dry-run failed: {}",
+        String::from_utf8_lossy(&dry.stderr)
+    );
     let before_mcp = fs::read_to_string(&mcp_path).unwrap();
     assert!(!before_mcp.contains("\"ddp\""), "dry-run mutated .mcp.json");
     let before_md = fs::read_to_string(&claude_md).unwrap();
-    assert!(!before_md.contains("DDP:BEGIN"), "dry-run mutated CLAUDE.md");
+    assert!(
+        !before_md.contains("DDP:BEGIN"),
+        "dry-run mutated CLAUDE.md"
+    );
 
     // First init
     let init1 = run_ddp(root, &["init", "--agent", "claude-code"]);
-    assert!(init1.status.success(), "init1 failed: {}", String::from_utf8_lossy(&init1.stderr));
-    assert!(root.join(".mcp.json.bak").is_file(), "Spec 05 §2 requires .bak backup before overwriting");
-    assert!(root.join("CLAUDE.md.bak").is_file(), "Spec 05 §2 requires .bak backup before overwriting");
+    assert!(
+        init1.status.success(),
+        "init1 failed: {}",
+        String::from_utf8_lossy(&init1.stderr)
+    );
+    assert!(
+        root.join(".mcp.json.bak").is_file(),
+        "Spec 05 §2 requires .bak backup before overwriting"
+    );
+    assert!(
+        root.join("CLAUDE.md.bak").is_file(),
+        "Spec 05 §2 requires .bak backup before overwriting"
+    );
 
     let mcp_val: Value = serde_json::from_str(&fs::read_to_string(&mcp_path).unwrap()).unwrap();
-    assert_eq!(mcp_val["userCustomKey"], "keep-me", "user top-level key lost");
-    assert_eq!(mcp_val["mcpServers"]["other"]["command"], "other-mcp", "unrelated mcpServer lost");
-    assert_eq!(mcp_val["mcpServers"]["ddp"]["command"], "ddp", "ddp mcpServer missing");
+    assert_eq!(
+        mcp_val["userCustomKey"], "keep-me",
+        "user top-level key lost"
+    );
+    assert_eq!(
+        mcp_val["mcpServers"]["other"]["command"], "other-mcp",
+        "unrelated mcpServer lost"
+    );
+    assert_eq!(
+        mcp_val["mcpServers"]["ddp"]["command"], "ddp",
+        "ddp mcpServer missing"
+    );
 
     let md1 = fs::read_to_string(&claude_md).unwrap();
-    assert!(md1.contains("Keep this line."), "user content outside managed block lost");
+    assert!(
+        md1.contains("Keep this line."),
+        "user content outside managed block lost"
+    );
     assert_eq!(md1.matches("<!-- DDP:BEGIN -->").count(), 1);
 
     // Second init (idempotency)
@@ -108,7 +137,11 @@ fn obs_r4_init_claude_and_gemini_preserve_user_keys_idempotent_and_uninstall() {
     assert!(init2.status.success());
     let md2 = fs::read_to_string(&claude_md).unwrap();
     assert_eq!(md1, md2, "second init was not idempotent on CLAUDE.md");
-    assert_eq!(md2.matches("<!-- DDP:BEGIN -->").count(), 1, "duplicate managed block created");
+    assert_eq!(
+        md2.matches("<!-- DDP:BEGIN -->").count(),
+        1,
+        "duplicate managed block created"
+    );
 
     // Gemini CLI adapter
     let gdir = root.join(".gemini");
@@ -131,17 +164,28 @@ fn obs_r4_init_claude_and_gemini_preserve_user_keys_idempotent_and_uninstall() {
     assert_eq!(g_val["theme"], "dark");
     assert_eq!(g_val["mcpServers"]["existing"]["command"], "foo");
     assert_eq!(g_val["mcpServers"]["ddp"]["command"], "ddp");
-    assert!(fs::read_to_string(&g_md).unwrap().contains("Gemini user rule."));
+    assert!(fs::read_to_string(&g_md)
+        .unwrap()
+        .contains("Gemini user rule."));
 
     // --uninstall MUST remove DDP entries while preserving unrelated user keys
     let uninst = run_ddp(root, &["init", "--agent", "claude-code", "--uninstall"]);
     assert!(uninst.status.success());
     let md_after = fs::read_to_string(&claude_md).unwrap();
-    assert!(!md_after.contains("DDP:BEGIN"), "uninstall left DDP managed block in CLAUDE.md");
-    assert!(md_after.contains("Keep this line."), "uninstall damaged user content in CLAUDE.md");
+    assert!(
+        !md_after.contains("DDP:BEGIN"),
+        "uninstall left DDP managed block in CLAUDE.md"
+    );
+    assert!(
+        md_after.contains("Keep this line."),
+        "uninstall damaged user content in CLAUDE.md"
+    );
 
     let mcp_after: Value = serde_json::from_str(&fs::read_to_string(&mcp_path).unwrap()).unwrap();
-    assert_eq!(mcp_after["userCustomKey"], "keep-me", "uninstall damaged user key in .mcp.json");
+    assert_eq!(
+        mcp_after["userCustomKey"], "keep-me",
+        "uninstall damaged user key in .mcp.json"
+    );
     assert!(
         mcp_after["mcpServers"].get("ddp").is_none(),
         "DEFECT: `ddp init --agent claude-code --uninstall` left `mcpServers.ddp` in .mcp.json (only removed CLAUDE.md block)"
@@ -190,14 +234,20 @@ fn obs_r4_init_user_edit_outside_managed_block_vs_inside_managed_block() {
     let original = fs::read_to_string(&claude_md).unwrap();
     let edited = format!(
         "# User Header\n\n{}",
-        original.replace("Active checkers:", "USER_CUSTOM_EDIT_INSIDE_BLOCK Active checkers:")
+        original.replace(
+            "Active checkers:",
+            "USER_CUSTOM_EDIT_INSIDE_BLOCK Active checkers:"
+        )
     );
     fs::write(&claude_md, &edited).unwrap();
 
     // Re-run init without --force
     let r2 = run_ddp(root, &["init", "--agent", "claude-code"]);
     let after = fs::read_to_string(&claude_md).unwrap();
-    assert!(after.contains("# User Header"), "content outside managed block must be preserved");
+    assert!(
+        after.contains("# User Header"),
+        "content outside managed block must be preserved"
+    );
     assert!(
         !r2.status.success(),
         "`ddp init` without --force MUST fail on manual edits inside the managed block"
@@ -217,8 +267,15 @@ fn obs_r4_fence_list_resolve_after_real_sigkill() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
     fs::write(root.join("in.txt"), b"seed").unwrap();
-    start_project(root, &["in.txt".to_string()], &["ooda".to_string()], "default", None, None)
-        .unwrap();
+    start_project(
+        root,
+        &["in.txt".to_string()],
+        &["ooda".to_string()],
+        "default",
+        None,
+        None,
+    )
+    .unwrap();
 
     // Spawn real `ddp exec` that sleeps, then SIGKILL it after it has registered the uncertain fence.
     let mut child = Command::new(ddp_bin())
@@ -274,9 +331,19 @@ fn obs_r4_fence_list_resolve_after_real_sigkill() {
     // 2. Re-running with same idempotency_key while uncertain MUST fail (FENCE_UNCERTAIN, never auto-replay)
     let retry_uncertain = run_ddp(
         root,
-        &["exec", "--idempotency-key", "crash-key-r4", "--", "echo", "must-not-run"],
+        &[
+            "exec",
+            "--idempotency-key",
+            "crash-key-r4",
+            "--",
+            "echo",
+            "must-not-run",
+        ],
     );
-    assert!(!retry_uncertain.status.success(), "uncertain fence must never auto-replay");
+    assert!(
+        !retry_uncertain.status.success(),
+        "uncertain fence must never auto-replay"
+    );
     let err_u = String::from_utf8_lossy(&retry_uncertain.stderr);
     assert!(
         err_u.to_ascii_lowercase().contains("uncertain"),
@@ -286,7 +353,13 @@ fn obs_r4_fence_list_resolve_after_real_sigkill() {
     // 3. `ddp fence resolve <intent_id>` moves state to resolved
     let res_out = run_ddp(
         root,
-        &["fence", "resolve", &intent_id, "--root", root.to_str().unwrap()],
+        &[
+            "fence",
+            "resolve",
+            &intent_id,
+            "--root",
+            root.to_str().unwrap(),
+        ],
     );
     assert!(
         res_out.status.success(),
@@ -314,7 +387,14 @@ fn obs_r4_fence_list_resolve_after_real_sigkill() {
     // 4. Subsequent `ddp exec` reusing the resolved idempotency_key MUST be rejected
     let retry_resolved = run_ddp(
         root,
-        &["exec", "--idempotency-key", "crash-key-r4", "--", "echo", "must-not-run-2"],
+        &[
+            "exec",
+            "--idempotency-key",
+            "crash-key-r4",
+            "--",
+            "echo",
+            "must-not-run-2",
+        ],
     );
     assert!(
         !retry_resolved.status.success(),
@@ -329,7 +409,14 @@ fn obs_r4_fence_list_resolve_after_real_sigkill() {
     // 5. A fresh idempotency_key succeeds cleanly
     let fresh = run_ddp(
         root,
-        &["exec", "--idempotency-key", "fresh-key-r4", "--", "echo", "fresh-ok"],
+        &[
+            "exec",
+            "--idempotency-key",
+            "fresh-key-r4",
+            "--",
+            "echo",
+            "fresh-ok",
+        ],
     );
     assert!(
         fresh.status.success(),
@@ -479,10 +566,8 @@ fn obs_r4_ui_sse_push_disconnect_reconnect_and_graph() {
     let mut sse1 = TcpStream::connect(("127.0.0.1", port)).unwrap();
     sse1.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
     sse1.write_all(
-        format!(
-            "GET /events HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: keep-alive\r\n\r\n"
-        )
-        .as_bytes(),
+        format!("GET /events HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: keep-alive\r\n\r\n")
+            .as_bytes(),
     )
     .unwrap();
     let mut r1 = BufReader::new(sse1.try_clone().unwrap());
@@ -500,7 +585,10 @@ fn obs_r4_ui_sse_push_disconnect_reconnect_and_graph() {
             break;
         }
     }
-    assert!(first_data.contains("head_seq"), "missing initial SSE head_seq: {first_data}");
+    assert!(
+        first_data.contains("head_seq"),
+        "missing initial SSE head_seq: {first_data}"
+    );
 
     // Append a new record while client 1 is connected
     dispatch_tool(
@@ -543,10 +631,8 @@ fn obs_r4_ui_sse_push_disconnect_reconnect_and_graph() {
     let mut sse2 = TcpStream::connect(("127.0.0.1", port)).unwrap();
     sse2.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
     sse2.write_all(
-        format!(
-            "GET /events HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: keep-alive\r\n\r\n"
-        )
-        .as_bytes(),
+        format!("GET /events HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: keep-alive\r\n\r\n")
+            .as_bytes(),
     )
     .unwrap();
     let mut r2 = BufReader::new(sse2);
@@ -599,17 +685,17 @@ fn obs_r4_ui_http_header_dos_and_slowloris_bounds() {
     big.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
     let junk = "A".repeat(128 * 1024);
     let _ = big.write_all(
-        format!(
-            "GET /api/graph HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-Junk: {junk}\r\n\r\n"
-        )
-        .as_bytes(),
+        format!("GET /api/graph HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-Junk: {junk}\r\n\r\n")
+            .as_bytes(),
     );
     let mut big_resp = String::new();
     let big_res = big.read_to_string(&mut big_resp);
     let big_status = big_resp.lines().next().unwrap_or("<empty>").to_string();
     let big_rejected = match &big_res {
         Ok(0) => true,
-        Ok(_) => big_status.contains("431") || big_status.contains("400") || big_status.contains("413"),
+        Ok(_) => {
+            big_status.contains("431") || big_status.contains("400") || big_status.contains("413")
+        }
         Err(e) if e.kind() == std::io::ErrorKind::ConnectionReset => {
             big_status.contains("431") || big_status.contains("400") || big_status.contains("413")
         }
@@ -623,7 +709,9 @@ fn obs_r4_ui_http_header_dos_and_slowloris_bounds() {
 
     // B. Header count flooding (500 headers)
     let mut flood = TcpStream::connect(("127.0.0.1", port)).unwrap();
-    flood.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+    flood
+        .set_read_timeout(Some(Duration::from_secs(3)))
+        .unwrap();
     let mut req = format!("GET /api/graph HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n");
     for i in 0..500 {
         req.push_str(&format!("X-H{i}: v{i}\r\n"));
@@ -652,16 +740,23 @@ fn obs_r4_ui_http_header_dos_and_slowloris_bounds() {
 
     // Healthy concurrent request must still succeed immediately
     let mut ok_client = TcpStream::connect(("127.0.0.1", port)).unwrap();
-    ok_client.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+    ok_client
+        .set_read_timeout(Some(Duration::from_secs(2)))
+        .unwrap();
     ok_client
         .write_all(
-            format!("GET /api/graph HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n")
-                .as_bytes(),
+            format!(
+                "GET /api/graph HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n"
+            )
+            .as_bytes(),
         )
         .unwrap();
     let mut ok_resp = String::new();
     ok_client.read_to_string(&mut ok_resp).unwrap();
-    assert!(ok_resp.contains("200 OK"), "healthy request blocked by slowloris client");
+    assert!(
+        ok_resp.contains("200 OK"),
+        "healthy request blocked by slowloris client"
+    );
 
     let mut slow_buf = [0u8; 64];
     let slow_res = slow.read(&mut slow_buf);

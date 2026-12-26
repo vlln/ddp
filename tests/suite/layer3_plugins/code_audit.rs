@@ -26,7 +26,11 @@ fn code_audit_declarative_plugin_full_workflow_zero_kernel_changes() {
 
     // Stage target source code to audit
     let src_file = proj.join("auth.rs");
-    fs::write(&src_file, b"pub fn verify_token(t: &str) -> bool { !t.is_empty() }\n").unwrap();
+    fs::write(
+        &src_file,
+        b"pub fn verify_token(t: &str) -> bool { !t.is_empty() }\n",
+    )
+    .unwrap();
 
     // Install pure Layer 3a plugin (zero external executable, zero kernel changes)
     copy_code_audit_plugin(&proj);

@@ -17,9 +17,7 @@ use crate::crypto::{
 };
 use crate::error::{DdpError, Result};
 use crate::executor::{execute_controlled_with_signer, ExecRequest, ExecResult, OutputPolicy};
-use crate::layer1::{
-    chain_db_path, get_head, get_meta, normalize_refs, open_readonly,
-};
+use crate::layer1::{chain_db_path, get_head, get_meta, normalize_refs, open_readonly};
 use crate::ops::{append_record_with_signer, load_role_pubkey, ExtraBlob};
 use crate::path_safety::verify_ddp_dir_no_symlinks;
 use crate::strict_json::parse_strict_json_object;
@@ -104,6 +102,7 @@ pub fn get_peer_uid(stream: &UnixStream) -> Result<u32> {
 /// 2. `env_<profile>.key` is a regular file owned by `daemon_uid` with mode `0600`/`0400` (unreadable by peer).
 /// 3. `.ddp/chain.ddp` is owned by `daemon_uid` and not group/world-writable (`mode & 0o022 == 0`).
 /// 4. Child execution drops privileges to a non-TCB UID (`exec_uid.is_some_and(|u| u != daemon_uid)`).
+///
 /// Otherwise honestly degrades to `("dev-same-uid", false)`.
 pub fn evaluate_daemon_tcb_claim(
     project_root: &Path,
@@ -112,7 +111,14 @@ pub fn evaluate_daemon_tcb_claim(
     peer_uid: u32,
     exec_uid: Option<u32>,
 ) -> (String, bool) {
-    evaluate_daemon_tcb_claim_with_wrap(project_root, env_profile, daemon_uid, peer_uid, exec_uid, false)
+    evaluate_daemon_tcb_claim_with_wrap(
+        project_root,
+        env_profile,
+        daemon_uid,
+        peer_uid,
+        exec_uid,
+        false,
+    )
 }
 
 /// Evaluate honest `tcb_claim` including zero-privilege `ddp wrap` Landlock mode:
@@ -242,22 +248,21 @@ fn deserialize_extra_blobs(arr: &[Value]) -> Result<Vec<ExtraBlob>> {
         let h = decode_hex32(hash_hex)?;
         match kind {
             "inline" => {
-                let dhex = v
-                    .get("data_hex")
-                    .and_then(|x| x.as_str())
-                    .ok_or_else(|| DdpError::InvalidInput("inline extra_blob missing data_hex".into()))?;
-                let data = hex::decode(dhex)
-                    .map_err(|e| DdpError::InvalidInput(format!("invalid extra_blob data_hex: {e}")))?;
+                let dhex = v.get("data_hex").and_then(|x| x.as_str()).ok_or_else(|| {
+                    DdpError::InvalidInput("inline extra_blob missing data_hex".into())
+                })?;
+                let data = hex::decode(dhex).map_err(|e| {
+                    DdpError::InvalidInput(format!("invalid extra_blob data_hex: {e}"))
+                })?;
                 if sha256(&data) != h {
                     return Err(DdpError::InvalidInput("extra_blob SHA-256 mismatch".into()));
                 }
                 out.push(ExtraBlob::Inline(h, data));
             }
             "local" => {
-                let sz = v
-                    .get("size")
-                    .and_then(|x| x.as_u64())
-                    .ok_or_else(|| DdpError::InvalidInput("local extra_blob missing size".into()))?;
+                let sz = v.get("size").and_then(|x| x.as_u64()).ok_or_else(|| {
+                    DdpError::InvalidInput("local extra_blob missing size".into())
+                })?;
                 out.push(ExtraBlob::Local(h, sz));
             }
             other => {
@@ -415,9 +420,10 @@ fn resolve_default_env_profile(project_root: &Path) -> String {
         for entry in rd.flatten() {
             let fname = entry.file_name();
             let Some(name) = fname.to_str() else { continue };
-            let prof = name
-                .strip_prefix("env_")
-                .and_then(|rest| rest.strip_suffix(".pub").or_else(|| rest.strip_suffix(".key")));
+            let prof = name.strip_prefix("env_").and_then(|rest| {
+                rest.strip_suffix(".pub")
+                    .or_else(|| rest.strip_suffix(".key"))
+            });
             if let Some(pr) = prof {
                 if !pr.is_empty() && !profiles.iter().any(|x| x == pr) {
                     profiles.push(pr.to_string());
@@ -426,7 +432,10 @@ fn resolve_default_env_profile(project_root: &Path) -> String {
         }
     }
     profiles.sort();
-    profiles.into_iter().next().unwrap_or_else(|| "default".to_string())
+    profiles
+        .into_iter()
+        .next()
+        .unwrap_or_else(|| "default".to_string())
 }
 
 fn handle_ping(cfg: &DaemonConfig, daemon_uid: u32, peer_uid: u32) -> Result<DaemonPing> {
@@ -456,11 +465,7 @@ fn handle_ping(cfg: &DaemonConfig, daemon_uid: u32, peer_uid: u32) -> Result<Dae
     })
 }
 
-fn handle_append_record(
-    stream: &mut UnixStream,
-    cfg: &DaemonConfig,
-    req: &Value,
-) -> Result<Value> {
+fn handle_append_record(stream: &mut UnixStream, cfg: &DaemonConfig, req: &Value) -> Result<Value> {
     let writer_hex = req
         .get("writer")
         .and_then(|v| v.as_str())
@@ -520,10 +525,9 @@ fn handle_append_record(
             )?;
             let _ = stream.set_read_timeout(Some(HANDSHAKE_TIMEOUT));
             let resp = read_frame(stream)?;
-            let sig_hex = resp
-                .get("sig")
-                .and_then(|v| v.as_str())
-                .ok_or_else(|| DdpError::InvalidInput("client sig response missing 'sig'".into()))?;
+            let sig_hex = resp.get("sig").and_then(|v| v.as_str()).ok_or_else(|| {
+                DdpError::InvalidInput("client sig response missing 'sig'".into())
+            })?;
             decode_sig64(sig_hex)
         },
     )?;
@@ -775,11 +779,10 @@ pub fn client_append_record(
                         .and_then(|v| v.as_str())
                         .ok_or_else(|| DdpError::InvalidInput("need_sig missing prev".into()))?,
                 )?;
-                let daemon_bh = decode_hex32(
-                    resp.get("body_hash")
-                        .and_then(|v| v.as_str())
-                        .ok_or_else(|| DdpError::InvalidInput("need_sig missing body_hash".into()))?,
-                )?;
+                let daemon_bh =
+                    decode_hex32(resp.get("body_hash").and_then(|v| v.as_str()).ok_or_else(
+                        || DdpError::InvalidInput("need_sig missing body_hash".into()),
+                    )?)?;
                 if daemon_bh != expected_body_hash {
                     return Err(DdpError::InvalidInput(
                         "daemon requested signature for mismatched body_hash".into(),
@@ -869,11 +872,10 @@ pub fn client_exec_and_attest(
         }
         match resp.get("phase").and_then(|v| v.as_str()) {
             Some("need_agent_submit_sig") => {
-                let prev = decode_hex32(
-                    resp.get("prev")
-                        .and_then(|v| v.as_str())
-                        .ok_or_else(|| DdpError::InvalidInput("need_agent_submit_sig missing prev".into()))?,
-                )?;
+                let prev =
+                    decode_hex32(resp.get("prev").and_then(|v| v.as_str()).ok_or_else(|| {
+                        DdpError::InvalidInput("need_agent_submit_sig missing prev".into())
+                    })?)?;
                 let body_utf8 = resp
                     .get("body_utf8")
                     .and_then(|v| v.as_str())
@@ -919,7 +921,12 @@ pub fn client_exec_and_attest(
                     })
                     .unwrap_or(false);
                 let ok_env_profile = match req.env_profile.as_deref() {
-                    Some(exp) => meta_obj.and_then(|m| m.get("env_profile")).and_then(|v| v.as_str()) == Some(exp),
+                    Some(exp) => {
+                        meta_obj
+                            .and_then(|m| m.get("env_profile"))
+                            .and_then(|v| v.as_str())
+                            == Some(exp)
+                    }
                     None => meta_obj
                         .and_then(|m| m.get("env_profile"))
                         .and_then(|v| v.as_str())
@@ -936,7 +943,15 @@ pub fn client_exec_and_attest(
                     }
                     None => meta_obj.and_then(|m| m.get("idempotency_key")).is_none(),
                 };
-                if !(ok_op && ok_parent && ok_to && ok_rule && ok_contract && ok_argv && ok_env_profile && ok_idemp) {
+                if !(ok_op
+                    && ok_parent
+                    && ok_to
+                    && ok_rule
+                    && ok_contract
+                    && ok_argv
+                    && ok_env_profile
+                    && ok_idemp)
+                {
                     return Err(DdpError::ExecError(
                         "daemon proposed mismatched submit body; refusing to sign".into(),
                     ));
@@ -967,7 +982,9 @@ pub fn client_exec_and_attest(
 /// (when supported) to block `.ddp/keys/env_*.key` reads and `.ddp/chain.ddp` writes, and forwards exit code.
 pub fn run_wrap(project_root: &Path, require_landlock: bool, cmd_args: &[String]) -> Result<i32> {
     if cmd_args.is_empty() {
-        return Err(DdpError::InvalidInput("ddp wrap requires a command after `--`".into()));
+        return Err(DdpError::InvalidInput(
+            "ddp wrap requires a command after `--`".into(),
+        ));
     }
     let project_root = std::fs::canonicalize(project_root)?;
     verify_ddp_dir_no_symlinks(&project_root)?;
@@ -975,7 +992,8 @@ pub fn run_wrap(project_root: &Path, require_landlock: bool, cmd_args: &[String]
     let landlock_abi = crate::layer3::probe_landlock_abi();
     if require_landlock && landlock_abi.is_none() {
         return Err(DdpError::InvalidInput(
-            "Landlock LSM is unavailable on this kernel; refusing to start with --require-landlock".into(),
+            "Landlock LSM is unavailable on this kernel; refusing to start with --require-landlock"
+                .into(),
         ));
     }
 
@@ -1079,10 +1097,8 @@ pub fn run_wrap(project_root: &Path, require_landlock: bool, cmd_args: &[String]
                 }
             }
         }
-        let mut rw = crate::layer3::canonical_landlock_paths(&[
-            Path::new("/tmp"),
-            sock_dir.as_path(),
-        ]);
+        let mut rw =
+            crate::layer3::canonical_landlock_paths(&[Path::new("/tmp"), sock_dir.as_path()]);
         // Grant RW to top-level workspace entries except `.ddp` and any symlinks
         // (never grant RW to project_root itself or follow top-level symlinks that could target `.ddp/`).
         if let Ok(rd) = std::fs::read_dir(&project_root) {
@@ -1119,7 +1135,8 @@ pub fn run_wrap(project_root: &Path, require_landlock: bool, cmd_args: &[String]
             child_cmd.pre_exec(move || {
                 // Fail-closed: if kernel advertised Landlock ABI, enforcement MUST succeed
                 // before exec; otherwise abort spawn so wrapped_landlock is never falsely claimed.
-                let applied = crate::layer3::apply_linux_landlock_rules(&ll_ro_paths, &ll_rw_paths)?;
+                let applied =
+                    crate::layer3::apply_linux_landlock_rules(&ll_ro_paths, &ll_rw_paths)?;
                 if !applied {
                     return Err(std::io::Error::new(
                         std::io::ErrorKind::PermissionDenied,

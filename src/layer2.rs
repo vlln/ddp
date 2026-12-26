@@ -228,7 +228,7 @@ impl StateView {
     pub fn is_delivered_from_child_of(&self, scope: &Hash32, coord: &Hash32) -> bool {
         self.child_delivered_by_parent
             .get(scope)
-            .map_or(false, |set| set.contains(coord))
+            .is_some_and(|set| set.contains(coord))
     }
 
     /// Pure derived Human Gates view per Spec 02 §3.
@@ -357,9 +357,7 @@ impl StateView {
                 .environments
                 .iter()
                 .find(|e| e.profile == p)
-                .ok_or_else(|| {
-                    DdpError::InvalidInput(format!("unknown env_profile '{p}'"))
-                });
+                .ok_or_else(|| DdpError::InvalidInput(format!("unknown env_profile '{p}'")));
         }
         if self.environments.len() == 1 {
             return Ok(&self.environments[0]);
@@ -524,12 +522,9 @@ pub fn parse_body_op(body_bytes: &[u8]) -> Result<(Value, ParsedOp)> {
             let external = match item_obj.get("external") {
                 None | Some(Value::Null) => None,
                 Some(Value::Object(eobj)) => {
-                    let source = eobj
-                        .get("source")
-                        .and_then(|v| v.as_str())
-                        .ok_or_else(|| {
-                            DdpError::Layer2("item.external missing non-empty 'source'".into())
-                        })?;
+                    let source = eobj.get("source").and_then(|v| v.as_str()).ok_or_else(|| {
+                        DdpError::Layer2("item.external missing non-empty 'source'".into())
+                    })?;
                     validate_bounded_string(source, 1024, "item.external.source")?;
                     let note = match eobj.get("note") {
                         None | Some(Value::Null) => None,
@@ -655,7 +650,9 @@ where
 
             if rec.seq == 1 {
                 if !rec.refs.is_empty() {
-                    return Err(DdpError::Layer2("genesis record must have refs == []".into()));
+                    return Err(DdpError::Layer2(
+                        "genesis record must have refs == []".into(),
+                    ));
                 }
                 if parent_scope.is_some() {
                     return Err(DdpError::Layer2(
@@ -663,7 +660,9 @@ where
                     ));
                 }
                 if !rule.is_empty() {
-                    return Err(DdpError::Layer2("genesis record must have rule == []".into()));
+                    return Err(DdpError::Layer2(
+                        "genesis record must have rule == []".into(),
+                    ));
                 }
                 let chain_id = meta_obj
                     .get("chain_id")
@@ -716,23 +715,22 @@ where
                         let eobj = ev.as_object().ok_or_else(|| {
                             DdpError::Layer2("bootstrap.environments[] must be object".into())
                         })?;
-                        let profile = eobj
-                            .get("profile")
-                            .and_then(|v| v.as_str())
-                            .ok_or_else(|| {
-                                DdpError::Layer2("environment missing profile".into())
-                            })?;
+                        let profile =
+                            eobj.get("profile")
+                                .and_then(|v| v.as_str())
+                                .ok_or_else(|| {
+                                    DdpError::Layer2("environment missing profile".into())
+                                })?;
                         validate_bounded_string(profile, 256, "environment.profile")?;
                         if !seen_profiles.insert(profile.to_string()) {
                             return Err(DdpError::Layer2(format!(
                                 "duplicate bootstrap environment profile '{profile}'"
                             )));
                         }
-                        let pk = decode_hex32(
-                            eobj.get("pk")
-                                .and_then(|v| v.as_str())
-                                .ok_or_else(|| DdpError::Layer2("environment missing pk".into()))?,
-                        )?;
+                        let pk =
+                            decode_hex32(eobj.get("pk").and_then(|v| v.as_str()).ok_or_else(
+                                || DdpError::Layer2("environment missing pk".into()),
+                            )?)?;
                         validate_pubkey_strict(&pk)?;
                         if !seen_pks.insert(pk) {
                             return Err(DdpError::Layer2(
@@ -948,10 +946,7 @@ where
             if parent_del.status != DelegationStatus::Open {
                 return Err(DdpError::Layer2("parent_scope is already closed".into()));
             }
-            if parent_scope.is_some()
-                && !is_privileged
-                && rec.writer != parent_del.to
-            {
+            if parent_scope.is_some() && !is_privileged && rec.writer != parent_del.to {
                 return Err(DdpError::Layer2(
                     "non-privileged submit writer must equal parent_scope.to".into(),
                 ));
@@ -1084,7 +1079,9 @@ where
             ..
         } => {
             if rec.seq == 1 {
-                return Err(DdpError::Layer2("genesis record must be op='submit'".into()));
+                return Err(DdpError::Layer2(
+                    "genesis record must be op='submit'".into(),
+                ));
             }
             let genesis_hash = state
                 .genesis_hash
@@ -1121,9 +1118,8 @@ where
 
             // Empty refs check (Spec 02 §2.2)
             if rec.refs.is_empty() {
-                let empty_allowed = *scope == genesis_hash
-                    || del.rule.is_empty()
-                    || allow_empty_register_refs;
+                let empty_allowed =
+                    *scope == genesis_hash || del.rule.is_empty() || allow_empty_register_refs;
                 if !empty_allowed {
                     return Err(DdpError::Layer2(
                         "register refs cannot be empty unless scope==#1, scope.rule==[], or rule sets allow_empty=true"
@@ -1192,7 +1188,9 @@ where
             ..
         } => {
             if rec.seq == 1 {
-                return Err(DdpError::Layer2("genesis record must be op='submit'".into()));
+                return Err(DdpError::Layer2(
+                    "genesis record must be op='submit'".into(),
+                ));
             }
             let genesis_hash = state
                 .genesis_hash
@@ -1219,7 +1217,8 @@ where
             }
             let del_caller = del.caller;
 
-            let is_human_gate = state.role_of(&del.to) == Some(Role::Human) && *scope != genesis_hash;
+            let is_human_gate =
+                state.role_of(&del.to) == Some(Role::Human) && *scope != genesis_hash;
             if is_human_gate {
                 match gate_decision.as_deref() {
                     Some("approved") | Some("rejected") => {}
@@ -1249,8 +1248,8 @@ where
                     ))
                 })?;
 
-                let is_new = entry.produced_in_scope == *scope
-                    || state.is_delivered_from_child_of(scope, r);
+                let is_new =
+                    entry.produced_in_scope == *scope || state.is_delivered_from_child_of(scope, r);
                 let is_input = del.input_refs.binary_search(r).is_ok();
                 if !del.contract.allow_passthrough {
                     if !(is_new && !is_input) {

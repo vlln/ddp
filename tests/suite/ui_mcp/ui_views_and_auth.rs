@@ -98,14 +98,23 @@ fn ui_blob_preview_security_sniffing_truncation_and_validation() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
     fs::write(root.join("note.txt"), b"hello blob\n").unwrap();
-    start_project(root, &["note.txt".to_string()], &[], "default", Some("blob test"), None).unwrap();
+    start_project(
+        root,
+        &["note.txt".to_string()],
+        &[],
+        "default",
+        Some("blob test"),
+        None,
+    )
+    .unwrap();
 
     // Insert test blobs into DB / local CAS
     let conn = open_runtime_rw(root).unwrap();
     let blobs_dir = blobs_dir_path(root);
 
     let png_bytes: Vec<u8> = vec![
-        0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, b'I', b'H', b'D', b'R',
+        0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, b'I', b'H', b'D',
+        b'R',
     ];
     let png_hash = sha256(&png_bytes);
     upsert_blob_inline(&conn, &png_hash, &png_bytes).unwrap();
@@ -114,7 +123,8 @@ fn ui_blob_preview_security_sniffing_truncation_and_validation() {
     let html_hash = sha256(&html_bytes);
     upsert_blob_inline(&conn, &html_hash, &html_bytes).unwrap();
 
-    let svg_bytes = b"<svg xmlns=\"http://www.w3.org/2000/svg\" onload=\"alert(1)\"></svg>".to_vec();
+    let svg_bytes =
+        b"<svg xmlns=\"http://www.w3.org/2000/svg\" onload=\"alert(1)\"></svg>".to_vec();
     let svg_hash = sha256(&svg_bytes);
     upsert_blob_inline(&conn, &svg_hash, &svg_bytes).unwrap();
 
@@ -144,7 +154,10 @@ fn ui_blob_preview_security_sniffing_truncation_and_validation() {
         ),
     );
     assert!(hdr.starts_with("HTTP/1.1 200 OK"), "png status: {hdr}");
-    assert_eq!(header_value(&hdr, "Content-Type").as_deref(), Some("image/png"));
+    assert_eq!(
+        header_value(&hdr, "Content-Type").as_deref(),
+        Some("image/png")
+    );
     assert_blob_security_headers(&hdr);
     assert_eq!(body, png_bytes);
 
@@ -203,12 +216,18 @@ fn ui_blob_preview_security_sniffing_truncation_and_validation() {
             "GET /api/blob/{large_hex} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n"
         ),
     );
-    assert!(hdr.starts_with("HTTP/1.1 200 OK"), "large text status: {hdr}");
+    assert!(
+        hdr.starts_with("HTTP/1.1 200 OK"),
+        "large text status: {hdr}"
+    );
     assert_eq!(
         header_value(&hdr, "Content-Type").as_deref(),
         Some("text/plain; charset=utf-8")
     );
-    assert_eq!(header_value(&hdr, "X-DDP-Truncated").as_deref(), Some("true"));
+    assert_eq!(
+        header_value(&hdr, "X-DDP-Truncated").as_deref(),
+        Some("true")
+    );
     assert_eq!(
         header_value(&hdr, "X-DDP-Original-Size").as_deref(),
         Some(large_text.len().to_string().as_str())
@@ -332,7 +351,10 @@ fn ui_encrypted_human_key_approval_flow() {
 
     // 2. Missing passphrase -> 400 + passphrase_required: true
     let (hdr, resp) = post_approve(&json!({ "scope": gate_scope, "decision": "approved" }));
-    assert!(hdr.starts_with("HTTP/1.1 400 Bad Request"), "missing pass status: {hdr}");
+    assert!(
+        hdr.starts_with("HTTP/1.1 400 Bad Request"),
+        "missing pass status: {hdr}"
+    );
     assert_eq!(resp["passphrase_required"], true, "resp: {resp}");
 
     // 3. Wrong passphrase -> 400 + wrong_passphrase: true
@@ -341,7 +363,10 @@ fn ui_encrypted_human_key_approval_flow() {
         "decision": "approved",
         "passphrase": "wrong-password"
     }));
-    assert!(hdr.starts_with("HTTP/1.1 400 Bad Request"), "wrong pass status: {hdr}");
+    assert!(
+        hdr.starts_with("HTTP/1.1 400 Bad Request"),
+        "wrong pass status: {hdr}"
+    );
     assert_eq!(resp["wrong_passphrase"], true, "resp: {resp}");
 
     // 4. Correct passphrase -> 200 OK & appends valid signed decision record
@@ -350,7 +375,10 @@ fn ui_encrypted_human_key_approval_flow() {
         "decision": "approved",
         "passphrase": passphrase
     }));
-    assert!(hdr.starts_with("HTTP/1.1 200 OK"), "right pass status: {hdr}, resp: {resp}");
+    assert!(
+        hdr.starts_with("HTTP/1.1 200 OK"),
+        "right pass status: {hdr}, resp: {resp}"
+    );
     assert_eq!(resp["ok"], true);
 
     kill_and_wait(ui);
@@ -409,14 +437,18 @@ fn offhost_human_approval_e2e_adversarial_and_ui_port_zero() {
         "contract": { "outputs": ["**"], "required": [], "allow_passthrough": false },
         "meta": { "instructions": "Approve GPU deployment" }
     });
-    ddp::ops::append_record_locked(root, &agent_sk, &gate_body, vec![], vec![], false, false).unwrap();
+    ddp::ops::append_record_locked(root, &agent_sk, &gate_body, vec![], vec![], false, false)
+        .unwrap();
 
     // Direct local approve on compute node MUST fail because human.key is absent
     let local_fail = Command::new(bin())
         .args(["approve", root.to_str().unwrap(), "--decision", "approved"])
         .output()
         .unwrap();
-    assert!(!local_fail.status.success(), "compute node without human.key must not approve locally");
+    assert!(
+        !local_fail.status.success(),
+        "compute node without human.key must not approve locally"
+    );
 
     // Step 1: Compute node prepares unsigned approval JSON
     let prep = Command::new(bin())
@@ -443,7 +475,13 @@ fn offhost_human_approval_e2e_adversarial_and_ui_port_zero() {
     tampered_prep["body"]["meta"]["gate_decision"] = json!("rejected");
     let mut bad_sign = Command::new(bin())
         .env("DDP_PASSPHRASE", passphrase)
-        .args(["approve", "--sign", "-", "--key", laptop_human_key.to_str().unwrap()])
+        .args([
+            "approve",
+            "--sign",
+            "-",
+            "--key",
+            laptop_human_key.to_str().unwrap(),
+        ])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -456,33 +494,61 @@ fn offhost_human_approval_e2e_adversarial_and_ui_port_zero() {
         .write_all(&serde_json::to_vec(&tampered_prep).unwrap())
         .unwrap();
     let bad_sign_out = bad_sign.wait_with_output().unwrap();
-    assert!(!bad_sign_out.status.success(), "tampered body must be rejected by --sign");
+    assert!(
+        !bad_sign_out.status.success(),
+        "tampered body must be rejected by --sign"
+    );
 
     // Adversarial B: wrong key rejected by offline --sign
     let wrong_key = laptop_dir.path().join("wrong.key");
     let wrong_sk = ddp::crypto::generate_keypair();
     ddp::crypto::save_key_file(&wrong_key, &wrong_sk, None).unwrap();
     let mut wrong_sign = Command::new(bin())
-        .args(["approve", "--sign", "-", "--key", wrong_key.to_str().unwrap()])
+        .args([
+            "approve",
+            "--sign",
+            "-",
+            "--key",
+            wrong_key.to_str().unwrap(),
+        ])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();
-    wrong_sign.stdin.as_mut().unwrap().write_all(&prep_bytes).unwrap();
+    wrong_sign
+        .stdin
+        .as_mut()
+        .unwrap()
+        .write_all(&prep_bytes)
+        .unwrap();
     let wrong_sign_out = wrong_sign.wait_with_output().unwrap();
-    assert!(!wrong_sign_out.status.success(), "wrong signing key must be rejected");
+    assert!(
+        !wrong_sign_out.status.success(),
+        "wrong signing key must be rejected"
+    );
 
     // Step 2: Trusted laptop signs prepared approval via stdin pipe
     let mut sign_child = Command::new(bin())
         .env("DDP_PASSPHRASE", passphrase)
-        .args(["approve", "--sign", "-", "--key", laptop_human_key.to_str().unwrap()])
+        .args([
+            "approve",
+            "--sign",
+            "-",
+            "--key",
+            laptop_human_key.to_str().unwrap(),
+        ])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();
-    sign_child.stdin.as_mut().unwrap().write_all(&prep_bytes).unwrap();
+    sign_child
+        .stdin
+        .as_mut()
+        .unwrap()
+        .write_all(&prep_bytes)
+        .unwrap();
     let sign_out = sign_child.wait_with_output().unwrap();
     assert!(
         sign_out.status.success(),
@@ -494,8 +560,8 @@ fn offhost_human_approval_e2e_adversarial_and_ui_port_zero() {
     // Adversarial C: 1-byte tampered signature rejected by --apply-sig
     let mut bad_sig_val: Value = serde_json::from_slice(&signed_bytes).unwrap();
     let orig_sig = bad_sig_val["sig"].as_str().unwrap().to_string();
-    let flipped = if orig_sig.starts_with('0') {
-        format!("1{}", &orig_sig[1..])
+    let flipped = if let Some(rest) = orig_sig.strip_prefix('0') {
+        format!("1{rest}")
     } else {
         format!("0{}", &orig_sig[1..])
     };
@@ -514,7 +580,10 @@ fn offhost_human_approval_e2e_adversarial_and_ui_port_zero() {
         .write_all(&serde_json::to_vec(&bad_sig_val).unwrap())
         .unwrap();
     let bad_apply_out = bad_apply.wait_with_output().unwrap();
-    assert!(!bad_apply_out.status.success(), "tampered signature must be rejected");
+    assert!(
+        !bad_apply_out.status.success(),
+        "tampered signature must be rejected"
+    );
 
     // Step 3: Compute node verifies and commits the genuine offline signature
     let mut apply_child = Command::new(bin())
@@ -524,7 +593,12 @@ fn offhost_human_approval_e2e_adversarial_and_ui_port_zero() {
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();
-    apply_child.stdin.as_mut().unwrap().write_all(&signed_bytes).unwrap();
+    apply_child
+        .stdin
+        .as_mut()
+        .unwrap()
+        .write_all(&signed_bytes)
+        .unwrap();
     let apply_out = apply_child.wait_with_output().unwrap();
     assert!(
         apply_out.status.success(),
@@ -543,9 +617,17 @@ fn offhost_human_approval_e2e_adversarial_and_ui_port_zero() {
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();
-    replay.stdin.as_mut().unwrap().write_all(&signed_bytes).unwrap();
+    replay
+        .stdin
+        .as_mut()
+        .unwrap()
+        .write_all(&signed_bytes)
+        .unwrap();
     let replay_out = replay.wait_with_output().unwrap();
-    assert!(!replay_out.status.success(), "replayed signed approval must fail with stale head");
+    assert!(
+        !replay_out.status.success(),
+        "replayed signed approval must fail with stale head"
+    );
 
     // Full chain verification passes
     let (state, _, _) = verify_target_path(root, None, None).unwrap();
@@ -622,7 +704,10 @@ fn ui_offline_bundle_rules_dir_fail_closed_and_verified() {
     )
     .unwrap();
     let (init_state, _, _) = verify_target_path(root, None, None).unwrap();
-    let seed_hash = *init_state.seq_to_hash.get(&summary.registered_inputs[0].0).unwrap();
+    let seed_hash = *init_state
+        .seq_to_hash
+        .get(&summary.registered_inputs[0].0)
+        .unwrap();
     // Append one register record inside the delegation so external checker replay is triggered
     let agent_sk = ddp::ops::load_role_key(root, "agent", None).unwrap();
     let item_bytes = br#"{"targets":["T1"]}"#.to_vec();
@@ -698,7 +783,10 @@ fn ui_offline_bundle_rules_dir_fail_closed_and_verified() {
         &format!("GET /api/graph HTTP/1.1\r\nHost: 127.0.0.1:{port2}\r\nConnection: close\r\n\r\n"),
     );
     kill_and_wait(ui_with_rules);
-    assert!(hdr2.starts_with("HTTP/1.1 200 OK"), "graph hdr with --rules-dir: {hdr2}");
+    assert!(
+        hdr2.starts_with("HTTP/1.1 200 OK"),
+        "graph hdr with --rules-dir: {hdr2}"
+    );
     let graph: Value = serde_json::from_slice(&body2).unwrap();
     assert_eq!(graph["verified"], true);
     assert_eq!(graph["read_only"], true);
@@ -709,7 +797,15 @@ fn ui_offline_bundle_rules_dir_fail_closed_and_verified() {
 fn ui_local_approve_validates_decision_and_preserves_note() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
-    let start = start_project(root, &[], &[], "default", Some("Approve validation test"), None).unwrap();
+    let start = start_project(
+        root,
+        &[],
+        &[],
+        "default",
+        Some("Approve validation test"),
+        None,
+    )
+    .unwrap();
 
     let agent_sk = ddp::ops::load_role_key(root, "agent", None).unwrap();
     let human_pk_hex = hex_encode(&ddp::ops::load_role_pubkey(root, "human").unwrap());
@@ -760,7 +856,10 @@ fn ui_local_approve_validates_decision_and_preserves_note() {
     // 1. Invalid decision strings MUST be rejected with 400 and leave gate pending
     for bad in ["", "maybe", "APPROVED"] {
         let (hdr, resp) = post_approve(&json!({ "scope": gate_scope, "decision": bad }));
-        assert!(hdr.starts_with("HTTP/1.1 400 Bad Request"), "bad={bad} got {hdr} {resp}");
+        assert!(
+            hdr.starts_with("HTTP/1.1 400 Bad Request"),
+            "bad={bad} got {hdr} {resp}"
+        );
     }
 
     // 2. Valid decision with note MUST succeed and persist note on chain
@@ -781,7 +880,8 @@ fn ui_local_approve_validates_decision_and_preserves_note() {
 
     let conn = ddp::layer1::open_readonly(&ddp::layer1::chain_db_path(root)).unwrap();
     let recs = ddp::layer1::load_all_records(&conn).unwrap();
-    let last_bytes = ddp::layer1::read_blob_verified(&conn, None, &recs.last().unwrap().body).unwrap();
+    let last_bytes =
+        ddp::layer1::read_blob_verified(&conn, None, &recs.last().unwrap().body).unwrap();
     let last_body: Value = serde_json::from_slice(&last_bytes).unwrap();
     assert_eq!(last_body["meta"]["note"], "Verified repro logs and patches");
 }
@@ -808,7 +908,9 @@ fn obs_runtime_state_cache_external_delta_and_ui_incremental_graph() {
     let fetch_graph = || -> (String, Value, Vec<u8>) {
         let (hdr, body) = http_raw_bytes(
             port,
-            &format!("GET /api/graph HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n"),
+            &format!(
+                "GET /api/graph HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n"
+            ),
         );
         let val: Value = serde_json::from_slice(&body).unwrap();
         (hdr, val, body)
@@ -820,12 +922,26 @@ fn obs_runtime_state_cache_external_delta_and_ui_incremental_graph() {
     assert_eq!(g1["nodes"].as_array().unwrap().len(), 3);
     let (hdr2, _g2, raw2) = fetch_graph();
     assert!(hdr2.starts_with("HTTP/1.1 200 OK"), "warm status: {hdr2}");
-    assert_eq!(raw1, raw2, "warm hit must return identical serialized graph bytes");
+    assert_eq!(
+        raw1, raw2,
+        "warm hit must return identical serialized graph bytes"
+    );
 
     // 2. External writer appends 2 records while UI server stays alive
     let agent_sk = ddp::ops::load_role_key(root, "agent", None).unwrap();
-    let seed_coord = g1["nodes"].as_array().unwrap().iter().find(|n| n["seq"] == 2).unwrap()["hash"].as_str().unwrap().to_string();
-    let mut seed_ref = [0u8; 32]; for i in 0..32 { seed_ref[i] = u8::from_str_radix(&seed_coord[i*2..i*2+2], 16).unwrap(); }
+    let seed_coord = g1["nodes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|n| n["seq"] == 2)
+        .unwrap()["hash"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let mut seed_ref = [0u8; 32];
+    for i in 0..32 {
+        seed_ref[i] = u8::from_str_radix(&seed_coord[i * 2..i * 2 + 2], 16).unwrap();
+    }
     let ori_bytes = b"orient analysis".to_vec();
     let ori_hash_bytes = ddp::crypto::sha256(&ori_bytes);
     let ori_hash = hex_encode(&ori_hash_bytes);
@@ -874,11 +990,21 @@ fn obs_runtime_state_cache_external_delta_and_ui_incremental_graph() {
     let (hdr3, g3, _) = fetch_graph();
     assert!(hdr3.starts_with("HTTP/1.1 200 OK"), "delta status: {hdr3}");
     let nodes3 = g3["nodes"].as_array().unwrap();
-    assert_eq!(nodes3.len(), 5, "UI incremental delta must reflect both new records");
+    assert_eq!(
+        nodes3.len(),
+        5,
+        "UI incremental delta must reflect both new records"
+    );
     let ori_hex = hex_encode(&ori_rec_hash);
     let dec_hex = hex_encode(&dec_rec_hash);
-    assert!(nodes3.iter().any(|n| n["hash"] == ori_hex), "orient node missing after delta");
-    assert!(nodes3.iter().any(|n| n["hash"] == dec_hex), "decision node missing after delta");
+    assert!(
+        nodes3.iter().any(|n| n["hash"] == ori_hex),
+        "orient node missing after delta"
+    );
+    assert!(
+        nodes3.iter().any(|n| n["hash"] == dec_hex),
+        "decision node missing after delta"
+    );
 
     // 4. Separate external MCP subprocess appends seq 6 -> in-process RuntimeStateCache catches up on seq 7
     let mut mcp = Command::new(bin())
@@ -911,7 +1037,11 @@ fn obs_runtime_state_cache_external_delta_and_ui_incremental_graph() {
         writeln!(stdin, "{reg_req}").unwrap();
     }
     let mcp_out = mcp.wait_with_output().unwrap();
-    assert!(mcp_out.status.success(), "external mcp failed: {}", String::from_utf8_lossy(&mcp_out.stderr));
+    assert!(
+        mcp_out.status.success(),
+        "external mcp failed: {}",
+        String::from_utf8_lossy(&mcp_out.stderr)
+    );
 
     // In-process writer (whose RuntimeStateCache is still at seq 5) appends seq 7 via verified delta catch-up
     let ori2_bytes = b"after external mcp".to_vec();
@@ -934,7 +1064,10 @@ fn obs_runtime_state_cache_external_delta_and_ui_incremental_graph() {
         false,
     )
     .unwrap();
-    assert_eq!(seq7, 7, "in-process RuntimeStateCache must catch up past external seq 6 to seq 7");
+    assert_eq!(
+        seq7, 7,
+        "in-process RuntimeStateCache must catch up past external seq 6 to seq 7"
+    );
 
     // UI must also catch up to all 7 nodes
     let (hdr4, g4, _) = fetch_graph();

@@ -22,7 +22,11 @@ fn v011_offline_verify_and_unpack_with_rules_dir_and_env() {
     let chk_dir = rules_root.join("toy3b");
     fs::create_dir_all(&chk_dir).unwrap();
     let chk_path = chk_dir.join("checker");
-    fs::write(&chk_path, "#!/bin/sh\ncat >/dev/null\necho '{\"ok\": true}'\n").unwrap();
+    fs::write(
+        &chk_path,
+        "#!/bin/sh\ncat >/dev/null\necho '{\"ok\": true}'\n",
+    )
+    .unwrap();
     fs::set_permissions(&chk_path, fs::Permissions::from_mode(0o755)).unwrap();
 
     fs::write(root.join("in.txt"), b"seed-data").unwrap();
@@ -95,12 +99,11 @@ fn v011_offline_verify_and_unpack_with_rules_dir_and_env() {
         &json!({ "scope": scope, "refs": [f_seq] }),
     )
     .unwrap();
-    let deliv_seq =
-        serde_json::from_str::<serde_json::Value>(deliv[0]["text"].as_str().unwrap()).unwrap()
-            ["seq"]
-            .as_str()
-            .unwrap()
-            .to_string();
+    let deliv_seq = serde_json::from_str::<serde_json::Value>(deliv[0]["text"].as_str().unwrap())
+        .unwrap()["seq"]
+        .as_str()
+        .unwrap()
+        .to_string();
 
     // Export bundle to a separate directory with NO .ddp/rules
     let audit_dir = tempfile::tempdir().unwrap();
@@ -256,12 +259,11 @@ fn v011_strict_mode_blocks_deliver_while_child_human_gate_pending_and_approve_no
         }),
     )
     .unwrap();
-    let gate_seq =
-        serde_json::from_str::<serde_json::Value>(gate[0]["text"].as_str().unwrap()).unwrap()
-            ["seq"]
-            .as_str()
-            .unwrap()
-            .to_string();
+    let gate_seq = serde_json::from_str::<serde_json::Value>(gate[0]["text"].as_str().unwrap())
+        .unwrap()["seq"]
+        .as_str()
+        .unwrap()
+        .to_string();
 
     // Attempting to close parent scope while child gate is pending MUST fail in strict mode
     let blocked = dispatch_tool(

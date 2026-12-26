@@ -51,24 +51,44 @@ fn blackbox_cli_mcp_stdio_and_ui_e2e() {
         .args(["init", "--agent", "claude-code", "--checker", "ooda"])
         .output()
         .unwrap();
-    assert!(out.status.success(), "init failed: {}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "init failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     let claude_md = fs::read_to_string(root.join("CLAUDE.md")).unwrap();
     assert!(claude_md.contains("Keep this line."));
     assert!(claude_md.contains("<!-- DDP:BEGIN -->"));
-    let mcp_json: Value = serde_json::from_str(&fs::read_to_string(root.join(".mcp.json")).unwrap()).unwrap();
+    let mcp_json: Value =
+        serde_json::from_str(&fs::read_to_string(root.join(".mcp.json")).unwrap()).unwrap();
     assert_eq!(mcp_json["mcpServers"]["ddp"]["command"], "ddp");
 
     // 2. CLI: ddp start --input data.txt --checker ooda
     let out = Command::new(bin())
         .current_dir(root)
-        .args(["start", "--input", "data.txt", "--checker", "ooda", "--instructions", "Compute 21*2"])
+        .args([
+            "start",
+            "--input",
+            "data.txt",
+            "--checker",
+            "ooda",
+            "--instructions",
+            "Compute 21*2",
+        ])
         .output()
         .unwrap();
-    assert!(out.status.success(), "start failed: {}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "start failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     let start_json: Value = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(start_json["ok"], true);
     let task_scope = start_json["task_scope_seq"].as_str().unwrap().to_string();
-    let data_seq = format!("#{}", start_json["registered_inputs"][0][0].as_i64().unwrap());
+    let data_seq = format!(
+        "#{}",
+        start_json["registered_inputs"][0][0].as_i64().unwrap()
+    );
 
     // 3. CLI: ddp doctor
     let out = Command::new(bin())
@@ -122,7 +142,8 @@ fn blackbox_cli_mcp_stdio_and_ui_e2e() {
         }
     }));
     assert_eq!(r["result"]["isError"], false, "orient failed: {r}");
-    let orient_res: Value = serde_json::from_str(r["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+    let orient_res: Value =
+        serde_json::from_str(r["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
     let orient_seq = orient_res["seq"].as_str().unwrap().to_string();
 
     // ddp_read orient
@@ -131,7 +152,8 @@ fn blackbox_cli_mcp_stdio_and_ui_e2e() {
         "params": { "name": "ddp_read", "arguments": { "ref": orient_seq } }
     }));
     assert_eq!(r["result"]["isError"], false);
-    let read_res: Value = serde_json::from_str(r["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+    let read_res: Value =
+        serde_json::from_str(r["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
     assert_eq!(read_res["content"], "Observed data.txt=21");
 
     // ddp_register decision
@@ -148,7 +170,8 @@ fn blackbox_cli_mcp_stdio_and_ui_e2e() {
         }
     }));
     assert_eq!(r["result"]["isError"], false);
-    let dec_res: Value = serde_json::from_str(r["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+    let dec_res: Value =
+        serde_json::from_str(r["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
     let dec_seq = dec_res["seq"].as_str().unwrap().to_string();
 
     // 5. CLI: ddp exec (using --decision sugar + --inputs + -- <cmd>)
@@ -156,17 +179,28 @@ fn blackbox_cli_mcp_stdio_and_ui_e2e() {
         .current_dir(root)
         .args([
             "exec",
-            "--scope", &task_scope,
-            "--predecessors", &data_seq,
-            "--decision", &dec_seq,
-            "--inputs", &format!("{data_seq}:in/data.txt"),
-            "--idempotency-key", "cli-exec-1",
+            "--scope",
+            &task_scope,
+            "--predecessors",
+            &data_seq,
+            "--decision",
+            &dec_seq,
+            "--inputs",
+            &format!("{data_seq}:in/data.txt"),
+            "--idempotency-key",
+            "cli-exec-1",
             "--",
-            "sh", "-c", "val=$(cat in/data.txt); mkdir -p out; echo $((val * 2)) > out/result.txt",
+            "sh",
+            "-c",
+            "val=$(cat in/data.txt); mkdir -p out; echo $((val * 2)) > out/result.txt",
         ])
         .output()
         .unwrap();
-    assert!(out.status.success(), "ddp exec failed: {}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "ddp exec failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     let exec_json: Value = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(exec_json["witness"]["exit_code"], 0);
     let result_seq = exec_json["registered_seqs"]
@@ -198,7 +232,11 @@ fn blackbox_cli_mcp_stdio_and_ui_e2e() {
         .args(["approve", "--decision", "approved"])
         .output()
         .unwrap();
-    assert!(out.status.success(), "approve failed: {}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "approve failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     let appr_json: Value = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(appr_json["gate_decision"], "approved");
 
@@ -218,16 +256,29 @@ fn blackbox_cli_mcp_stdio_and_ui_e2e() {
     // 8. CLI: ddp export -> ddp verify --expect-head -> ddp unpack --target
     let bundle_path = root.join("delivery.ddp");
     let out = Command::new(bin())
-        .args(["export", root.to_str().unwrap(), "-o", bundle_path.to_str().unwrap()])
+        .args([
+            "export",
+            root.to_str().unwrap(),
+            "-o",
+            bundle_path.to_str().unwrap(),
+        ])
         .output()
         .unwrap();
-    assert!(out.status.success(), "export failed: {}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "export failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
 
     let out = Command::new(bin())
         .args(["verify", bundle_path.to_str().unwrap()])
         .output()
         .unwrap();
-    assert!(out.status.success(), "verify failed: {}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "verify failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     let ver: Value = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(ver["ok"], true);
     assert_eq!(ver["mode"], "offline_bundle");
@@ -235,7 +286,12 @@ fn blackbox_cli_mcp_stdio_and_ui_e2e() {
 
     // Verify with --expect-head
     let out = Command::new(bin())
-        .args(["verify", bundle_path.to_str().unwrap(), "--expect-head", &head_hash])
+        .args([
+            "verify",
+            bundle_path.to_str().unwrap(),
+            "--expect-head",
+            &head_hash,
+        ])
         .output()
         .unwrap();
     assert!(out.status.success());
@@ -253,9 +309,15 @@ fn blackbox_cli_mcp_stdio_and_ui_e2e() {
         ])
         .output()
         .unwrap();
-    assert!(out.status.success(), "unpack failed: {}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "unpack failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     assert_eq!(
-        fs::read_to_string(unpack_dir.join("out/result.txt")).unwrap().trim(),
+        fs::read_to_string(unpack_dir.join("out/result.txt"))
+            .unwrap()
+            .trim(),
         "42"
     );
 
@@ -270,12 +332,24 @@ fn blackbox_cli_mcp_stdio_and_ui_e2e() {
     wait_for_port(port);
 
     // Host whitelist rejects evil.com
-    let bad_host = http_raw(port, "GET /api/graph HTTP/1.1\r\nHost: evil.com:4321\r\n\r\n");
-    assert!(bad_host.starts_with("HTTP/1.1 403"), "expected 403 for bad Host, got: {bad_host}");
+    let bad_host = http_raw(
+        port,
+        "GET /api/graph HTTP/1.1\r\nHost: evil.com:4321\r\n\r\n",
+    );
+    assert!(
+        bad_host.starts_with("HTTP/1.1 403"),
+        "expected 403 for bad Host, got: {bad_host}"
+    );
 
     // Valid Host returns 200 JSON with nodes & approved gate
-    let ok_graph = http_raw(port, &format!("GET /api/graph HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\r\n"));
-    assert!(ok_graph.starts_with("HTTP/1.1 200"), "expected 200, got: {ok_graph}");
+    let ok_graph = http_raw(
+        port,
+        &format!("GET /api/graph HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\r\n"),
+    );
+    assert!(
+        ok_graph.starts_with("HTTP/1.1 200"),
+        "expected 200, got: {ok_graph}"
+    );
     let body_idx = ok_graph.find("\r\n\r\n").unwrap() + 4;
     let gjson: Value = serde_json::from_str(&ok_graph[body_idx..]).unwrap();
     assert_eq!(gjson["read_only"], false);
@@ -288,7 +362,10 @@ fn blackbox_cli_mcp_stdio_and_ui_e2e() {
             "POST /api/approve HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nContent-Type: application/json\r\nContent-Length: 2\r\n\r\n{{}}"
         ),
     );
-    assert!(csrf_fail.starts_with("HTTP/1.1 403"), "expected 403 CSRF, got: {csrf_fail}");
+    assert!(
+        csrf_fail.starts_with("HTTP/1.1 403"),
+        "expected 403 CSRF, got: {csrf_fail}"
+    );
 
     // SSE /events streams initial head_seq
     {
@@ -299,7 +376,10 @@ fn blackbox_cli_mcp_stdio_and_ui_e2e() {
         let mut buf = [0u8; 256];
         let n = s.read(&mut buf).unwrap();
         let chunk = String::from_utf8_lossy(&buf[..n]);
-        assert!(chunk.contains("text/event-stream"), "expected SSE header, got: {chunk}");
+        assert!(
+            chunk.contains("text/event-stream"),
+            "expected SSE header, got: {chunk}"
+        );
     }
 
     let _ = ui_child.kill();
@@ -308,14 +388,22 @@ fn blackbox_cli_mcp_stdio_and_ui_e2e() {
     // 10. `ddp ui` on offline delivery.ddp must enforce read_only=true and reject POST /api/approve
     let bport = pick_free_port();
     let mut bui_child = Command::new(bin())
-        .args(["ui", bundle_path.to_str().unwrap(), "--port", &bport.to_string()])
+        .args([
+            "ui",
+            bundle_path.to_str().unwrap(),
+            "--port",
+            &bport.to_string(),
+        ])
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
         .unwrap();
     wait_for_port(bport);
 
-    let bgraph = http_raw(bport, &format!("GET /api/graph HTTP/1.1\r\nHost: 127.0.0.1:{bport}\r\n\r\n"));
+    let bgraph = http_raw(
+        bport,
+        &format!("GET /api/graph HTTP/1.1\r\nHost: 127.0.0.1:{bport}\r\n\r\n"),
+    );
     assert!(bgraph.starts_with("HTTP/1.1 200"));
     let bi = bgraph.find("\r\n\r\n").unwrap() + 4;
     let bgjson: Value = serde_json::from_str(&bgraph[bi..]).unwrap();

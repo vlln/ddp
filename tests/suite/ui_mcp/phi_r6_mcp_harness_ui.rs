@@ -51,8 +51,12 @@ fn http_get_json(port: u16, path: &str) -> (String, Value) {
         .expect("valid HTTP response");
     let hdr = String::from_utf8_lossy(&buf[..split]).into_owned();
     let body = &buf[split + 4..];
-    let val: Value = serde_json::from_slice(body)
-        .unwrap_or_else(|e| panic!("invalid JSON from {path}: {e}; raw={}", String::from_utf8_lossy(body)));
+    let val: Value = serde_json::from_slice(body).unwrap_or_else(|e| {
+        panic!(
+            "invalid JSON from {path}: {e}; raw={}",
+            String::from_utf8_lossy(body)
+        )
+    });
     (hdr, val)
 }
 
@@ -158,11 +162,7 @@ fn phi_r6_mcp_negative_params_and_timeout_u32_overflow() {
     );
 
     // Negative cursor on ddp_list must be rejected
-    let neg_cursor = dispatch_tool(
-        root,
-        "ddp_list",
-        &json!({ "scope": scope, "cursor": -1 }),
-    );
+    let neg_cursor = dispatch_tool(root, "ddp_list", &json!({ "scope": scope, "cursor": -1 }));
     assert!(
         neg_cursor.is_err(),
         "ddp_list with negative cursor must return Err, got: {neg_cursor:?}"
@@ -248,12 +248,8 @@ fn phi_r6_mcp_read_image_mode_on_non_image_and_gif() {
     }
 
     // Calling mode="auto" on image/gif should emit an image block (matching ui.rs)
-    let gif_blocks = dispatch_tool(
-        root,
-        "ddp_read",
-        &json!({ "ref": gif_ref, "mode": "auto" }),
-    )
-    .expect("ddp_read on gif should succeed");
+    let gif_blocks = dispatch_tool(root, "ddp_read", &json!({ "ref": gif_ref, "mode": "auto" }))
+        .expect("ddp_read on gif should succeed");
     assert!(
         gif_blocks.iter().any(|b| b["type"] == "image"),
         "ddp_read(mode=\"auto\") on image/gif should emit an image block, got: {gif_blocks:?}"
@@ -386,7 +382,11 @@ fn phi_r6_harness_manifest_sanitizes_control_bidi_and_markers() {
     let plugin_dir = root.join(".ddp/rules/evil-plugin");
     fs::create_dir_all(&plugin_dir).unwrap();
     let checker_path = plugin_dir.join("checker");
-    fs::write(&checker_path, "#!/bin/sh\necho '{\"type\":\"result\",\"ok\":true}'\n").unwrap();
+    fs::write(
+        &checker_path,
+        "#!/bin/sh\necho '{\"type\":\"result\",\"ok\":true}'\n",
+    )
+    .unwrap();
     fs::set_permissions(&checker_path, fs::Permissions::from_mode(0o755)).unwrap();
 
     let manifest = json!({
@@ -479,7 +479,12 @@ fn phi_r6_ui_sliced_bundle_readonly_and_head_seq() {
             "item": { "name": "o2.md", "content_utf8": "orient 2 in spine" }
         }),
     );
-    let true_head_seq: i64 = tail["seq"].as_str().unwrap().trim_start_matches('#').parse().unwrap();
+    let true_head_seq: i64 = tail["seq"]
+        .as_str()
+        .unwrap()
+        .trim_start_matches('#')
+        .parse()
+        .unwrap();
 
     let slice_path = tmp.path().join("sliced_delivery.ddp");
     export_causal_slice(

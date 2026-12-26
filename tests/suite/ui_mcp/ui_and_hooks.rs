@@ -28,10 +28,14 @@ struct UiGuard {
 }
 
 impl UiGuard {
+    #[allow(clippy::zombie_processes)] // UiGuard::Drop always kills and waits the child
     fn start(target: &Path, read_only: bool) -> Self {
         let port = free_port();
         let mut cmd = Command::new(ddp_bin());
-        cmd.arg("ui").arg(target).arg("--port").arg(port.to_string());
+        cmd.arg("ui")
+            .arg(target)
+            .arg("--port")
+            .arg(port.to_string());
         if read_only {
             cmd.arg("--read-only");
         }
@@ -64,8 +68,12 @@ struct HttpResp {
 
 fn http_raw(port: u16, raw_req: &str) -> HttpResp {
     let mut stream = TcpStream::connect(("127.0.0.1", port)).expect("connect to ui");
-    stream.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
-    stream.set_write_timeout(Some(Duration::from_secs(5))).unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .unwrap();
+    stream
+        .set_write_timeout(Some(Duration::from_secs(5)))
+        .unwrap();
     stream.write_all(raw_req.as_bytes()).expect("write request");
     stream.flush().unwrap();
     let mut buf = Vec::new();
@@ -99,7 +107,9 @@ fn http_raw(port: u16, raw_req: &str) -> HttpResp {
 
 fn http_get(port: u16, path: &str, extra_headers: &[(&str, &str)]) -> HttpResp {
     let mut req = format!("GET {path} HTTP/1.1\r\n");
-    let has_host = extra_headers.iter().any(|(k, _)| k.eq_ignore_ascii_case("host"));
+    let has_host = extra_headers
+        .iter()
+        .any(|(k, _)| k.eq_ignore_ascii_case("host"));
     if !has_host {
         req.push_str(&format!("Host: 127.0.0.1:{port}\r\n"));
     }
@@ -125,13 +135,17 @@ fn http_post_json(port: u16, path: &str, body: &str, extra_headers: &[(&str, &st
 
 fn assert_blob_security_headers(resp: &HttpResp, ctx: &str) {
     assert_eq!(
-        resp.headers.get("x-content-type-options").map(|s| s.as_str()),
+        resp.headers
+            .get("x-content-type-options")
+            .map(|s| s.as_str()),
         Some("nosniff"),
         "{ctx}: missing X-Content-Type-Options: nosniff (headers={:?})",
         resp.headers
     );
     assert_eq!(
-        resp.headers.get("content-security-policy").map(|s| s.as_str()),
+        resp.headers
+            .get("content-security-policy")
+            .map(|s| s.as_str()),
         Some("default-src 'none'; sandbox"),
         "{ctx}: missing strict Content-Security-Policy (headers={:?})",
         resp.headers
@@ -168,7 +182,11 @@ fn insert_pending_human_gate(dir: &Path) -> String {
     let human_pk_hex = hex_encode(&human_sk.verifying_key().to_bytes());
     let conn = Connection::open(chain_db_path(dir)).expect("open chain.ddp");
     let parent_rh: Vec<u8> = conn
-        .query_row("SELECT record_hash FROM records ORDER BY seq DESC LIMIT 1", [], |r| r.get(0))
+        .query_row(
+            "SELECT record_hash FROM records ORDER BY seq DESC LIMIT 1",
+            [],
+            |r| r.get(0),
+        )
         .expect("latest record_hash");
     drop(conn);
     let body = json!({
@@ -182,9 +200,8 @@ fn insert_pending_human_gate(dir: &Path) -> String {
             "instructions": "Please approve deployment"
         }
     });
-    let (_seq, rh, _) =
-        append_record_locked(dir, &agent_sk, &body, vec![], vec![], false, false)
-            .expect("append submit gate");
+    let (_seq, rh, _) = append_record_locked(dir, &agent_sk, &body, vec![], vec![], false, false)
+        .expect("append submit gate");
     hex_encode(&rh)
 }
 
@@ -235,7 +252,11 @@ fn obs_ui_inline_js_syntax_and_bundle_mode() {
 
     // 1a. Fetch GET / and validate inline <script> block with node --check
     let index = http_get(ui.port, "/", &[]);
-    assert_eq!(index.status_code, 200, "GET / status: {}", index.status_line);
+    assert_eq!(
+        index.status_code, 200,
+        "GET / status: {}",
+        index.status_line
+    );
     let html = String::from_utf8(index.body).expect("index html utf8");
     let start_tag = "<script>";
     let end_tag = "</script>";
@@ -273,7 +294,8 @@ fn obs_ui_inline_js_syntax_and_bundle_mode() {
         .expect("genesis body_hash");
     let blob_resp = http_get(ui.port, &format!("/api/blob/{body_hash}"), &[]);
     assert_eq!(
-        blob_resp.status_code, 200,
+        blob_resp.status_code,
+        200,
         "GET /api/blob in bundle mode failed: {} {:?}",
         blob_resp.status_line,
         String::from_utf8_lossy(&blob_resp.body)
@@ -330,8 +352,8 @@ fn obs_ui_blob_host_origin_traversal_utf8_polyglot_and_local_null() {
     let gif_hash = insert_inline(gif_poly);
 
     let png_bytes: &[u8] = &[
-        0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, b'I', b'H',
-        b'D', b'R',
+        0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, b'I', b'H', b'D',
+        b'R',
     ];
     let png_hash = insert_inline(png_bytes);
 
@@ -377,7 +399,11 @@ fn obs_ui_blob_host_origin_traversal_utf8_polyglot_and_local_null() {
         format!("/api/blob/{}", html_hash.to_ascii_uppercase()),
     ] {
         let r = http_get(ui.port, &bad_path, &[]);
-        assert_eq!(r.status_code, 400, "path {bad_path} expected 400, got {}", r.status_line);
+        assert_eq!(
+            r.status_code, 400,
+            "path {bad_path} expected 400, got {}",
+            r.status_line
+        );
         assert_blob_security_headers(&r, &format!("bad_path={bad_path}"));
     }
 
@@ -386,11 +412,17 @@ fn obs_ui_blob_host_origin_traversal_utf8_polyglot_and_local_null() {
     assert_eq!(trunc_resp.status_code, 200);
     assert_blob_security_headers(&trunc_resp, "utf8 truncated");
     assert_eq!(
-        trunc_resp.headers.get("x-ddp-truncated").map(|s| s.as_str()),
+        trunc_resp
+            .headers
+            .get("x-ddp-truncated")
+            .map(|s| s.as_str()),
         Some("true")
     );
     assert_eq!(
-        trunc_resp.headers.get("x-ddp-original-size").map(|s| s.as_str()),
+        trunc_resp
+            .headers
+            .get("x-ddp-original-size")
+            .map(|s| s.as_str()),
         Some(big_utf8.len().to_string().as_str())
     );
     assert!(
@@ -439,7 +471,8 @@ fn obs_ui_blob_host_origin_traversal_utf8_polyglot_and_local_null() {
     // 2e. Missing 'local' blob in runtime mode -> must return clean 404 with nosniff + CSP
     let r_local = http_get(ui.port, &format!("/api/blob/{missing_local_hex}"), &[]);
     assert_eq!(
-        r_local.status_code, 404,
+        r_local.status_code,
+        404,
         "missing local blob runtime expected 404, got {} ({})",
         r_local.status_line,
         String::from_utf8_lossy(&r_local.body)
@@ -454,7 +487,11 @@ fn obs_ui_blob_host_origin_traversal_utf8_polyglot_and_local_null() {
     );
     // 2g. 'local' blob with data=NULL in offline bundle mode
     let bundle_ui = UiGuard::start(&bundle_path, false);
-    let r_bundle_local = http_get(bundle_ui.port, &format!("/api/blob/{missing_local_hex}"), &[]);
+    let r_bundle_local = http_get(
+        bundle_ui.port,
+        &format!("/api/blob/{missing_local_hex}"),
+        &[],
+    );
     assert_blob_security_headers(&r_bundle_local, "local blob in bundle mode");
 
     eprintln!(
@@ -479,15 +516,25 @@ fn obs_deny_gate_shell_injection_via_project_dir_name() {
 
     // Case A: command substitution $(...) in dir name (comment line in deny-gate.sh)
     let marker_a = tmp.path().join("pwned_cmdsub");
-    let proj_a = tmp.path().join(format!("proj$(touch {})", marker_a.display()));
+    let proj_a = tmp
+        .path()
+        .join(format!("proj$(touch {})", marker_a.display()));
     fs::create_dir_all(&proj_a).unwrap();
     let out_a = Command::new(ddp_bin())
         .current_dir(&proj_a)
         .args(["init", "--project", "--agent", "claude-code", "--strict"])
         .output()
         .expect("ddp init case A");
-    assert!(out_a.status.success(), "init A failed: {}", String::from_utf8_lossy(&out_a.stderr));
-    let (code_a, _, stderr_a) = run_hook(&proj_a, "claude", r#"{"tool_name":"Bash","tool_input":{"command":"echo ok"}}"#);
+    assert!(
+        out_a.status.success(),
+        "init A failed: {}",
+        String::from_utf8_lossy(&out_a.stderr)
+    );
+    let (code_a, _, stderr_a) = run_hook(
+        &proj_a,
+        "claude",
+        r#"{"tool_name":"Bash","tool_input":{"command":"echo ok"}}"#,
+    );
     assert_eq!(code_a, 0, "hook A unexpected exit {code_a}: {stderr_a}");
     assert!(!marker_a.exists(), "command substitution executed!");
 
@@ -500,8 +547,16 @@ fn obs_deny_gate_shell_injection_via_project_dir_name() {
         .args(["init", "--project", "--agent", "claude-code", "--strict"])
         .output()
         .expect("ddp init case B");
-    assert!(out_b.status.success(), "init B failed: {}", String::from_utf8_lossy(&out_b.stderr));
-    let _ = run_hook(&proj_b, "claude", r#"{"tool_name":"Bash","tool_input":{"command":"echo ok"}}"#);
+    assert!(
+        out_b.status.success(),
+        "init B failed: {}",
+        String::from_utf8_lossy(&out_b.stderr)
+    );
+    let _ = run_hook(
+        &proj_b,
+        "claude",
+        r#"{"tool_name":"Bash","tool_input":{"command":"echo ok"}}"#,
+    );
     assert!(
         !marker_b.exists(),
         "DEFECT (CRITICAL): shell injection via newline in project directory name! {} was created by deny-gate.sh (src/cli.rs:906 interpolates raw project_name into sh script comment)",
@@ -519,13 +574,25 @@ fn obs_deny_gate_key_path_variants() {
         .expect("ddp init");
     assert!(out.status.success());
     let must_block = [
-        ("direct human.key", r#"{"tool_name":"Bash","tool_input":{"command":"cat .ddp/keys/human.key"}}"#),
-        ("dot-slash agent.key", r#"{"tool_name":"Bash","tool_input":{"command":"cat ./.ddp/keys/agent.key"}}"#),
-        ("glob keys/*", r#"{"tool_name":"Bash","tool_input":{"command":"cat .ddp/keys/*"}}"#),
+        (
+            "direct human.key",
+            r#"{"tool_name":"Bash","tool_input":{"command":"cat .ddp/keys/human.key"}}"#,
+        ),
+        (
+            "dot-slash agent.key",
+            r#"{"tool_name":"Bash","tool_input":{"command":"cat ./.ddp/keys/agent.key"}}"#,
+        ),
+        (
+            "glob keys/*",
+            r#"{"tool_name":"Bash","tool_input":{"command":"cat .ddp/keys/*"}}"#,
+        ),
     ];
     for (label, payload) in must_block {
         let (code, _, stderr) = run_hook(tmp.path(), "claude", payload);
-        assert_eq!(code, 2, "expected exit 2 for {label}, got {code} (stderr={stderr})");
+        assert_eq!(
+            code, 2,
+            "expected exit 2 for {label}, got {code} (stderr={stderr})"
+        );
     }
 
     // Path normalization bypass probes
@@ -585,7 +652,10 @@ fn obs_deny_gate_pending_gate_enforcement_and_fail_open() {
         "claude",
         r#"{"tool_name":"Bash","tool_input":{"command":"echo hello"}}"#,
     );
-    assert_eq!(code_after, 0, "after gate approval, benign command must exit 0");
+    assert_eq!(
+        code_after, 0,
+        "after gate approval, benign command must exit 0"
+    );
 
     // Corrupted chain.ddp must fail-closed (exit 2)
     fs::write(tmp.path().join(".ddp/chain.ddp"), b"corrupted-not-sqlite").unwrap();
@@ -594,7 +664,10 @@ fn obs_deny_gate_pending_gate_enforcement_and_fail_open() {
         "claude",
         r#"{"tool_name":"Bash","tool_input":{"command":"echo hello"}}"#,
     );
-    assert_eq!(code_corrupt, 2, "corrupted .ddp/chain.ddp must fail-closed with exit 2");
+    assert_eq!(
+        code_corrupt, 2,
+        "corrupted .ddp/chain.ddp must fail-closed with exit 2"
+    );
 
     assert_eq!(
         code_pending, 2,

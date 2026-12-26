@@ -26,7 +26,11 @@ fn v021_skill_md_injects_external_checker_manifest_and_ooda_loop_tip() {
     let plugin_dst = root.join(".ddp/rules/paper-repro");
     fs::create_dir_all(&plugin_dst).unwrap();
     fs::copy(plugin_src.join("checker"), plugin_dst.join("checker")).unwrap();
-    fs::set_permissions(plugin_dst.join("checker"), fs::Permissions::from_mode(0o755)).unwrap();
+    fs::set_permissions(
+        plugin_dst.join("checker"),
+        fs::Permissions::from_mode(0o755),
+    )
+    .unwrap();
     fs::copy(
         plugin_src.join("manifest.json"),
         plugin_dst.join("manifest.json"),
@@ -152,14 +156,31 @@ fn v021_mcp_list_filters_read_pagination_seq_refs_and_tex_mime() {
     );
     let submit_seq = exec_res["submit_seq"].as_str().unwrap();
     let deliver_seq = exec_res["deliver_seq"].as_str().unwrap();
-    assert!(submit_seq.starts_with('#'), "submit_seq must be #N: {submit_seq}");
-    assert!(deliver_seq.starts_with('#'), "deliver_seq must be #N: {deliver_seq}");
-    assert!(exec_res.get("submit_ref").is_none(), "legacy submit_ref removed in 0.4.0");
-    assert!(exec_res.get("deliver_ref").is_none(), "legacy deliver_ref removed in 0.4.0");
-    assert!(exec_res.get("registered_refs").is_none(), "legacy registered_refs removed in 0.4.0");
+    assert!(
+        submit_seq.starts_with('#'),
+        "submit_seq must be #N: {submit_seq}"
+    );
+    assert!(
+        deliver_seq.starts_with('#'),
+        "deliver_seq must be #N: {deliver_seq}"
+    );
+    assert!(
+        exec_res.get("submit_ref").is_none(),
+        "legacy submit_ref removed in 0.4.0"
+    );
+    assert!(
+        exec_res.get("deliver_ref").is_none(),
+        "legacy deliver_ref removed in 0.4.0"
+    );
+    assert!(
+        exec_res.get("registered_refs").is_none(),
+        "legacy registered_refs removed in 0.4.0"
+    );
     let reg_seqs = exec_res["registered_seqs"].as_array().unwrap();
     assert!(
-        reg_seqs.iter().any(|r| r[0].as_str().unwrap().starts_with('#') && r[1] == "out.txt"),
+        reg_seqs
+            .iter()
+            .any(|r| r[0].as_str().unwrap().starts_with('#') && r[1] == "out.txt"),
         "registered_seqs should contain #N formatted seq for out.txt: {reg_seqs:?}"
     );
 
@@ -211,7 +232,10 @@ fn v021_mcp_list_filters_read_pagination_seq_refs_and_tex_mime() {
     let gates = call_tool(root, "ddp_list", json!({ "scope": "gates" }));
     let g0 = &gates.as_array().unwrap()[0];
     assert_eq!(g0["seq"], gate["seq"]);
-    assert!(g0.get("seq_ref").is_none(), "legacy seq_ref removed in 0.4.0");
+    assert!(
+        g0.get("seq_ref").is_none(),
+        "legacy seq_ref removed in 0.4.0"
+    );
 }
 
 #[test]
@@ -323,19 +347,37 @@ fn p0_agent_first_revision_loop_and_default_unpack_e2e() {
     let full_bundle = tmp.path().join("delivery.ddp");
     let slice_bundle = tmp.path().join("slice.ddp");
     assert!(Command::new(bin())
-        .args(["export", root.to_str().unwrap(), "--full", "-o", full_bundle.to_str().unwrap()])
+        .args([
+            "export",
+            root.to_str().unwrap(),
+            "--full",
+            "-o",
+            full_bundle.to_str().unwrap()
+        ])
         .status()
         .unwrap()
         .success());
     assert!(Command::new(bin())
-        .args(["export", root.to_str().unwrap(), "--targets", &del_seq, "-o", slice_bundle.to_str().unwrap()])
+        .args([
+            "export",
+            root.to_str().unwrap(),
+            "--targets",
+            &del_seq,
+            "-o",
+            slice_bundle.to_str().unwrap()
+        ])
         .status()
         .unwrap()
         .success());
 
     let out_full = tmp.path().join("out_full");
     let u_full = Command::new(bin())
-        .args(["unpack", full_bundle.to_str().unwrap(), "-o", out_full.to_str().unwrap()])
+        .args([
+            "unpack",
+            full_bundle.to_str().unwrap(),
+            "-o",
+            out_full.to_str().unwrap(),
+        ])
         .output()
         .unwrap();
     assert!(
@@ -350,7 +392,12 @@ fn p0_agent_first_revision_loop_and_default_unpack_e2e() {
 
     let out_slice = tmp.path().join("out_slice");
     let u_slice = Command::new(bin())
-        .args(["unpack", slice_bundle.to_str().unwrap(), "-o", out_slice.to_str().unwrap()])
+        .args([
+            "unpack",
+            slice_bundle.to_str().unwrap(),
+            "-o",
+            out_slice.to_str().unwrap(),
+        ])
         .output()
         .unwrap();
     assert!(

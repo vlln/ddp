@@ -57,7 +57,11 @@ fn obs_c1_concurrent_multi_writer_commit_lock_integrity() {
 
     for h in handles {
         let res = h.join().unwrap();
-        assert!(res.is_ok(), "concurrent writer failed under commit.lock: {:?}", res);
+        assert!(
+            res.is_ok(),
+            "concurrent writer failed under commit.lock: {:?}",
+            res
+        );
     }
 
     // Verify full chain continuity, zero seq gaps, and all 6 records present
@@ -71,12 +75,15 @@ fn obs_c1_concurrent_multi_writer_commit_lock_integrity() {
 fn obs_c2_strict_json_and_bidi_control_fuzzing() {
     // 1. All Unicode Bidi override & isolate codepoints MUST be rejected in relpaths and identifiers
     let bidis = [
-        '\u{202A}', '\u{202B}', '\u{202C}', '\u{202D}', '\u{202E}',
-        '\u{2066}', '\u{2067}', '\u{2068}', '\u{2069}',
+        '\u{202A}', '\u{202B}', '\u{202C}', '\u{202D}', '\u{202E}', '\u{2066}', '\u{2067}',
+        '\u{2068}', '\u{2069}',
     ];
     for ch in bidis {
         let bad_name = format!("dir/file{ch}.txt");
-        assert!(validate_safe_relpath(&bad_name).is_err(), "bidi {ch:?} leaked in relpath");
+        assert!(
+            validate_safe_relpath(&bad_name).is_err(),
+            "bidi {ch:?} leaked in relpath"
+        );
         assert!(
             validate_bounded_string(&format!("id{ch}"), 256, "id").is_err(),
             "bidi {ch:?} leaked in identifier"

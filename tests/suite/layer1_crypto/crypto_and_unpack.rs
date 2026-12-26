@@ -22,9 +22,7 @@ use ddp::layer1::{
 };
 use ddp::mcp::dispatch_tool;
 use ddp::ops::start_project;
-use ddp::path_safety::{
-    has_prefix_conflict, validate_safe_relpath, verify_ddp_dir_no_symlinks,
-};
+use ddp::path_safety::{has_prefix_conflict, validate_safe_relpath, verify_ddp_dir_no_symlinks};
 use ddp::strict_json::{parse_strict_json_object, MAX_BODY_JSON_BYTES, MAX_JSON_DEPTH};
 use ddp::unpack::{unpack_bundle, UnpackScope};
 
@@ -266,10 +264,24 @@ fn obs_r3_3_layer1_chain_tamper_mutations() {
     export_delivery_bundle(dir.path(), &good_bundle).unwrap();
     {
         let c = open_readonly(&good_bundle).unwrap();
-        let recs = verify_layer1(&c, &good_bundle, None, VerifyMode::OfflineBundle, Some(&r3.record_hash)).unwrap();
+        let recs = verify_layer1(
+            &c,
+            &good_bundle,
+            None,
+            VerifyMode::OfflineBundle,
+            Some(&r3.record_hash),
+        )
+        .unwrap();
         assert_eq!(recs.len(), 3);
         // Wrong expect_head must fail
-        assert!(verify_layer1(&c, &good_bundle, None, VerifyMode::OfflineBundle, Some(&r2.record_hash)).is_err());
+        assert!(verify_layer1(
+            &c,
+            &good_bundle,
+            None,
+            VerifyMode::OfflineBundle,
+            Some(&r2.record_hash)
+        )
+        .is_err());
     }
 
     // Helper: copy good_bundle, mutate via raw SQLite RW connection, then verify MUST fail
@@ -284,7 +296,10 @@ fn obs_r3_3_layer1_chain_tamper_mutations() {
         }
         let ro = open_readonly(&p).unwrap();
         let res = verify_layer1(&ro, &p, None, VerifyMode::OfflineBundle, None);
-        assert!(res.is_err(), "tamper '{name}' MUST fail verify_layer1, got Ok");
+        assert!(
+            res.is_err(),
+            "tamper '{name}' MUST fail verify_layer1, got Ok"
+        );
     };
 
     // (a) Mutate 1 byte of inline blob data (same length)
@@ -334,7 +349,7 @@ fn obs_r3_3_layer1_chain_tamper_mutations() {
     // (e) Unsorted refs on seq #3
     assert_tamper_fails("unsorted_refs", &|rw| {
         let mut bad_refs = Vec::new();
-        let mut sorted = vec![r1.record_hash, r2.record_hash];
+        let mut sorted = [r1.record_hash, r2.record_hash];
         sorted.sort_unstable();
         bad_refs.extend_from_slice(&sorted[1]);
         bad_refs.extend_from_slice(&sorted[0]);
@@ -390,7 +405,14 @@ fn obs_r3_3_layer1_chain_tamper_mutations() {
 
     // (k) RuntimeDB check with mutated record_hash still fails
     let rt_ro = open_readonly(&db_path).unwrap();
-    let _ = verify_layer1(&rt_ro, &db_path, Some(&blobs_dir), VerifyMode::RuntimeDir, None).unwrap();
+    let _ = verify_layer1(
+        &rt_ro,
+        &db_path,
+        Some(&blobs_dir),
+        VerifyMode::RuntimeDir,
+        None,
+    )
+    .unwrap();
     drop(rt_ro);
 
     // Extra sanity: verify compute_record_hash matches stored hash
@@ -412,9 +434,15 @@ fn obs_r3_4_strict_json_adversarial_edge_cases() {
     assert!(parse_strict_json_object(br#"{"x":{"k":1},"y":{"k":2}}"#).is_ok());
 
     // 2. Invalid UTF-8 sequences
-    assert!(parse_strict_json_object(&[b'{', b'"', b'k', b'"', b':', b'"', 0xff, 0xfe, b'"', b'}']).is_err());
+    assert!(parse_strict_json_object(&[
+        b'{', b'"', b'k', b'"', b':', b'"', 0xff, 0xfe, b'"', b'}'
+    ])
+    .is_err());
     // Truncated 3-byte UTF-8 sequence
-    assert!(parse_strict_json_object(&[b'{', b'"', b'k', b'"', b':', b'"', 0xe2, 0x82, b'"', b'}']).is_err());
+    assert!(parse_strict_json_object(&[
+        b'{', b'"', b'k', b'"', b':', b'"', 0xe2, 0x82, b'"', b'}'
+    ])
+    .is_err());
 
     // 3. Unescaped ASCII control characters in JSON string
     for ctrl in 0u8..=0x1fu8 {
@@ -470,10 +498,16 @@ fn obs_r3_4_strict_json_adversarial_edge_cases() {
 
     // 8. Exact MAX_BODY_JSON_BYTES boundary (1 MiB)
     let overhead = br#"{"a":""}"#.len();
-    let exact_ok = format!(r#"{{"a":"{}"}}"#, "x".repeat(MAX_BODY_JSON_BYTES - overhead));
+    let exact_ok = format!(
+        r#"{{"a":"{}"}}"#,
+        "x".repeat(MAX_BODY_JSON_BYTES - overhead)
+    );
     assert_eq!(exact_ok.len(), MAX_BODY_JSON_BYTES);
     assert!(parse_strict_json_object(exact_ok.as_bytes()).is_ok());
-    let over_one = format!(r#"{{"a":"{}"}}"#, "x".repeat(MAX_BODY_JSON_BYTES - overhead + 1));
+    let over_one = format!(
+        r#"{{"a":"{}"}}"#,
+        "x".repeat(MAX_BODY_JSON_BYTES - overhead + 1)
+    );
     assert_eq!(over_one.len(), MAX_BODY_JSON_BYTES + 1);
     assert!(parse_strict_json_object(over_one.as_bytes()).is_err());
 
@@ -497,12 +531,7 @@ fn obs_r3_4_strict_json_adversarial_edge_cases() {
     let extreme_obj = format!("{}{}{}", r#"{"a":"#.repeat(5000), "1", "}".repeat(5000));
     assert!(parse_strict_json_object(extreme_obj.as_bytes()).is_err());
 
-    let extreme_arr = format!(
-        r#"{{"a":{}{}{}}}"#,
-        "[".repeat(5000),
-        "1",
-        "]".repeat(5000)
-    );
+    let extreme_arr = format!(r#"{{"a":{}{}{}}}"#, "[".repeat(5000), "1", "]".repeat(5000));
     assert!(parse_strict_json_object(extreme_arr.as_bytes()).is_err());
 }
 
@@ -667,11 +696,21 @@ fn obs_r3_6_unpack_symlink_escape_force_atomicity_and_all_records() {
     let sum_all = unpack_bundle(&bundle, out_all.path(), UnpackScope::AllRecords, false).unwrap();
     assert_eq!(sum_all.files_written, 3); // in.txt + version-1 + version-2-final
     assert_eq!(
-        fs::read(out_all.path().join(format!("seq-{r_a_seq}/notes/report.md"))).unwrap(),
+        fs::read(
+            out_all
+                .path()
+                .join(format!("seq-{r_a_seq}/notes/report.md"))
+        )
+        .unwrap(),
         b"version-1"
     );
     assert_eq!(
-        fs::read(out_all.path().join(format!("seq-{r_b_seq}/notes/report.md"))).unwrap(),
+        fs::read(
+            out_all
+                .path()
+                .join(format!("seq-{r_b_seq}/notes/report.md"))
+        )
+        .unwrap(),
         b"version-2-final"
     );
 

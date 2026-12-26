@@ -6,7 +6,9 @@ use std::os::unix::io::AsRawFd;
 use std::path::{Path, PathBuf};
 
 use ed25519_dalek::SigningKey;
-use rusqlite::{params, Connection, DatabaseName, OpenFlags, OptionalExtension, TransactionBehavior};
+use rusqlite::{
+    params, Connection, DatabaseName, OpenFlags, OptionalExtension, TransactionBehavior,
+};
 use sha2::{Digest, Sha256};
 
 use crate::crypto::{
@@ -111,6 +113,7 @@ impl CommitLock {
             .read(true)
             .write(true)
             .create(true)
+            .truncate(false) // flock file is empty; never truncate while another process holds the lock
             .mode(0o600)
             .open(&lock_path)?;
         let rc = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX) };
@@ -177,9 +180,8 @@ pub fn read_blob_verified(
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
         )
         .optional()?;
-    let (size, storage, data_opt) = row.ok_or_else(|| {
-        DdpError::Layer1(format!("missing blob row for {}", hex_encode(hash)))
-    })?;
+    let (size, storage, data_opt) =
+        row.ok_or_else(|| DdpError::Layer1(format!("missing blob row for {}", hex_encode(hash))))?;
     let bytes = match storage.as_str() {
         "inline" => data_opt.ok_or_else(|| {
             DdpError::Layer1(format!("inline blob has NULL data: {}", hex_encode(hash)))
@@ -298,9 +300,8 @@ fn materialize_blob_impl(
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
         )
         .optional()?;
-    let (rowid, size, storage, data_opt) = row.ok_or_else(|| {
-        DdpError::Layer1(format!("missing blob row for {}", hex_encode(hash)))
-    })?;
+    let (rowid, size, storage, data_opt) =
+        row.ok_or_else(|| DdpError::Layer1(format!("missing blob row for {}", hex_encode(hash))))?;
     match storage.as_str() {
         "inline" => {
             if size <= SMALL_INLINE_FASTPATH {
@@ -415,7 +416,6 @@ pub(crate) fn encode_refs_blob(refs: &[Hash32]) -> Vec<u8> {
     out
 }
 
-
 /// Verify strictly ascending 32-byte unsigned lex order (guarantees uniqueness + canonical order).
 pub fn verify_refs_strictly_ascending(refs: &[Hash32]) -> Result<()> {
     if refs.len() > MAX_REFS {
@@ -446,7 +446,11 @@ pub(crate) fn load_records_after(conn: &Connection, after_seq: i64) -> Result<Ve
         let seq: i64 = r.get(0)?;
         let blob_at = |idx: usize| -> rusqlite::Result<&[u8]> {
             r.get_ref(idx)?.as_blob().map_err(|e| {
-                rusqlite::Error::FromSqlConversionFailure(idx, rusqlite::types::Type::Blob, Box::new(e))
+                rusqlite::Error::FromSqlConversionFailure(
+                    idx,
+                    rusqlite::types::Type::Blob,
+                    Box::new(e),
+                )
             })
         };
         let rh = <[u8; 32]>::try_from(blob_at(1)?).map_err(|_| {
@@ -466,13 +470,7 @@ pub(crate) fn load_records_after(conn: &Connection, after_seq: i64) -> Result<Ve
             rusqlite::Error::InvalidColumnType(6, "sig".into(), rusqlite::types::Type::Blob)
         })?;
         let refs = if refs_slice.len() % 32 == 0 && refs_slice.len() / 32 <= MAX_REFS {
-            let mut v = Vec::with_capacity(refs_slice.len() / 32);
-            for chunk in refs_slice.chunks_exact(32) {
-                let mut h = [0u8; 32];
-                h.copy_from_slice(chunk);
-                v.push(h);
-            }
-            v
+            refs_slice.as_chunks::<32>().0.to_vec()
         } else {
             return Err(rusqlite::Error::InvalidColumnType(
                 5,
@@ -498,7 +496,6 @@ pub(crate) fn load_records_after(conn: &Connection, after_seq: i64) -> Result<Ve
     Ok(out)
 }
 
-
 /// Verify Layer 1 continuity, canonical refs order, record_hash, and RFC 8032 Ed25519 signatures
 /// for a contiguous forward delta starting at `expected_start_seq` with predecessor `expected_prev`.
 pub(crate) fn verify_delta_records_l1(
@@ -506,9 +503,8 @@ pub(crate) fn verify_delta_records_l1(
     expected_prev: Hash32,
     delta: &[RecordRow],
 ) -> Result<()> {
-    let mut exp_seq = expected_start_seq;
     let mut exp_prev = expected_prev;
-    for rec in delta {
+    for (exp_seq, rec) in (expected_start_seq..).zip(delta) {
         if rec.seq != exp_seq {
             return Err(DdpError::Layer1(format!(
                 "delta sequence discontinuity: expected #{exp_seq}, got #{}",
@@ -531,7 +527,6 @@ pub(crate) fn verify_delta_records_l1(
                 rec.seq
             )));
         }
-        exp_seq += 1;
         exp_prev = rec.record_hash;
     }
     Ok(())
@@ -685,17 +680,19 @@ pub fn verify_layer1(
     let records = load_all_records(conn)?;
     let spine = load_all_spine(conn)?;
     if records.is_empty() {
-        return Err(DdpError::Layer1("chain has no records (head_seq < 1)".into()));
+        return Err(DdpError::Layer1(
+            "chain has no records (head_seq < 1)".into(),
+        ));
     }
 
     let export_mode = get_meta(conn, "export_mode")?;
-    if mode == VerifyMode::RuntimeDir || export_mode.as_deref() != Some("slice") {
-        if !spine.is_empty() {
-            return Err(DdpError::Layer1(format!(
-                "non-slice chain/bundle must have empty spine table, found {} rows",
-                spine.len()
-            )));
-        }
+    if (mode == VerifyMode::RuntimeDir || export_mode.as_deref() != Some("slice"))
+        && !spine.is_empty()
+    {
+        return Err(DdpError::Layer1(format!(
+            "non-slice chain/bundle must have empty spine table, found {} rows",
+            spine.len()
+        )));
     }
 
     let schema_ver = get_meta(conn, "schema_version")?;
@@ -848,7 +845,7 @@ pub fn verify_layer1(
             let mut earliest: Option<(i64, DdpError)> = None;
             for h in handles {
                 if let Some((seq, err)) = h.join().unwrap() {
-                    if earliest.as_ref().map_or(true, |(s, _)| seq < *s) {
+                    if earliest.as_ref().is_none_or(|(s, _)| seq < *s) {
                         earliest = Some((seq, err));
                     }
                 }
@@ -935,8 +932,7 @@ pub fn load_all_spine(conn: &Connection) -> Result<Vec<SpineRow>> {
     if exists == 0 {
         return Ok(Vec::new());
     }
-    let mut stmt =
-        conn.prepare("SELECT seq, record_hash, prev FROM spine ORDER BY seq ASC")?;
+    let mut stmt = conn.prepare("SELECT seq, record_hash, prev FROM spine ORDER BY seq ASC")?;
     let mut rows = stmt.query([])?;
     let mut out = Vec::new();
     while let Some(r) = rows.next()? {
@@ -958,6 +954,7 @@ pub fn load_all_spine(conn: &Connection) -> Result<Vec<SpineRow>> {
 /// - Materializes all `local` blobs into `inline` (verifying SHA-256 & size)
 /// - Writes `meta.export_mode = 'full'`
 /// - Switches to `journal_mode = DELETE`, `VACUUM`, `PRAGMA integrity_check`
+#[allow(clippy::too_many_arguments)] // single cohesive CAS row-copy helper; grouping would obscure call sites
 fn copy_blob_row_to_bundle(
     src_conn: &Connection,
     blobs_dir: &Path,
@@ -972,7 +969,8 @@ fn copy_blob_row_to_bundle(
     match storage {
         "inline" => {
             if size <= SMALL_INLINE_FASTPATH {
-                let bytes = data_opt.ok_or_else(|| DdpError::Layer1("inline blob NULL data".into()))?;
+                let bytes =
+                    data_opt.ok_or_else(|| DdpError::Layer1("inline blob NULL data".into()))?;
                 if bytes.len() as i64 != size || sha256(&bytes) != *hash {
                     return Err(DdpError::Layer1(format!(
                         "corrupt blob {} during {ctx_label}",
@@ -1003,7 +1001,8 @@ fn copy_blob_row_to_bundle(
                     params![hash.as_slice(), size],
                 )?;
                 let dst_rowid = dst_tx.last_insert_rowid();
-                let mut dst_blob = dst_tx.blob_open(DatabaseName::Main, "blobs", "data", dst_rowid, false)?;
+                let mut dst_blob =
+                    dst_tx.blob_open(DatabaseName::Main, "blobs", "data", dst_rowid, false)?;
                 stream_reader_verify(src_blob, size, hash, Some(&mut dst_blob))?;
             }
         }
@@ -1025,7 +1024,8 @@ fn copy_blob_row_to_bundle(
                     params![hash.as_slice(), size],
                 )?;
                 let dst_rowid = dst_tx.last_insert_rowid();
-                let mut dst_blob = dst_tx.blob_open(DatabaseName::Main, "blobs", "data", dst_rowid, false)?;
+                let mut dst_blob =
+                    dst_tx.blob_open(DatabaseName::Main, "blobs", "data", dst_rowid, false)?;
                 stream_reader_verify(f, size, hash, Some(&mut dst_blob))?;
             }
         }
@@ -1037,11 +1037,15 @@ fn copy_blob_row_to_bundle(
 }
 
 fn row_blob<'a>(r: &'a rusqlite::Row<'_>, idx: usize) -> Result<&'a [u8]> {
-    Ok(r.get_ref(idx)?.as_blob().map_err(|e| rusqlite::Error::FromSqlConversionFailure(idx, rusqlite::types::Type::Blob, Box::new(e)))?)
+    Ok(r.get_ref(idx)?.as_blob().map_err(|e| {
+        rusqlite::Error::FromSqlConversionFailure(idx, rusqlite::types::Type::Blob, Box::new(e))
+    })?)
 }
 
 fn row_str<'a>(r: &'a rusqlite::Row<'_>, idx: usize) -> Result<&'a str> {
-    Ok(r.get_ref(idx)?.as_str().map_err(|e| rusqlite::Error::FromSqlConversionFailure(idx, rusqlite::types::Type::Text, Box::new(e)))?)
+    Ok(r.get_ref(idx)?.as_str().map_err(|e| {
+        rusqlite::Error::FromSqlConversionFailure(idx, rusqlite::types::Type::Text, Box::new(e))
+    })?)
 }
 
 fn export_bundle_impl(
@@ -1070,7 +1074,11 @@ fn export_bundle_impl(
         let _ = fs::remove_file(&tmp_path);
     }
 
-    let ctx_label = if slice_spec.is_some() { "slice export" } else { "export" };
+    let ctx_label = if slice_spec.is_some() {
+        "slice export"
+    } else {
+        "export"
+    };
     let mut kept_records = 0usize;
     let mut spine_records = 0usize;
 
@@ -1107,15 +1115,7 @@ fn export_bundle_impl(
                     let storage = row_str(r, 3)?;
                     let data_opt: Option<Vec<u8>> = r.get(4)?;
                     copy_blob_row_to_bundle(
-                        &src,
-                        &blobs_dir,
-                        &tx,
-                        src_rowid,
-                        &hash,
-                        size,
-                        storage,
-                        data_opt,
-                        ctx_label,
+                        &src, &blobs_dir, &tx, src_rowid, &hash, size, storage, data_opt, ctx_label,
                     )?;
                 }
             }
@@ -1128,9 +1128,8 @@ fn export_bundle_impl(
                     "INSERT INTO records (seq, record_hash, prev, writer, body, refs, sig)
                      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
                 )?;
-                let mut ins_spine = tx.prepare(
-                    "INSERT INTO spine (seq, record_hash, prev) VALUES (?1, ?2, ?3)",
-                )?;
+                let mut ins_spine =
+                    tx.prepare("INSERT INTO spine (seq, record_hash, prev) VALUES (?1, ?2, ?3)")?;
                 let mut rows = stmt.query([])?;
                 while let Some(r) = rows.next()? {
                     let seq: i64 = r.get(0)?;
@@ -1161,7 +1160,11 @@ fn export_bundle_impl(
                 while let Some(r) = rows.next()? {
                     ins_meta.execute(params![row_str(r, 0)?, row_str(r, 1)?])?;
                 }
-                let mode = if slice_spec.is_some() { "slice" } else { "full" };
+                let mode = if slice_spec.is_some() {
+                    "slice"
+                } else {
+                    "full"
+                };
                 tx.execute(
                     "INSERT INTO meta (key, value) VALUES ('export_mode', ?1)
                      ON CONFLICT(key) DO UPDATE SET value = ?1",
@@ -1234,5 +1237,3 @@ fn slice_to_32(s: &[u8], name: &str) -> Result<[u8; 32]> {
     s.try_into()
         .map_err(|_| DdpError::Layer1(format!("{name} must be 32 bytes, got {}", s.len())))
 }
-
-

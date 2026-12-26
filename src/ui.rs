@@ -130,7 +130,9 @@ fn read_bounded_line<R: BufRead>(reader: &mut R, max_bytes: usize) -> std::io::R
             if buf.is_empty() {
                 return Ok(BoundedLine::Eof);
             }
-            return Ok(BoundedLine::Line(String::from_utf8_lossy(&buf).into_owned()));
+            return Ok(BoundedLine::Line(
+                String::from_utf8_lossy(&buf).into_owned(),
+            ));
         }
         if let Some(pos) = chunk.iter().position(|&b| b == b'\n') {
             let take = pos + 1;
@@ -140,7 +142,9 @@ fn read_bounded_line<R: BufRead>(reader: &mut R, max_bytes: usize) -> std::io::R
             }
             buf.extend_from_slice(&chunk[..take]);
             reader.consume(take);
-            return Ok(BoundedLine::Line(String::from_utf8_lossy(&buf).into_owned()));
+            return Ok(BoundedLine::Line(
+                String::from_utf8_lossy(&buf).into_owned(),
+            ));
         }
         if buf.len() + chunk.len() > max_bytes {
             let len = chunk.len();
@@ -179,7 +183,7 @@ fn handle_connection(mut stream: TcpStream, cfg: &UiConfig) -> Result<()> {
         }
         BoundedLine::Line(l) => l,
     };
-    let parts: Vec<&str> = req_line.trim().split_whitespace().collect();
+    let parts: Vec<&str> = req_line.split_whitespace().collect();
     if parts.len() < 2 {
         return Ok(());
     }
@@ -262,7 +266,10 @@ fn handle_connection(mut stream: TcpStream, cfg: &UiConfig) -> Result<()> {
             format!("http://localhost:{}", cfg.port),
             format!("http://[::1]:{}", cfg.port),
         ];
-        if !allowed_origins.iter().any(|o| o.eq_ignore_ascii_case(origin)) {
+        if !allowed_origins
+            .iter()
+            .any(|o| o.eq_ignore_ascii_case(origin))
+        {
             write_response_with_headers(
                 &mut stream,
                 "403 Forbidden",
@@ -277,19 +284,27 @@ fn handle_connection(mut stream: TcpStream, cfg: &UiConfig) -> Result<()> {
     match (method, path) {
         ("GET", "/") => {
             let html = render_index_html(cfg);
-            write_response(&mut stream, "200 OK", "text/html; charset=utf-8", html.as_bytes())?;
+            write_response(
+                &mut stream,
+                "200 OK",
+                "text/html; charset=utf-8",
+                html.as_bytes(),
+            )?;
         }
-        ("GET", "/api/graph") => {
-            match build_graph_bytes_cached(cfg) {
-                Ok(body) => {
-                    write_response(&mut stream, "200 OK", "application/json", &body)?;
-                }
-                Err(e) => {
-                    let body = serde_json::to_vec(&json!({ "error": e.to_string() })).unwrap();
-                    write_response(&mut stream, "500 Internal Server Error", "application/json", &body)?;
-                }
+        ("GET", "/api/graph") => match build_graph_bytes_cached(cfg) {
+            Ok(body) => {
+                write_response(&mut stream, "200 OK", "application/json", &body)?;
             }
-        }
+            Err(e) => {
+                let body = serde_json::to_vec(&json!({ "error": e.to_string() })).unwrap();
+                write_response(
+                    &mut stream,
+                    "500 Internal Server Error",
+                    "application/json",
+                    &body,
+                )?;
+            }
+        },
         ("GET", p) if p.starts_with("/api/blob/") => {
             let raw_hex = &p["/api/blob/".len()..];
             handle_blob_request(&mut stream, cfg, raw_hex)?;
@@ -333,7 +348,8 @@ fn handle_connection(mut stream: TcpStream, cfg: &UiConfig) -> Result<()> {
                     idle_ticks += 1;
                     if idle_ticks >= 10 {
                         idle_ticks = 0;
-                        if stream.write_all(b": keepalive\n\n").is_err() || stream.flush().is_err() {
+                        if stream.write_all(b": keepalive\n\n").is_err() || stream.flush().is_err()
+                        {
                             break;
                         }
                     }
@@ -341,14 +357,24 @@ fn handle_connection(mut stream: TcpStream, cfg: &UiConfig) -> Result<()> {
                 std::thread::sleep(Duration::from_millis(500));
             }
         }
-        ("POST", "/api/approve") | ("POST", "/api/approve/prepare") | ("POST", "/api/approve/apply-sig") => {
-            let Some(req_json) = verify_mutation_csrf_and_read_json(&mut stream, &mut reader, &headers, cfg)? else {
+        ("POST", "/api/approve")
+        | ("POST", "/api/approve/prepare")
+        | ("POST", "/api/approve/apply-sig") => {
+            let Some(req_json) =
+                verify_mutation_csrf_and_read_json(&mut stream, &mut reader, &headers, cfg)?
+            else {
                 return Ok(());
             };
             if path == "/api/approve/prepare" {
                 let scope = req_json.get("scope").and_then(|v| v.as_str());
-                let decision = req_json.get("decision").and_then(|v| v.as_str()).unwrap_or("");
-                let note = req_json.get("note").and_then(|v| v.as_str()).filter(|s| !s.is_empty());
+                let decision = req_json
+                    .get("decision")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("");
+                let note = req_json
+                    .get("note")
+                    .and_then(|v| v.as_str())
+                    .filter(|s| !s.is_empty());
                 match crate::ops::prepare_gate_approval(&cfg.target_path, scope, decision, note) {
                     Ok(prep) => write_response(
                         &mut stream,
@@ -371,26 +397,37 @@ fn handle_connection(mut stream: TcpStream, cfg: &UiConfig) -> Result<()> {
                         &mut stream,
                         "400 Bad Request",
                         "application/json",
-                        &serde_json::to_vec(&json!({ "error": format!("invalid signed approval JSON: {e}") })).unwrap(),
+                        &serde_json::to_vec(
+                            &json!({ "error": format!("invalid signed approval JSON: {e}") }),
+                        )
+                        .unwrap(),
                     )?,
-                    Ok(signed) => match crate::ops::apply_signed_approval(&cfg.target_path, &signed) {
-                        Ok((seq, rh)) => write_response(
-                            &mut stream,
-                            "200 OK",
-                            "application/json",
-                            &serde_json::to_vec(&json!({ "ok": true, "seq": seq, "coord": hex_encode(&rh) })).unwrap(),
-                        )?,
-                        Err(e) => write_response(
-                            &mut stream,
-                            "400 Bad Request",
-                            "application/json",
-                            &serde_json::to_vec(&json!({ "error": e.to_string() })).unwrap(),
-                        )?,
-                    },
+                    Ok(signed) => {
+                        match crate::ops::apply_signed_approval(&cfg.target_path, &signed) {
+                            Ok((seq, rh)) => write_response(
+                                &mut stream,
+                                "200 OK",
+                                "application/json",
+                                &serde_json::to_vec(
+                                    &json!({ "ok": true, "seq": seq, "coord": hex_encode(&rh) }),
+                                )
+                                .unwrap(),
+                            )?,
+                            Err(e) => write_response(
+                                &mut stream,
+                                "400 Bad Request",
+                                "application/json",
+                                &serde_json::to_vec(&json!({ "error": e.to_string() })).unwrap(),
+                            )?,
+                        }
+                    }
                 }
             } else {
                 let scope = req_json.get("scope").and_then(|v| v.as_str()).unwrap_or("");
-                let decision = req_json.get("decision").and_then(|v| v.as_str()).unwrap_or("");
+                let decision = req_json
+                    .get("decision")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("");
                 let note = req_json
                     .get("note")
                     .and_then(|v| v.as_str())
@@ -486,11 +523,19 @@ fn verify_mutation_csrf_and_read_json<R: BufRead>(
         format!("http://localhost:{}", cfg.port),
         format!("http://[::1]:{}", cfg.port),
     ];
-    let sec_fetch = headers.get("sec-fetch-site").map(|s| s.as_str()).unwrap_or("");
-    let ctype = headers.get("content-type").map(|s| s.as_str()).unwrap_or("");
+    let sec_fetch = headers
+        .get("sec-fetch-site")
+        .map(|s| s.as_str())
+        .unwrap_or("");
+    let ctype = headers
+        .get("content-type")
+        .map(|s| s.as_str())
+        .unwrap_or("");
     let token = headers.get("x-ddp-token").map(|s| s.as_str()).unwrap_or("");
 
-    if !allowed_origins.iter().any(|o| o.eq_ignore_ascii_case(origin))
+    if !allowed_origins
+        .iter()
+        .any(|o| o.eq_ignore_ascii_case(origin))
         || sec_fetch != "same-origin"
         || !ctype.starts_with("application/json")
         || token != cfg.csrf_token
@@ -530,7 +575,9 @@ fn verify_mutation_csrf_and_read_json<R: BufRead>(
     };
     let mut body_buf = vec![0u8; content_len];
     reader.read_exact(&mut body_buf)?;
-    Ok(Some(serde_json::from_slice(&body_buf).unwrap_or(Value::Null)))
+    Ok(Some(
+        serde_json::from_slice(&body_buf).unwrap_or(Value::Null),
+    ))
 }
 
 const MAX_BLOB_TEXT_PREVIEW_BYTES: usize = 2 * 1024 * 1024;
@@ -570,7 +617,11 @@ fn sniff_raster_image_mime(bytes: &[u8]) -> Option<&'static str> {
 
 fn looks_like_markup_or_script(text: &str) -> bool {
     let trimmed = text.trim_start_matches('\u{feff}').trim_start();
-    let lower_prefix: String = trimmed.chars().take(64).collect::<String>().to_ascii_lowercase();
+    let lower_prefix: String = trimmed
+        .chars()
+        .take(64)
+        .collect::<String>()
+        .to_ascii_lowercase();
     lower_prefix.starts_with("<!doctype html")
         || lower_prefix.starts_with("<html")
         || lower_prefix.starts_with("<svg")
@@ -583,9 +634,7 @@ fn sniff_safe_content_type(bytes: &[u8]) -> (&'static str, bool) {
         return (img_mime, true);
     }
     if let Ok(text) = std::str::from_utf8(bytes) {
-        if !looks_like_markup_or_script(text)
-            && serde_json::from_str::<Value>(text).is_ok()
-        {
+        if !looks_like_markup_or_script(text) && serde_json::from_str::<Value>(text).is_ok() {
             return ("application/json", false);
         }
         return ("text/plain; charset=utf-8", false);
@@ -829,7 +878,8 @@ fn build_graph_bytes_cached(cfg: &UiConfig) -> Result<Vec<u8>> {
     } else {
         crate::ops::detect_human_key_mode(&cfg.target_path)
     };
-    let human_key_encrypted = is_human_key_encrypted(&cfg.target_path, cfg.is_runtime, cfg.read_only);
+    let human_key_encrypted =
+        is_human_key_encrypted(&cfg.target_path, cfg.is_runtime, cfg.read_only);
 
     // Fast path: exact hit or runtime monotonic forward delta
     if let Some((db_seq, db_hash)) = head_opt {
@@ -843,17 +893,15 @@ fn build_graph_bytes_cached(cfg: &UiConfig) -> Result<Vec<u8>> {
                 {
                     return Ok(cached.json_bytes.clone());
                 }
-                if cfg.is_runtime
-                    && cached.chain_id == chain_id
-                    && db_seq > cached.head_seq
-                {
+                if cfg.is_runtime && cached.chain_id == chain_id && db_seq > cached.head_seq {
                     let delta = load_records_after(&conn, cached.head_seq)?;
                     let reg = crate::ops::project_registry_with_extra(
                         Some(&cfg.target_path),
                         cfg.rules_dir.as_deref(),
                     );
                     if !delta.is_empty()
-                        && verify_delta_records_l1(cached.head_seq + 1, cached.head_hash, &delta).is_ok()
+                        && verify_delta_records_l1(cached.head_seq + 1, cached.head_hash, &delta)
+                            .is_ok()
                         && delta.last().map(|r| (r.seq, r.record_hash)) == Some((db_seq, db_hash))
                         && crate::layer3::replay_records_into_state(
                             &mut cached.state,
@@ -868,7 +916,8 @@ fn build_graph_bytes_cached(cfg: &UiConfig) -> Result<Vec<u8>> {
                         let mut ok_nodes = true;
                         let mut new_nodes = Vec::with_capacity(delta.len());
                         for rec in &delta {
-                            match build_graph_node(rec, &cached.state, &conn, blobs_dir.as_deref()) {
+                            match build_graph_node(rec, &cached.state, &conn, blobs_dir.as_deref())
+                            {
                                 Ok(n) => new_nodes.push(n),
                                 Err(_) => {
                                     ok_nodes = false;

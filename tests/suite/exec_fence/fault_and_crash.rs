@@ -9,7 +9,7 @@ use rusqlite::{params, Connection, OpenFlags};
 use serde_json::{json, Value};
 
 use ddp::executor::{execute_controlled, list_fences, ExecRequest, OutputPolicy};
-use ddp::layer1::{export_delivery_bundle};
+use ddp::layer1::export_delivery_bundle;
 use ddp::mcp::dispatch_tool;
 use ddp::ops::{load_verified_runtime_state, start_project, verify_target_path};
 use ddp::unpack::{unpack_bundle, UnpackScope};
@@ -20,8 +20,15 @@ fn obs_b1_bundle_tamper_and_sidecar_fault_injection() {
     let root = dir.path();
     fs::write(root.join("in.txt"), b"hello").unwrap();
 
-    start_project(root, &["in.txt".to_string()], &["ooda".to_string()], "default", None, None)
-        .unwrap();
+    start_project(
+        root,
+        &["in.txt".to_string()],
+        &["ooda".to_string()],
+        "default",
+        None,
+        None,
+    )
+    .unwrap();
 
     let bundle = root.join("delivery.ddp");
     export_delivery_bundle(root, &bundle).unwrap();
@@ -30,16 +37,28 @@ fn obs_b1_bundle_tamper_and_sidecar_fault_injection() {
     // 1. Sidecar -wal file next to offline bundle MUST be rejected by both verify and unpack
     let wal_sidecar = root.join("delivery.ddp-wal");
     fs::write(&wal_sidecar, b"fake wal").unwrap();
-    let err = verify_target_path(&bundle, None, None).unwrap_err(); assert!(err.to_string().contains("-wal"), "expected explicit -wal sidecar refusal, got: {err}");
-    assert!(unpack_bundle(&bundle, &root.join("out_wal"), UnpackScope::AllRecords, false).is_err());
+    let err = verify_target_path(&bundle, None, None).unwrap_err();
+    assert!(
+        err.to_string().contains("-wal"),
+        "expected explicit -wal sidecar refusal, got: {err}"
+    );
+    assert!(unpack_bundle(
+        &bundle,
+        &root.join("out_wal"),
+        UnpackScope::AllRecords,
+        false
+    )
+    .is_err());
     fs::remove_file(&wal_sidecar).unwrap();
 
     // 2. Injecting a `fence` table into offline bundle MUST be rejected
     let bundle_fence = root.join("delivery_fence.ddp");
     fs::copy(&bundle, &bundle_fence).unwrap();
     {
-        let c = Connection::open_with_flags(&bundle_fence, OpenFlags::SQLITE_OPEN_READ_WRITE).unwrap();
-        c.execute("CREATE TABLE fence (intent_id TEXT PRIMARY KEY)", []).unwrap();
+        let c =
+            Connection::open_with_flags(&bundle_fence, OpenFlags::SQLITE_OPEN_READ_WRITE).unwrap();
+        c.execute("CREATE TABLE fence (intent_id TEXT PRIMARY KEY)", [])
+            .unwrap();
     }
     assert!(verify_target_path(&bundle_fence, None, None).is_err());
 
@@ -47,12 +66,14 @@ fn obs_b1_bundle_tamper_and_sidecar_fault_injection() {
     let bundle_sig = root.join("delivery_sig.ddp");
     fs::copy(&bundle, &bundle_sig).unwrap();
     {
-        let c = Connection::open_with_flags(&bundle_sig, OpenFlags::SQLITE_OPEN_READ_WRITE).unwrap();
+        let c =
+            Connection::open_with_flags(&bundle_sig, OpenFlags::SQLITE_OPEN_READ_WRITE).unwrap();
         let mut sig: Vec<u8> = c
             .query_row("SELECT sig FROM records WHERE seq = 2", [], |r| r.get(0))
             .unwrap();
         sig[0] ^= 0x01;
-        c.execute("UPDATE records SET sig = ?1 WHERE seq = 2", params![sig]).unwrap();
+        c.execute("UPDATE records SET sig = ?1 WHERE seq = 2", params![sig])
+            .unwrap();
     }
     assert!(verify_target_path(&bundle_sig, None, None).is_err());
 
@@ -60,9 +81,13 @@ fn obs_b1_bundle_tamper_and_sidecar_fault_injection() {
     let bundle_cid = root.join("delivery_cid.ddp");
     fs::copy(&bundle, &bundle_cid).unwrap();
     {
-        let c = Connection::open_with_flags(&bundle_cid, OpenFlags::SQLITE_OPEN_READ_WRITE).unwrap();
-        c.execute("UPDATE meta SET value = 'tampered-chain-id' WHERE key = 'chain_id'", [])
-            .unwrap();
+        let c =
+            Connection::open_with_flags(&bundle_cid, OpenFlags::SQLITE_OPEN_READ_WRITE).unwrap();
+        c.execute(
+            "UPDATE meta SET value = 'tampered-chain-id' WHERE key = 'chain_id'",
+            [],
+        )
+        .unwrap();
     }
     assert!(verify_target_path(&bundle_cid, None, None).is_err());
 }
@@ -188,7 +213,11 @@ fn obs_b2_executor_timeout_killpg_pre_spawn_resolve_and_post_spawn_uncertain() {
             ExecRequest {
                 scope: scope_h,
                 predecessors: vec![in_h, d_h],
-                argv: vec!["sh".into(), "-c".into(), "sleep 1; echo ok > done.txt".into()],
+                argv: vec![
+                    "sh".into(),
+                    "-c".into(),
+                    "sleep 1; echo ok > done.txt".into(),
+                ],
                 inputs: vec![(in_h, "in.txt".into())],
                 outputs: OutputPolicy::ObservedDiff,
                 env_profile: None,
@@ -207,21 +236,24 @@ fn obs_b2_executor_timeout_killpg_pre_spawn_resolve_and_post_spawn_uncertain() {
         ExecRequest {
             scope: scope_h,
             predecessors: vec![in_h, d_h],
-            argv: vec!["sh".into(), "-c".into(), "sleep 1; echo ok > done.txt".into()],
+            argv: vec![
+                "sh".into(),
+                "-c".into(),
+                "sleep 1; echo ok > done.txt".into(),
+            ],
             inputs: vec![(in_h, "in.txt".into())],
             outputs: OutputPolicy::ObservedDiff,
             env_profile: None,
             env_vars: Default::default(),
             timeout_sec: 10,
             net_isolated: false,
-                idempotency_key: Some("concurrent-same-key".into()),
+            idempotency_key: Some("concurrent-same-key".into()),
         },
     );
     assert!(racing.is_err(), "concurrent same idempotency_key must fail");
     assert_eq!(racing.unwrap_err().code(), "FENCE_IN_PROGRESS");
 
     assert!(handle.join().unwrap().is_ok());
-
 }
 
 #[test]
@@ -249,19 +281,46 @@ fn obs_b3_unpack_rejects_open_submit_overwrite_and_dir_collision() {
     let out_open = root.join("out_open");
     let res = unpack_bundle(&bundle, &out_open, UnpackScope::Target(open_scope), false);
     assert!(res.is_err(), "unpacking open submit must be rejected");
-    assert!(!out_open.exists(), "failed unpack must not create output directory");
+    assert!(
+        !out_open.exists(),
+        "failed unpack must not create output directory"
+    );
 
     // 2. Unpack registered item once -> OK; second time without --force -> MUST fail; with --force -> OK
     let out_item = root.join("out_item");
-    unpack_bundle(&bundle, &out_item, UnpackScope::Target(in_seq.clone()), false).unwrap();
-    assert!(unpack_bundle(&bundle, &out_item, UnpackScope::Target(in_seq.clone()), false).is_err());
-    unpack_bundle(&bundle, &out_item, UnpackScope::Target(in_seq.clone()), true).unwrap();
+    unpack_bundle(
+        &bundle,
+        &out_item,
+        UnpackScope::Target(in_seq.clone()),
+        false,
+    )
+    .unwrap();
+    assert!(unpack_bundle(
+        &bundle,
+        &out_item,
+        UnpackScope::Target(in_seq.clone()),
+        false
+    )
+    .is_err());
+    unpack_bundle(
+        &bundle,
+        &out_item,
+        UnpackScope::Target(in_seq.clone()),
+        true,
+    )
+    .unwrap();
 
     // 3. Refusing to overwrite an existing directory even with --force
     let out_dir_collision = root.join("out_dir_col");
     fs::create_dir_all(out_dir_collision.join("in.txt")).unwrap();
     assert!(
-        unpack_bundle(&bundle, &out_dir_collision, UnpackScope::Target(in_seq), true).is_err(),
+        unpack_bundle(
+            &bundle,
+            &out_dir_collision,
+            UnpackScope::Target(in_seq),
+            true
+        )
+        .is_err(),
         "unpack --force must refuse to overwrite an existing directory"
     );
 }
@@ -309,7 +368,10 @@ fn obs_b4_local_cas_blob_materialization_and_external_tamper_prespawn() {
                 |r| r.get(0),
             )
             .unwrap();
-        assert_eq!(storage, "local", "300 KiB file must be stored as local CAS blob");
+        assert_eq!(
+            storage, "local",
+            "300 KiB file must be stored as local CAS blob"
+        );
     }
 
     // 2. Register external pointer via MCP ddp_register
@@ -348,7 +410,10 @@ fn obs_b4_local_cas_blob_materialization_and_external_tamper_prespawn() {
     .unwrap();
     let vo_v: Value = serde_json::from_str(vo[0]["text"].as_str().unwrap()).unwrap();
     assert_eq!(vo_v["validate_only"], true);
-    assert_eq!(load_verified_runtime_state(root).unwrap().1.len(), before_count);
+    assert_eq!(
+        load_verified_runtime_state(root).unwrap().1.len(),
+        before_count
+    );
 
     // Register real decision
     let dec = dispatch_tool(
@@ -389,9 +454,16 @@ fn obs_b4_local_cas_blob_materialization_and_external_tamper_prespawn() {
     );
     let conn = ddp::layer1::open_readonly(&ddp::layer1::chain_db_path(root)).unwrap();
     let resolved_cnt: i64 = conn
-        .query_row("SELECT COUNT(*) FROM fence WHERE state = 'resolved'", [], |r| r.get(0))
+        .query_row(
+            "SELECT COUNT(*) FROM fence WHERE state = 'resolved'",
+            [],
+            |r| r.get(0),
+        )
         .unwrap();
-    assert_eq!(resolved_cnt, 1, "pre-spawn external hash mismatch must resolve fence cleanly");
+    assert_eq!(
+        resolved_cnt, 1,
+        "pre-spawn external hash mismatch must resolve fence cleanly"
+    );
 
     // 4. Export offline bundle: local 300 KiB blob MUST be materialized to inline, verify & unpack exact bytes
     let bundle = root.join("delivery_big.ddp");
@@ -452,7 +524,10 @@ fn obs_linux_netns_isolation_blocks_host_loopback_and_records_witness() {
         "net_isolated child MUST fail to reach host loopback port {host_port}; stdout={}",
         isolated_res.stdout_preview
     );
-    assert!(isolated_res.witness.net_isolated, "witness must record net_isolated=true");
+    assert!(
+        isolated_res.witness.net_isolated,
+        "witness must record net_isolated=true"
+    );
     assert_eq!(isolated_res.witness.tcb_claim, "dev-same-uid");
 
     // 2. Control run with net_isolated = false: reaches host loopback cleanly (proves test is non-vacuous!)
@@ -494,7 +569,15 @@ fn obs_exec_explicit_output_rejects_intermediate_dir_symlink_and_fifo() {
 
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
-    let summary = start_project(root, &[], &[], "default", Some("audit explicit symlink"), None).unwrap();
+    let summary = start_project(
+        root,
+        &[],
+        &[],
+        "default",
+        Some("audit explicit symlink"),
+        None,
+    )
+    .unwrap();
     let scope = ddp::crypto::decode_hex32(&summary.task_scope_hash).unwrap();
 
     // 1. Intermediate directory symlink pointing outside the sandbox MUST fail closed
@@ -550,7 +633,11 @@ fn obs_exec_explicit_output_rejects_intermediate_dir_symlink_and_fifo() {
         ExecRequest {
             scope,
             predecessors: vec![],
-            argv: vec!["sh".into(), "-c".into(), "mkdir -p sub && echo safe > sub/ok.txt".into()],
+            argv: vec![
+                "sh".into(),
+                "-c".into(),
+                "mkdir -p sub && echo safe > sub/ok.txt".into(),
+            ],
             inputs: vec![],
             outputs: OutputPolicy::Explicit(vec![
                 "sub/ok.txt".into(),
@@ -565,5 +652,8 @@ fn obs_exec_explicit_output_rejects_intermediate_dir_symlink_and_fifo() {
     )
     .expect("legitimate explicit output should succeed");
     assert!(ok.registered_seqs.iter().any(|(_, n)| n == "sub/ok.txt"));
-    assert!(!ok.registered_seqs.iter().any(|(_, n)| n == "sub/optional_missing.txt"));
+    assert!(!ok
+        .registered_seqs
+        .iter()
+        .any(|(_, n)| n == "sub/optional_missing.txt"));
 }

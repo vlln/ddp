@@ -54,7 +54,8 @@ pub fn export_causal_slice(
 
     // Parse all record ops once and build Spec 01 §3.2 dependency indices
     let mut ops_by_seq: HashMap<i64, ParsedOp> = HashMap::with_capacity(records.len());
-    let mut rec_by_seq: HashMap<i64, &crate::layer1::RecordRow> = HashMap::with_capacity(records.len());
+    let mut rec_by_seq: HashMap<i64, &crate::layer1::RecordRow> =
+        HashMap::with_capacity(records.len());
     let mut hash_to_seq: HashMap<Hash32, i64> = HashMap::with_capacity(records.len());
 
     // Rule 3: first submit introducing pk into roles, and all environment introductions
@@ -113,7 +114,8 @@ pub fn export_causal_slice(
                     idempotency_key,
                     ..
                 } => {
-                    let is_env_role = meta.get("to_role").and_then(|v| v.as_str()) == Some("environment");
+                    let is_env_role =
+                        meta.get("to_role").and_then(|v| v.as_str()) == Some("environment");
                     if !first_intro_of_pk.contains_key(to) {
                         first_intro_of_pk.insert(*to, rec.seq);
                         if is_env_role {
@@ -357,8 +359,13 @@ pub fn export_causal_slice(
         }
     }
 
-    let (kept_records, spine_records) =
-        export_sliced_bundle(project_root, output_path, &keep_seqs, &keep_blob_hashes, &target_hashes)?;
+    let (kept_records, spine_records) = export_sliced_bundle(
+        project_root,
+        output_path,
+        &keep_seqs,
+        &keep_blob_hashes,
+        &target_hashes,
+    )?;
 
     Ok(SliceExportReport {
         export_mode: "slice".into(),
