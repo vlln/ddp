@@ -4,6 +4,24 @@ All notable changes to DDP are documented in this file. Format follows [Keep a C
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-25
+
+### Added
+- **Zero-Trust Off-Host Human Approval**: `ddp approve --prepare | ddp approve --sign - --key <human.key> | ddp approve --apply-sig -` and an offline-signing modal in `ddp ui`, allowing compute nodes to store only `human.pub` (`ddp doctor` reports `offline-external`) while keeping `human.key` strictly off-host.
+- **Native Zero-Dependency Hook Binary**: `ddp hook claude|gemini|deny-gate` replaces the legacy `.ddp/hooks/deny-gate.sh` shell script; `ddp init` auto-detects project agents (`.claude`, `.gemini`, `.codex`, `.cursor`) and migrates legacy shell hooks cleanly.
+- **Pure Layer 3a `code-audit` Plugin**: Declarative audit-workflow plugin under `plugins/code-audit/` with zero kernel modifications.
+- **Formal Guarantees & Trace Checking**: `docs/06-formal-guarantees.md` unbounded structural induction proofs, TLA+ / TLC specifications (`formal/DDPLayer2Slice.tla`, `formal/DDPFenceCrash.tla`), randomized property test suite (`tests/prop_causal_slice_and_l2.rs`), Rust-to-TLC trace checker (`scripts/trace-check.py`), and `scripts/release-check.py` positive-invariant gate.
+- **UI Verification & Ephemeral Port**: `ddp ui --port 0` auto-selects an available localhost port and prints the bound URL; top header displays live L1/L2/L3 verification status and slice badge.
+
+### Changed
+- **Agent-First Revision Discipline & Default Unpack**: Managed `SKILL.md` guides multi-round revision and clean final delivery; `ddp unpack` defaults to unpacking target artifacts cleanly without noisy internal logs.
+- **CLI Help & Flag Validation**: Complete `--help` documentation across all 13 subcommands with mutual-exclusion flag checks, aligned with `docs/05-harness-cli-mcp-ui.md`.
+- **UI/UX Two-Round Polish (`assets/ui.html`)**: Calm graphite audit palette, fixed-width Compare A/B diff table (`Changes only` toggle + `A`/`B` DAG tags), wider collision-free SVG DAG nodes (`168px`) with basename-preserving truncation, WCAG 2.1 contrast improvements, SSE preview/scroll preservation, monotonic request race guards, non-blocking `#uiBanner` alerts, 2-step inline unencrypted approval confirmation, `Hide logs` filter, and keyboard/ARIA accessibility.
+- **Repository & Test Organization**: Extracted `harness.rs`, `slice.rs`, and `assets/ui.html`; grouped integration tests by domain under `tests/suite/`.
+
+### Fixed
+- Resolved 7 causal-slice, MCP pagination/image-mode, harness manifest sanitization, and sliced-bundle UI read-only defects (with locked regression observers).
+
 ## [0.2.1] - 2026-12-25
 
 ### Added
