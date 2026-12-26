@@ -4,6 +4,23 @@ All notable changes to DDP are documented in this file. Format follows [Keep a C
 
 ## [Unreleased]
 
+## [0.2.3] - 2026-12-25
+
+### Security
+- **Block Intermediate Directory-Symlink & FIFO Escapes in `ddp exec`**: Replaced `symlink_metadata` + `File::open` output ingestion with component-wise `open_sandbox_output_nofollow` (`openat` with `O_DIRECTORY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC` and `fstat` `is_file()` + `nlink == 1` checks) across both `OutputPolicy::Explicit` and `OutputPolicy::ObservedDiff`, closing host-file exfiltration via intermediate directory symlinks and FIFO hangs (`open_workspace_file_nofollow` also hardened with `O_NONBLOCK`).
+- **Validate Local UI Approval Decisions**: `POST /api/approve` now strictly enforces `decision ∈ {"approved", "rejected"}` (rejecting invalid strings with `400`) and validates/persists optional `note` in `meta.note`.
+
+### Added
+- **Linux Unprivileged Network-Namespace Isolation**: Added `--net-isolated` on `ddp exec`, `DDP_EXEC_NET_ISOLATED=1|true`, MCP `ddp_exec(..., net_isolated?)`, `ExecWitness.net_isolated`, fail-closed `CLONE_NEWUSER | CLONE_NEWNET` in `pre_exec`, and `userns_netns_supported` probe in `ddp doctor` (keeping `tcb_claim: "dev-same-uid"` honest under same-UID execution).
+- **Offline UI Bundle External-Checker Verification**: Added `--rules-dir <dir>` on `ddp ui` (`serve_ui_with_rules`) with fail-closed verification when external checkers are missing.
+
+### Performance
+- **Linear-Time Chain Replay ($O(N^2) \to O(N)$)**: Eliminated per-record `StateView::clone()` in `replay_and_verify_l2_l3` via zero-clone `validate_and_apply_layer2_with_hook` and indexed `child_delivered_by_parent` in $O(1)$, accelerating 1,002-record `verify` by **3.75×** (252.3 ms → 67.2 ms), `ui_graph` by **3.41×** (310.6 ms → 91.0 ms), and `append` tail latency by **6.18×** (516.9 ms → 83.6 ms).
+
+### Fixed
+- Defaulted `ddp export [ROOT]` to `.`, fixed stray backticks and added Human Gate predecessor guidance in managed `SKILL.md`, clarified `ddp start --checker` help not to pass `execution`, and documented `--input` genesis registration in `plugins/code-audit/SKILL.md`.
+
+
 ## [0.2.2] - 2026-12-25
 
 ### Added
