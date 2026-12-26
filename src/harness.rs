@@ -25,6 +25,8 @@ pub(crate) fn detect_default_agent(cwd: &Path) -> &'static str {
         "codex"
     } else if cwd.join(".cursor").exists() {
         "cursor"
+    } else if cwd.join(".pi").exists() {
+        "pi"
     } else {
         "claude-code"
     }
@@ -337,6 +339,109 @@ pub(crate) fn run_init(
                     return Err(e);
                 }
                 println!("Initialized DDP for Gemini CLI (project={project_name}, hard_hook capable, strict={strict})");
+            }
+        }
+        "pi" | "pi-coding-agent" => {
+            let is_global = global && !project;
+            let mcp_path = if is_global {
+                base_dir.join(".pi").join("agent").join("mcp.json")
+            } else {
+                base_dir.join(".pi").join("mcp.json")
+            };
+            let md_path = base_dir.join("AGENTS.md");
+            let skill_path = if is_global {
+                base_dir
+                    .join(".pi")
+                    .join("agent")
+                    .join("skills")
+                    .join("ddp")
+                    .join("SKILL.md")
+            } else {
+                base_dir
+                    .join(".pi")
+                    .join("skills")
+                    .join("ddp")
+                    .join("SKILL.md")
+            };
+            let pi_mcp_snippet = json!({
+                "mcpServers": {
+                    "ddp": {
+                        "command": "ddp",
+                        "args": ["mcp", "serve"],
+                        "exposure": "direct"
+                    }
+                }
+            });
+            if dry_run {
+                if uninstall {
+                    println!(
+                        "[dry-run] would remove mcpServers.ddp from {}",
+                        mcp_path.display()
+                    );
+                    println!(
+                        "[dry-run] would remove DDP managed block from {}",
+                        md_path.display()
+                    );
+                    println!(
+                        "[dry-run] would remove SKILL.md at {}",
+                        skill_path.display()
+                    );
+                } else {
+                    println!("[dry-run] project: {project_name}");
+                    println!(
+                        "[dry-run] would merge into {}:\n{}",
+                        mcp_path.display(),
+                        serde_json::to_string_pretty(&pi_mcp_snippet).unwrap()
+                    );
+                    println!(
+                        "[dry-run] would upsert managed block in {}:\n{}",
+                        md_path.display(),
+                        managed_md.trim_end()
+                    );
+                    println!(
+                        "[dry-run] would write SKILL.md to {} ({} bytes)",
+                        skill_path.display(),
+                        skill_md.len()
+                    );
+                    if strict {
+                        println!("[dry-run] note: pi uses soft_rule_only (strict_unsupported); no hard hook will be registered");
+                    }
+                }
+                return Ok(());
+            }
+            if uninstall {
+                remove_mcp_ddp_entry(&mcp_path)?;
+                remove_managed_block(&base_dir, &md_path)?;
+                remove_managed_file(&base_dir, &skill_path)?;
+                println!(
+                    "Uninstalled DDP config, SKILL.md, and managed block from {} and {}",
+                    mcp_path.display(),
+                    md_path.display()
+                );
+            } else {
+                let md_backup = FileSnapshot::capture(&md_path);
+                let md_bak_path = PathBuf::from(format!("{}.bak", md_path.display()));
+                let md_bak_backup = FileSnapshot::capture(&md_bak_path);
+                let manifest_backup = FileSnapshot::capture(&manifest_path(&base_dir));
+                upsert_managed_block(&base_dir, &md_path, &managed_md, force)?;
+                let step_res: Result<()> = (|| {
+                    merge_json_file(&mcp_path, &pi_mcp_snippet)?;
+                    write_managed_file(&base_dir, &skill_path, skill_md.as_bytes(), 0o644)?;
+                    Ok(())
+                })();
+                if let Err(e) = step_res {
+                    let _ = md_backup.restore(&md_path);
+                    let _ = md_bak_backup.restore(&md_bak_path);
+                    let _ = manifest_backup.restore(&manifest_path(&base_dir));
+                    return Err(e);
+                }
+                if strict {
+                    eprintln!("Note: Pi does not expose a native pre-tool hard hook yet (soft_rule_only, strict_unsupported).");
+                }
+                println!("Initialized DDP for Pi (project={project_name}, mcp={}, soft_rule_only)", mcp_path.display());
+                if !is_global {
+                    println!("Tip: start `pi` in this directory and trust the project so .pi/mcp.json is loaded.");
+                }
             }
         }
         other => {

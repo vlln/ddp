@@ -16,7 +16,7 @@ use crate::executor::{
 use crate::layer1::{chain_db_path, export_delivery_bundle, VerifyMode};
 use crate::ops::{
     append_record_locked, detect_human_key_mode, export_causal_slice, find_project_root,
-    load_role_key, load_verified_runtime_state, start_project_with_keychain,
+    load_role_key, load_verified_runtime_state, start_project_with_custody, HumanKeyCustody,
     verify_target_path_with_rules,
 };
 use crate::path_safety::{try_ficlone, try_macos_fclonefileat, verify_ddp_dir_no_symlinks};
@@ -43,7 +43,7 @@ pub(crate) enum Commands {
         /// Install into the current project directory (default).
         #[arg(long = "project", conflicts_with = "global")]
         project: bool,
-        /// Target agent (claude, gemini, codex, cursor). Auto-detected when omitted.
+        /// Target agent (claude, gemini, codex, cursor, pi). Auto-detected when omitted.
         #[arg(long = "agent")]
         agent: Option<String>,
         /// Enable strict Deny Gate hook (`ddp hook <agent>`) and strict delivery guard.
@@ -296,10 +296,13 @@ pub(crate) enum Commands {
 
 #[derive(Subcommand)]
 pub(crate) enum KeychainCmd {
-    /// Report Keychain availability, item presence, and consistency with human.pub.
+    /// Report Keychain availability and metadata (checks human.pub consistency only with --verify-key).
     Status {
         #[arg(long = "project", default_value = ".")]
         project: PathBuf,
+        /// Read private key material from Keychain to verify it matches human.pub (may trigger OS prompt).
+        #[arg(long = "verify-key")]
+        verify_key: bool,
     },
     /// Move an existing file-backed human key into OS Keychain (removes human.key by default).
     Import {
@@ -379,14 +382,20 @@ pub fn run_cli() -> Result<()> {
             passphrase,
             keychain,
         } => {
-            let summary = start_project_with_keychain(
+            let custody = if keychain {
+                HumanKeyCustody::Keychain
+            } else {
+                HumanKeyCustody::File {
+                    passphrase: passphrase.as_deref(),
+                }
+            };
+            let summary = start_project_with_custody(
                 &cwd,
                 &inputs,
                 &checkers,
                 &env,
                 instructions.as_deref(),
-                passphrase.as_deref(),
-                keychain,
+                custody,
             )?;
             println!(
                 "{}",
@@ -790,7 +799,7 @@ pub fn run_cli() -> Result<()> {
             let ficlone_supported = probe_ficlone(&root);
             let cow_clone_supported = ficlone_supported || probe_macos_clonefile(&root);
             let (manifest_status, drifted_paths) = crate::harness::probe_manifest_drift(&root);
-            let (sandbox_info, _legacy_sandbox) = probe_linux_sandbox();
+            let (sandbox_info, _legacy_sandbox) = probe_platform_sandbox();
             let checker_sandbox = crate::layer3::probe_checker_sandbox_level();
             let human_key_mode = detect_human_key_mode(&root);
             let userns_netns_supported = crate::executor::probe_linux_netns_isolation();
@@ -833,7 +842,7 @@ pub fn run_cli() -> Result<()> {
                 "bad_key_files": bad_key_files,
                 "human_key_mode": human_key_mode,
                 "keychain_available": crate::keychain::available(),
-                "keychain_human_present": human_key_mode == "keychain"
+                "keychain_human_present": crate::keychain::marker_service(&root).is_some()
                     && crate::keychain::contains_human_key(&root),
                 "chain_started": chain_present,
                 "ficlone_supported": ficlone_supported,
@@ -884,20 +893,27 @@ pub fn run_cli() -> Result<()> {
             })
         }
         Commands::Keychain { action } => match action {
-            KeychainCmd::Status { project } => {
+            KeychainCmd::Status {
+                project,
+                verify_key,
+            } => {
                 let proj = fs::canonicalize(&project).unwrap_or(project);
                 let present = crate::keychain::contains_human_key(&proj);
-                let loaded = if present {
-                    crate::keychain::load_human_key(&proj)
+                let (pub_matches, load_error) = if present && verify_key {
+                    match crate::keychain::load_human_key(&proj) {
+                        Ok(Some(sk)) => {
+                            let expected = hex_encode(sk.verifying_key().as_bytes());
+                            let ok = fs::read_to_string(proj.join(".ddp/keys/human.pub"))
+                                .map(|s| s.trim() == expected)
+                                .unwrap_or(false);
+                            (Some(ok), None)
+                        }
+                        Ok(None) => (None, None),
+                        Err(e) => (None, Some(e.to_string())),
+                    }
                 } else {
-                    Ok(None)
+                    (None, None)
                 };
-                let pub_matches = loaded.as_ref().ok().and_then(|opt| opt.as_ref()).map(|sk| {
-                    let expected = hex_encode(sk.verifying_key().as_bytes());
-                    fs::read_to_string(proj.join(".ddp/keys/human.pub"))
-                        .map(|s| s.trim() == expected)
-                        .unwrap_or(false)
-                });
                 println!(
                     "{}",
                     serde_json::to_string_pretty(&json!({
@@ -906,7 +922,7 @@ pub fn run_cli() -> Result<()> {
                         "service": crate::keychain::service_for_project(&proj),
                         "keychain_human_present": present,
                         "human_pub_matches": pub_matches,
-                        "keychain_load_error": loaded.as_ref().err().map(|e| e.to_string()),
+                        "keychain_load_error": load_error,
                         "human_key_mode": detect_human_key_mode(&proj),
                     }))
                     .unwrap()
@@ -938,10 +954,18 @@ pub fn run_cli() -> Result<()> {
                         ));
                     }
                 }
+                let existed_before = crate::keychain::contains_human_key(&proj);
                 crate::keychain::save_human_key(&proj, &sk)?;
-                crate::keychain::write_marker(&proj)?;
+                if let Err(e) = crate::keychain::write_marker(&proj) {
+                    if !existed_before {
+                        let _ = crate::keychain::delete_human_key(&proj);
+                    }
+                    return Err(e);
+                }
+                let mut file_removed = false;
                 if !keep_file && key_path.is_file() {
                     fs::remove_file(&key_path)?;
+                    file_removed = true;
                 }
                 println!(
                     "{}",
@@ -949,7 +973,7 @@ pub fn run_cli() -> Result<()> {
                         "ok": true,
                         "service": crate::keychain::service_for_project(&proj),
                         "human_key_mode": detect_human_key_mode(&proj),
-                        "file_removed": !keep_file
+                        "file_removed": file_removed
                     }))
                     .unwrap()
                 );
@@ -1209,7 +1233,7 @@ fn probe_macos_clonefile(root: &Path) -> bool {
 }
 
 #[cfg(target_os = "linux")]
-fn probe_linux_sandbox() -> (Value, String) {
+fn probe_platform_sandbox() -> (Value, String) {
     // PR_GET_NO_NEW_PRIVS = 39
     let nnp_rc = unsafe { libc::prctl(libc::PR_GET_NO_NEW_PRIVS, 0, 0, 0, 0) };
     let no_new_privs_supported = nnp_rc >= 0;
@@ -1245,7 +1269,7 @@ fn probe_linux_sandbox() -> (Value, String) {
 }
 
 #[cfg(not(target_os = "linux"))]
-fn probe_linux_sandbox() -> (Value, String) {
+fn probe_platform_sandbox() -> (Value, String) {
     (
         json!({
             "platform": std::env::consts::OS,
