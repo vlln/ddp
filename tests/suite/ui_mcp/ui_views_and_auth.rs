@@ -582,3 +582,125 @@ fn offhost_human_approval_e2e_adversarial_and_ui_port_zero() {
 
     kill_and_wait(ui);
 }
+
+#[test]
+fn ui_offline_bundle_rules_dir_fail_closed_and_verified() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let root = dir.path();
+
+    // Install external Layer 3b plugin `paper-repro` into .ddp/rules/paper-repro
+    let plugin_src = Path::new(env!("CARGO_MANIFEST_DIR")).join("plugins/paper-repro");
+    let rules_dir = root.join(".ddp/rules");
+    let plugin_dst = rules_dir.join("paper-repro");
+    std::fs::create_dir_all(&plugin_dst).unwrap();
+    for entry in std::fs::read_dir(&plugin_src).unwrap() {
+        let e = entry.unwrap();
+        let dst = plugin_dst.join(e.file_name());
+        std::fs::copy(e.path(), &dst).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = e.metadata().unwrap().permissions().mode();
+            std::fs::set_permissions(&dst, std::fs::Permissions::from_mode(mode & 0o755)).unwrap();
+        }
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&rules_dir, std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::fs::set_permissions(&plugin_dst, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    std::fs::write(root.join("seed.txt"), b"seed input").unwrap();
+    let summary = start_project(
+        root,
+        &["seed.txt".to_string()],
+        &["paper-repro".to_string()],
+        "default",
+        Some("repro test"),
+        None,
+    )
+    .unwrap();
+    let (init_state, _, _) = verify_target_path(root, None, None).unwrap();
+    let seed_hash = *init_state.seq_to_hash.get(&summary.registered_inputs[0].0).unwrap();
+    // Append one register record inside the delegation so external checker replay is triggered
+    let agent_sk = ddp::ops::load_role_key(root, "agent", None).unwrap();
+    let item_bytes = br#"{"targets":["T1"]}"#.to_vec();
+    let item_hash = ddp::crypto::sha256(&item_bytes);
+    let body = serde_json::json!({
+        "op": "register",
+        "scope": summary.task_scope_hash,
+        "kind": "file",
+        "item": {
+            "name": "targets.json",
+            "storage": "inline",
+            "hash": ddp::crypto::hex_encode(&item_hash),
+            "size": item_bytes.len(),
+            "mime": "application/json"
+        }
+    });
+    ddp::ops::append_record_locked(
+        root,
+        &agent_sk,
+        &body,
+        vec![seed_hash],
+        vec![ddp::ops::ExtraBlob::Inline(item_hash, item_bytes)],
+        false,
+        false,
+    )
+    .unwrap();
+
+    // Copy bundle into an isolated directory with NO .ddp/rules so missing --rules-dir MUST fail closed
+    let offline_dir = tempfile::TempDir::new().unwrap();
+    let bundle = offline_dir.path().join("audit_offline.ddp");
+    ddp::layer1::export_delivery_bundle(root, &bundle).unwrap();
+
+    // Helper to spawn `ddp ui` on ephemeral port 0
+    let spawn_ui = |extra_args: &[&str]| -> (std::process::Child, u16) {
+        let mut cmd = Command::new(bin());
+        cmd.current_dir(offline_dir.path())
+            .args(["ui", bundle.to_str().unwrap(), "--port", "0"])
+            .args(extra_args)
+            .env_remove("DDP_RULES_DIR")
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped());
+        let mut child = cmd.spawn().unwrap();
+        let mut reader = std::io::BufReader::new(child.stderr.take().unwrap());
+        let mut line = String::new();
+        std::io::BufRead::read_line(&mut reader, &mut line).unwrap();
+        let marker = "http://127.0.0.1:";
+        let idx = line.find(marker).expect("listening URL in stderr");
+        let port_str: String = line[idx + marker.len()..]
+            .chars()
+            .take_while(|c| c.is_ascii_digit())
+            .collect();
+        let port: u16 = port_str.parse().unwrap();
+        wait_for_port(port);
+        (child, port)
+    };
+
+    // 1. Without --rules-dir (and without DDP_RULES_DIR): must fail-closed (500)
+    let (ui_no_rules, port1) = spawn_ui(&[]);
+    let (hdr1, _body1) = http_raw_bytes(
+        port1,
+        &format!("GET /api/graph HTTP/1.1\r\nHost: 127.0.0.1:{port1}\r\nConnection: close\r\n\r\n"),
+    );
+    kill_and_wait(ui_no_rules);
+    assert!(
+        hdr1.starts_with("HTTP/1.1 500"),
+        "offline bundle with external checker must fail closed without --rules-dir, got: {hdr1}"
+    );
+
+    // 2. With --rules-dir: must verify and return 200 OK with verified=true & read_only=true
+    let (ui_with_rules, port2) = spawn_ui(&["--rules-dir", rules_dir.to_str().unwrap()]);
+    let (hdr2, body2) = http_raw_bytes(
+        port2,
+        &format!("GET /api/graph HTTP/1.1\r\nHost: 127.0.0.1:{port2}\r\nConnection: close\r\n\r\n"),
+    );
+    kill_and_wait(ui_with_rules);
+    assert!(hdr2.starts_with("HTTP/1.1 200 OK"), "graph hdr with --rules-dir: {hdr2}");
+    let graph: Value = serde_json::from_slice(&body2).unwrap();
+    assert_eq!(graph["verified"], true);
+    assert_eq!(graph["read_only"], true);
+    assert_eq!(graph["export_mode"], "full");
+}

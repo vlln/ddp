@@ -173,6 +173,9 @@ pub enum Commands {
         /// Disable human approval endpoints even when opening a live project.
         #[arg(long = "read-only")]
         read_only: bool,
+        /// External Layer 3b checker rules directory for offline bundle verification (or DDP_RULES_DIR).
+        #[arg(long = "rules-dir")]
+        rules_dir: Option<PathBuf>,
     },
     /// Verify full chain (Layer 1 -> Layer 2 -> Layer 3) on an offline bundle or runtime directory.
     Verify {
@@ -561,7 +564,8 @@ pub fn run_cli() -> Result<()> {
             target,
             port,
             read_only,
-        } => crate::ui::serve_ui(&target, port, read_only),
+            rules_dir,
+        } => crate::ui::serve_ui_with_rules(&target, port, read_only, rules_dir.as_deref()),
 
         Commands::Verify {
             target,

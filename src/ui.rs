@@ -14,7 +14,7 @@ use crate::layer1::{
     read_blob_verified,
 };
 use crate::layer2::parse_body_op;
-use crate::ops::{append_record_locked, keys_dir, load_role_key, verify_target_path};
+use crate::ops::{append_record_locked, keys_dir, load_role_key, verify_target_path_with_rules};
 
 struct UiConfig {
     target_path: PathBuf,
@@ -22,10 +22,21 @@ struct UiConfig {
     read_only: bool,
     port: u16,
     csrf_token: String,
+    rules_dir: Option<PathBuf>,
 }
 
 /// Start localhost-only live decision graph HTTP + SSE server per Spec 05 §4.
 pub fn serve_ui(target: &Path, port: u16, force_read_only: bool) -> Result<()> {
+    serve_ui_with_rules(target, port, force_read_only, None)
+}
+
+/// Start localhost-only live decision graph HTTP + SSE server with optional external rules directory.
+pub fn serve_ui_with_rules(
+    target: &Path,
+    port: u16,
+    force_read_only: bool,
+    rules_dir: Option<&Path>,
+) -> Result<()> {
     let is_runtime_dir = target.is_dir() && chain_db_path(target).is_file();
     let db_path = if is_runtime_dir {
         chain_db_path(target)
@@ -65,6 +76,7 @@ pub fn serve_ui(target: &Path, port: u16, force_read_only: bool) -> Result<()> {
         read_only,
         port: actual_port,
         csrf_token,
+        rules_dir: rules_dir.map(|p| p.to_path_buf()),
     });
 
     eprintln!(
@@ -260,7 +272,7 @@ fn handle_connection(mut stream: TcpStream, cfg: &UiConfig) -> Result<()> {
             write_response(&mut stream, "200 OK", "text/html; charset=utf-8", html.as_bytes())?;
         }
         ("GET", "/api/graph") => {
-            match build_graph_json(&cfg.target_path, cfg.is_runtime, cfg.read_only) {
+            match build_graph_json(&cfg.target_path, cfg.is_runtime, cfg.read_only, cfg.rules_dir.as_deref()) {
                 Ok(v) => {
                     let body = serde_json::to_vec(&v).unwrap();
                     write_response(&mut stream, "200 OK", "application/json", &body)?;
@@ -745,8 +757,13 @@ fn handle_blob_request(stream: &mut TcpStream, cfg: &UiConfig, raw_hex: &str) ->
     Ok(())
 }
 
-fn build_graph_json(target: &Path, is_runtime: bool, read_only: bool) -> Result<Value> {
-    let (state, records, _) = verify_target_path(target, None, None)?;
+fn build_graph_json(
+    target: &Path,
+    is_runtime: bool,
+    read_only: bool,
+    rules_dir: Option<&Path>,
+) -> Result<Value> {
+    let (state, records, _) = verify_target_path_with_rules(target, None, None, rules_dir)?;
     let db_path = if target.is_dir() {
         chain_db_path(target)
     } else {
