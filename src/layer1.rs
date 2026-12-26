@@ -1,11 +1,13 @@
 use std::collections::{BTreeMap, HashSet};
 use std::fs::{self, File, OpenOptions};
+use std::io::{Read, Write};
 use std::os::unix::fs::OpenOptionsExt;
 use std::os::unix::io::AsRawFd;
 use std::path::{Path, PathBuf};
 
 use ed25519_dalek::SigningKey;
-use rusqlite::{params, Connection, OpenFlags, OptionalExtension, TransactionBehavior};
+use rusqlite::{params, Connection, DatabaseName, OpenFlags, OptionalExtension, TransactionBehavior};
+use sha2::{Digest, Sha256};
 
 use crate::crypto::{
     build_sign_frame, compute_record_hash, decode_hex32, hex_encode, random_hex16, sha256,
@@ -227,6 +229,150 @@ pub fn read_blob_verified(
         )));
     }
     Ok(bytes)
+}
+
+const SMALL_INLINE_FASTPATH: i64 = 64 * 1024;
+const STREAM_BUF_BYTES: usize = 128 * 1024;
+
+fn stream_reader_verify(
+    mut reader: impl Read,
+    expected_size: i64,
+    expected_hash: &Hash32,
+    mut sink: Option<&mut dyn Write>,
+) -> Result<u64> {
+    let mut hasher = Sha256::new();
+    let mut buf = vec![0u8; STREAM_BUF_BYTES];
+    let mut total: u64 = 0;
+    loop {
+        let n = reader.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        total += n as u64;
+        if total as i64 > expected_size {
+            return Err(DdpError::Layer1(format!(
+                "blob size mismatch for {}: expected {expected_size}, got > {expected_size}",
+                hex_encode(expected_hash)
+            )));
+        }
+        hasher.update(&buf[..n]);
+        if let Some(ref mut w) = sink {
+            w.write_all(&buf[..n])?;
+        }
+    }
+    if total as i64 != expected_size {
+        return Err(DdpError::Layer1(format!(
+            "blob size mismatch for {}: expected {expected_size}, got {total}",
+            hex_encode(expected_hash)
+        )));
+    }
+    let digest: Hash32 = hasher.finalize().into();
+    if digest != *expected_hash {
+        return Err(DdpError::Layer1(format!(
+            "blob SHA-256 mismatch for {}",
+            hex_encode(expected_hash)
+        )));
+    }
+    Ok(total)
+}
+
+/// Verify blob existence, exact byte length, and SHA-256 without loading large inline or local
+/// CAS blobs into memory (constant 128 KiB streaming buffer for blobs > 64 KiB).
+pub(crate) fn verify_blob_exists_and_hash(
+    conn: &Connection,
+    blobs_dir: Option<&Path>,
+    hash: &Hash32,
+) -> Result<u64> {
+    materialize_blob_impl(conn, blobs_dir, hash, None)
+}
+
+/// Stream a verified blob (inline or local CAS) directly into `dst` with constant memory for
+/// blobs > 64 KiB, verifying exact byte length and SHA-256 before returning.
+pub(crate) fn materialize_blob_to_file_verified(
+    conn: &Connection,
+    blobs_dir: Option<&Path>,
+    hash: &Hash32,
+    dst: &mut File,
+) -> Result<u64> {
+    materialize_blob_impl(conn, blobs_dir, hash, Some(dst))
+}
+
+fn materialize_blob_impl(
+    conn: &Connection,
+    blobs_dir: Option<&Path>,
+    hash: &Hash32,
+    mut sink: Option<&mut dyn Write>,
+) -> Result<u64> {
+    let row: Option<(i64, i64, String, Option<Vec<u8>>)> = conn
+        .query_row(
+            "SELECT rowid, size, storage, CASE WHEN storage = 'inline' AND size <= ?2 THEN data ELSE NULL END              FROM blobs WHERE hash = ?1",
+            params![hash.as_slice(), SMALL_INLINE_FASTPATH],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+        )
+        .optional()?;
+    let (rowid, size, storage, data_opt) = row.ok_or_else(|| {
+        DdpError::Layer1(format!("missing blob row for {}", hex_encode(hash)))
+    })?;
+    match storage.as_str() {
+        "inline" => {
+            if size <= SMALL_INLINE_FASTPATH {
+                let bytes = data_opt.ok_or_else(|| {
+                    DdpError::Layer1(format!("inline blob has NULL data: {}", hex_encode(hash)))
+                })?;
+                if bytes.len() as i64 != size {
+                    return Err(DdpError::Layer1(format!(
+                        "blob size mismatch for {}: expected {size}, got {}",
+                        hex_encode(hash),
+                        bytes.len()
+                    )));
+                }
+                if sha256(&bytes) != *hash {
+                    return Err(DdpError::Layer1(format!(
+                        "blob SHA-256 mismatch for {}",
+                        hex_encode(hash)
+                    )));
+                }
+                if let Some(ref mut w) = sink {
+                    w.write_all(&bytes)?;
+                }
+                Ok(bytes.len() as u64)
+            } else {
+                let blob = conn
+                    .blob_open(DatabaseName::Main, "blobs", "data", rowid, true)
+                    .map_err(|e| {
+                        DdpError::Layer1(format!(
+                            "failed to open inline blob {}: {e}",
+                            hex_encode(hash)
+                        ))
+                    })?;
+                if blob.len() as i64 != size {
+                    return Err(DdpError::Layer1(format!(
+                        "blob size mismatch for {}: expected {size}, got {}",
+                        hex_encode(hash),
+                        blob.len()
+                    )));
+                }
+                stream_reader_verify(blob, size, hash, sink)
+            }
+        }
+        "local" => {
+            let dir = blobs_dir.ok_or_else(|| {
+                DdpError::Layer1(format!(
+                    "local blob {} forbidden in offline bundle mode",
+                    hex_encode(hash)
+                ))
+            })?;
+            let hex = hex_encode(hash);
+            let path = dir.join(&hex[0..2]).join(&hex);
+            let f = File::open(&path).map_err(|e| {
+                DdpError::Layer1(format!("failed to read local CAS blob {hex}: {e}"))
+            })?;
+            stream_reader_verify(f, size, hash, sink)
+        }
+        other => Err(DdpError::Layer1(format!(
+            "invalid blob storage mode: {other}"
+        ))),
+    }
 }
 
 pub(crate) fn get_blob_meta(conn: &Connection, hash: &Hash32) -> Result<Option<BlobMeta>> {
@@ -606,8 +752,10 @@ pub fn verify_layer1(
     }
 
     let mut seen_hashes: HashSet<Hash32> = HashSet::with_capacity(records.len());
+    let mut ordered_indices: Vec<usize> = Vec::with_capacity(records.len());
     let mut expected_prev = [0u8; 32];
 
+    // Pass 1: sequential structural checks (prev continuity, ascending refs, spine linkage)
     for seq in 1..=meta_head_seq {
         if let Some(&idx) = rec_by_seq.get(&seq) {
             let rec = &records[idx];
@@ -627,27 +775,9 @@ pub fn verify_layer1(
                     )));
                 }
             }
-            let frame = build_sign_frame(&rec.prev, &rec.writer, &rec.body, &rec.refs)?;
-            verify_sig_strict(&rec.writer, &frame, &rec.sig)?;
-            let computed = compute_record_hash(&frame, &rec.sig);
-            if computed != rec.record_hash {
-                return Err(DdpError::Layer1(format!(
-                    "record_hash mismatch at seq #{}",
-                    rec.seq
-                )));
-            }
-            let _ = read_blob_verified(
-                conn,
-                if mode == VerifyMode::RuntimeDir {
-                    blobs_dir
-                } else {
-                    None
-                },
-                &rec.body,
-            )?;
-
             seen_hashes.insert(rec.record_hash);
             expected_prev = rec.record_hash;
+            ordered_indices.push(idx);
         } else if let Some(&idx) = spine_by_seq.get(&seq) {
             let sp = &spine[idx];
             if sp.prev != expected_prev {
@@ -668,6 +798,76 @@ pub fn verify_layer1(
         return Err(DdpError::Layer1(
             "meta.head_hash does not match record_hash(head_seq)".into(),
         ));
+    }
+
+    // Pass 2: stateless Ed25519 strict signature + record_hash verification (parallelized via std::thread::scope for N >= 32)
+    let verify_crypto = |rec: &RecordRow| -> Result<()> {
+        let frame = build_sign_frame(&rec.prev, &rec.writer, &rec.body, &rec.refs)?;
+        verify_sig_strict(&rec.writer, &frame, &rec.sig)?;
+        let computed = compute_record_hash(&frame, &rec.sig);
+        if computed != rec.record_hash {
+            return Err(DdpError::Layer1(format!(
+                "record_hash mismatch at seq #{}",
+                rec.seq
+            )));
+        }
+        Ok(())
+    };
+    let parallel_threads = if ordered_indices.len() >= 32 {
+        std::thread::available_parallelism()
+            .map(|n| n.get())
+            .unwrap_or(1)
+            .min(ordered_indices.len() / 16)
+    } else {
+        1
+    };
+    if parallel_threads > 1 {
+        let chunk_size = ordered_indices.len().div_ceil(parallel_threads);
+        let first_err: Option<(i64, DdpError)> = std::thread::scope(|scope| {
+            let mut handles = Vec::with_capacity(parallel_threads);
+            for chunk in ordered_indices.chunks(chunk_size) {
+                let records_ref = &records;
+                handles.push(scope.spawn(move || -> Option<(i64, DdpError)> {
+                    for &idx in chunk {
+                        let rec = &records_ref[idx];
+                        if let Err(e) = verify_crypto(rec) {
+                            return Some((rec.seq, e));
+                        }
+                    }
+                    None
+                }));
+            }
+            let mut earliest: Option<(i64, DdpError)> = None;
+            for h in handles {
+                if let Some((seq, err)) = h.join().unwrap() {
+                    if earliest.as_ref().map_or(true, |(s, _)| seq < *s) {
+                        earliest = Some((seq, err));
+                    }
+                }
+            }
+            earliest
+        });
+        if let Some((_, err)) = first_err {
+            return Err(err);
+        }
+    } else {
+        for &idx in &ordered_indices {
+            verify_crypto(&records[idx])?;
+        }
+    }
+
+    // Pass 3: streaming body blob existence & SHA-256 verification (deduplicated)
+    let body_blobs_dir = if mode == VerifyMode::RuntimeDir {
+        blobs_dir
+    } else {
+        None
+    };
+    let mut verified_bodies: HashSet<Hash32> = HashSet::with_capacity(ordered_indices.len());
+    for &idx in &ordered_indices {
+        let body_hash = records[idx].body;
+        if verified_bodies.insert(body_hash) {
+            verify_blob_exists_and_hash(conn, body_blobs_dir, &body_hash)?;
+        }
     }
     if export_mode.as_deref() == Some("slice") {
         let targets_raw = get_meta(conn, "targets")?
@@ -750,6 +950,84 @@ pub fn load_all_spine(conn: &Connection) -> Result<Vec<SpineRow>> {
 /// - Materializes all `local` blobs into `inline` (verifying SHA-256 & size)
 /// - Writes `meta.export_mode = 'full'`
 /// - Switches to `journal_mode = DELETE`, `VACUUM`, `PRAGMA integrity_check`
+fn copy_blob_row_to_bundle(
+    src_conn: &Connection,
+    blobs_dir: &Path,
+    dst_tx: &rusqlite::Transaction<'_>,
+    src_rowid: i64,
+    hash: &Hash32,
+    size: i64,
+    storage: &str,
+    data_opt: Option<Vec<u8>>,
+    ctx_label: &str,
+) -> Result<()> {
+    match storage {
+        "inline" => {
+            if size <= SMALL_INLINE_FASTPATH {
+                let bytes = data_opt.ok_or_else(|| DdpError::Layer1("inline blob NULL data".into()))?;
+                if bytes.len() as i64 != size || sha256(&bytes) != *hash {
+                    return Err(DdpError::Layer1(format!(
+                        "corrupt blob {} during {ctx_label}",
+                        hex_encode(hash)
+                    )));
+                }
+                dst_tx.execute(
+                    "INSERT INTO blobs (hash, size, storage, data) VALUES (?1, ?2, 'inline', ?3)",
+                    params![hash.as_slice(), size, bytes.as_slice()],
+                )?;
+            } else {
+                let src_blob = src_conn
+                    .blob_open(DatabaseName::Main, "blobs", "data", src_rowid, true)
+                    .map_err(|e| {
+                        DdpError::Layer1(format!(
+                            "failed to open inline blob {} during {ctx_label}: {e}",
+                            hex_encode(hash)
+                        ))
+                    })?;
+                if src_blob.len() as i64 != size {
+                    return Err(DdpError::Layer1(format!(
+                        "corrupt blob {} during {ctx_label}",
+                        hex_encode(hash)
+                    )));
+                }
+                dst_tx.execute(
+                    "INSERT INTO blobs (hash, size, storage, data) VALUES (?1, ?2, 'inline', ZEROBLOB(?2))",
+                    params![hash.as_slice(), size],
+                )?;
+                let dst_rowid = dst_tx.last_insert_rowid();
+                let mut dst_blob = dst_tx.blob_open(DatabaseName::Main, "blobs", "data", dst_rowid, false)?;
+                stream_reader_verify(src_blob, size, hash, Some(&mut dst_blob))?;
+            }
+        }
+        "local" => {
+            let hex = hex_encode(hash);
+            let p = blobs_dir.join(&hex[0..2]).join(&hex);
+            let f = File::open(&p).map_err(|e| {
+                DdpError::Layer1(format!("failed to materialize local blob {hex}: {e}"))
+            })?;
+            if size == 0 {
+                stream_reader_verify(f, 0, hash, None)?;
+                dst_tx.execute(
+                    "INSERT INTO blobs (hash, size, storage, data) VALUES (?1, 0, 'inline', ?2)",
+                    params![hash.as_slice(), &[][..]],
+                )?;
+            } else {
+                dst_tx.execute(
+                    "INSERT INTO blobs (hash, size, storage, data) VALUES (?1, ?2, 'inline', ZEROBLOB(?2))",
+                    params![hash.as_slice(), size],
+                )?;
+                let dst_rowid = dst_tx.last_insert_rowid();
+                let mut dst_blob = dst_tx.blob_open(DatabaseName::Main, "blobs", "data", dst_rowid, false)?;
+                stream_reader_verify(f, size, hash, Some(&mut dst_blob))?;
+            }
+        }
+        other => {
+            return Err(DdpError::Layer1(format!("unknown storage {other}")));
+        }
+    }
+    Ok(())
+}
+
 pub fn export_delivery_bundle(project_root: &Path, output_path: &Path) -> Result<()> {
     let src_db = chain_db_path(project_root);
     if !src_db.exists() {
@@ -781,42 +1059,29 @@ pub fn export_delivery_bundle(project_root: &Path, output_path: &Path) -> Result
         src.execute_batch("BEGIN DEFERRED")?;
         let copy_res = (|| -> Result<()> {
             let tx = dst.transaction_with_behavior(TransactionBehavior::Immediate)?;
-            // 1. Copy & materialize all blobs
+            // 1. Stream-copy & materialize all blobs (constant memory for >64 KiB blobs)
             {
-                let mut stmt = src.prepare("SELECT hash, size, storage, data FROM blobs")?;
-                let mut rows = stmt.query([])?;
+                let mut stmt = src.prepare(
+                    "SELECT rowid, hash, size, storage, CASE WHEN storage = 'inline' AND size <= ?1 THEN data ELSE NULL END FROM blobs",
+                )?;
+                let mut rows = stmt.query(params![SMALL_INLINE_FASTPATH])?;
                 while let Some(r) = rows.next()? {
-                    let hash_vec: Vec<u8> = r.get(0)?;
-                    let size: i64 = r.get(1)?;
-                    let storage: String = r.get(2)?;
-                    let data_opt: Option<Vec<u8>> = r.get(3)?;
+                    let src_rowid: i64 = r.get(0)?;
+                    let hash_vec: Vec<u8> = r.get(1)?;
+                    let size: i64 = r.get(2)?;
+                    let storage: String = r.get(3)?;
+                    let data_opt: Option<Vec<u8>> = r.get(4)?;
                     let hash = slice_to_32(&hash_vec, "blob hash")?;
-                    let bytes = match storage.as_str() {
-                        "inline" => data_opt.ok_or_else(|| {
-                            DdpError::Layer1("inline blob NULL data".into())
-                        })?,
-                        "local" => {
-                            let hex = hex_encode(&hash);
-                            let p = blobs_dir.join(&hex[0..2]).join(&hex);
-                            fs::read(&p).map_err(|e| {
-                                DdpError::Layer1(format!(
-                                    "failed to materialize local blob {hex}: {e}"
-                                ))
-                            })?
-                        }
-                        other => {
-                            return Err(DdpError::Layer1(format!("unknown storage {other}")));
-                        }
-                    };
-                    if bytes.len() as i64 != size || sha256(&bytes) != hash {
-                        return Err(DdpError::Layer1(format!(
-                            "corrupt blob {} during export",
-                            hex_encode(&hash)
-                        )));
-                    }
-                    tx.execute(
-                        "INSERT INTO blobs (hash, size, storage, data) VALUES (?1, ?2, 'inline', ?3)",
-                        params![hash.as_slice(), size, bytes.as_slice()],
+                    copy_blob_row_to_bundle(
+                        &src,
+                        &blobs_dir,
+                        &tx,
+                        src_rowid,
+                        &hash,
+                        size,
+                        &storage,
+                        data_opt,
+                        "export",
                     )?;
                 }
             }
@@ -931,45 +1196,32 @@ pub fn export_sliced_bundle(
         src.execute_batch("BEGIN DEFERRED")?;
         let copy_res = (|| -> Result<()> {
             let tx = dst.transaction_with_behavior(TransactionBehavior::Immediate)?;
-            // 1. Copy & materialize ONLY blobs referenced by kept records
+            // 1. Stream-copy & materialize ONLY blobs referenced by kept records
             {
-                let mut stmt = src.prepare("SELECT hash, size, storage, data FROM blobs")?;
-                let mut rows = stmt.query([])?;
+                let mut stmt = src.prepare(
+                    "SELECT rowid, hash, size, storage, CASE WHEN storage = 'inline' AND size <= ?1 THEN data ELSE NULL END FROM blobs",
+                )?;
+                let mut rows = stmt.query(params![SMALL_INLINE_FASTPATH])?;
                 while let Some(r) = rows.next()? {
-                    let hash_vec: Vec<u8> = r.get(0)?;
+                    let src_rowid: i64 = r.get(0)?;
+                    let hash_vec: Vec<u8> = r.get(1)?;
                     let hash = slice_to_32(&hash_vec, "blob hash")?;
                     if !keep_blob_hashes.contains(&hash) {
                         continue;
                     }
-                    let size: i64 = r.get(1)?;
-                    let storage: String = r.get(2)?;
-                    let data_opt: Option<Vec<u8>> = r.get(3)?;
-                    let bytes = match storage.as_str() {
-                        "inline" => data_opt.ok_or_else(|| {
-                            DdpError::Layer1("inline blob NULL data".into())
-                        })?,
-                        "local" => {
-                            let hex = hex_encode(&hash);
-                            let p = blobs_dir.join(&hex[0..2]).join(&hex);
-                            fs::read(&p).map_err(|e| {
-                                DdpError::Layer1(format!(
-                                    "failed to materialize local blob {hex}: {e}"
-                                ))
-                            })?
-                        }
-                        other => {
-                            return Err(DdpError::Layer1(format!("unknown storage {other}")));
-                        }
-                    };
-                    if bytes.len() as i64 != size || sha256(&bytes) != hash {
-                        return Err(DdpError::Layer1(format!(
-                            "corrupt blob {} during slice export",
-                            hex_encode(&hash)
-                        )));
-                    }
-                    tx.execute(
-                        "INSERT INTO blobs (hash, size, storage, data) VALUES (?1, ?2, 'inline', ?3)",
-                        params![hash.as_slice(), size, bytes.as_slice()],
+                    let size: i64 = r.get(2)?;
+                    let storage: String = r.get(3)?;
+                    let data_opt: Option<Vec<u8>> = r.get(4)?;
+                    copy_blob_row_to_bundle(
+                        &src,
+                        &blobs_dir,
+                        &tx,
+                        src_rowid,
+                        &hash,
+                        size,
+                        &storage,
+                        data_opt,
+                        "slice export",
                     )?;
                 }
             }

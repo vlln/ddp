@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, HashSet};
 use std::fs::{self, File, OpenOptions};
-use std::io::{Read, Write};
+use std::io::Read;
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::os::unix::io::AsRawFd;
 use std::os::unix::process::CommandExt;
@@ -16,7 +16,8 @@ use crate::crypto::{decode_hex32, hex_encode, random_hex16, sha256, Hash32, PubK
 use crate::error::{DdpError, Result};
 use crate::layer1::{
     blobs_dir_path, get_head, insert_record_in_tx, normalize_refs,
-    open_runtime_rw, read_blob_verified, sign_new_record, CommitLock,
+    materialize_blob_to_file_verified, open_runtime_rw, read_blob_verified, sign_new_record,
+    CommitLock,
 };
 use crate::layer2::parse_body_op;
 use crate::ops::{
@@ -455,13 +456,16 @@ pub fn execute_controlled(project_root: &Path, mut req: ExecRequest) -> Result<E
         } else {
             (|| -> Result<()> {
                 let ih = decode_hex32(&entry.item.hash)?;
-                let bytes = read_blob_verified(&conn, Some(&blobs_dir), &ih)?;
                 let mut dst = OpenOptions::new()
                     .write(true)
                     .create_new(true)
                     .mode(0o600)
                     .open(&dst_path)?;
-                dst.write_all(&bytes)?;
+                if let Err(e) = materialize_blob_to_file_verified(&conn, Some(&blobs_dir), &ih, &mut dst) {
+                    drop(dst);
+                    let _ = fs::remove_file(&dst_path);
+                    return Err(e);
+                }
                 dst.sync_all()?;
                 drop(dst);
                 fs::set_permissions(&dst_path, fs::Permissions::from_mode(0o444))?;

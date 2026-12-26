@@ -7,7 +7,7 @@ use serde_json::Value;
 
 use crate::crypto::{decode_hex32, hex_encode, validate_pubkey_strict, Hash32, PubKey32};
 use crate::error::{DdpError, Result};
-use crate::layer1::{read_blob_verified, RecordRow};
+use crate::layer1::{verify_blob_exists_and_hash, RecordRow};
 use crate::path_safety::{glob_match, validate_bounded_string, validate_safe_relpath};
 use crate::strict_json::parse_strict_json_object;
 
@@ -1098,13 +1098,11 @@ where
             if item.external.is_none() {
                 if let Some((conn, blobs_dir)) = verify_blobs {
                     let ih = decode_hex32(&item.hash)?;
-                    let bytes = read_blob_verified(conn, blobs_dir, &ih)?;
-                    if bytes.len() as u64 != item.size {
+                    let actual_size = verify_blob_exists_and_hash(conn, blobs_dir, &ih)?;
+                    if actual_size != item.size {
                         return Err(DdpError::Layer2(format!(
                             "item '{}' size mismatch: declared {}, actual {}",
-                            item.name,
-                            item.size,
-                            bytes.len()
+                            item.name, item.size, actual_size
                         )));
                     }
                 }

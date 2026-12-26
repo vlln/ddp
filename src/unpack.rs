@@ -1,6 +1,5 @@
 use std::ffi::CString;
 use std::fs::{self, File, OpenOptions};
-use std::io::Write;
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::OpenOptionsExt;
 use std::os::unix::io::{AsRawFd, FromRawFd, OwnedFd};
@@ -11,7 +10,8 @@ use serde::Serialize;
 use crate::crypto::{decode_hex32, random_hex16};
 use crate::error::{DdpError, Result};
 use crate::layer1::{
-    get_meta, open_readonly, read_blob_verified, verify_layer1, VerifyMode,
+    get_meta, materialize_blob_to_file_verified, open_readonly, read_blob_verified, verify_layer1,
+    VerifyMode,
 };
 use crate::layer2::{DelegationStatus, SpaceEntry};
 use crate::layer3::replay_and_verify_l2_l3;
@@ -263,10 +263,11 @@ pub fn unpack_bundle_with_rules(
 
         for (rel, entry) in &plan {
             let ih = decode_hex32(&entry.item.hash)?;
-            let data = read_blob_verified(&conn, None, &ih)?;
-            write_file_safely_at(root_owned.as_raw_fd(), rel, &data, force)?;
+            let written = write_file_safely_at(root_owned.as_raw_fd(), rel, force, |f| {
+                materialize_blob_to_file_verified(&conn, None, &ih, f)
+            })?;
             files_written += 1;
-            bytes_written += data.len() as u64;
+            bytes_written += written;
         }
 
         Ok(UnpackSummary {
@@ -280,7 +281,7 @@ pub fn unpack_bundle_with_rules(
     res
 }
 
-fn write_file_safely_at(root_fd: i32, rel: &str, data: &[u8], force: bool) -> Result<()> {
+fn write_file_safely_at(root_fd: i32, rel: &str, force: bool, write_fn: impl FnOnce(&mut File) -> Result<u64>) -> Result<u64> {
     let segs: Vec<&str> = rel.split('/').collect();
     let mut cur_fd = root_fd;
     let mut owned_fds: Vec<OwnedFd> = Vec::new();
@@ -333,8 +334,18 @@ fn write_file_safely_at(root_fd: i32, rel: &str, data: &[u8], force: bool) -> Re
             )));
         }
         let mut f = unsafe { File::from_raw_fd(fd) };
-        f.write_all(data)?;
+        let written = match write_fn(&mut f) {
+            Ok(n) => n,
+            Err(e) => {
+                drop(f);
+                unsafe {
+                    libc::unlinkat(cur_fd, leaf_c.as_ptr(), 0);
+                }
+                return Err(e);
+            }
+        };
         f.sync_all()?;
+        Ok(written)
     } else {
         // Check leaf is not an existing directory
         let mut st: libc::stat = unsafe { std::mem::zeroed() };
@@ -358,13 +369,19 @@ fn write_file_safely_at(root_fd: i32, rel: &str, data: &[u8], force: bool) -> Re
             return Err(DdpError::Io(std::io::Error::last_os_error()));
         }
         let mut f = unsafe { File::from_raw_fd(fd) };
-        if let Err(e) = f.write_all(data).and_then(|_| f.sync_all()) {
-            drop(f);
-            unsafe {
-                libc::unlinkat(cur_fd, tmp_c.as_ptr(), 0);
+        let written = match write_fn(&mut f).and_then(|n| {
+            f.sync_all()?;
+            Ok(n)
+        }) {
+            Ok(n) => n,
+            Err(e) => {
+                drop(f);
+                unsafe {
+                    libc::unlinkat(cur_fd, tmp_c.as_ptr(), 0);
+                }
+                return Err(e);
             }
-            return Err(DdpError::Io(e));
-        }
+        };
         drop(f);
         let rrc = unsafe { libc::renameat(cur_fd, tmp_c.as_ptr(), cur_fd, leaf_c.as_ptr()) };
         if rrc != 0 {
@@ -374,6 +391,6 @@ fn write_file_safely_at(root_fd: i32, rel: &str, data: &[u8], force: bool) -> Re
             }
             return Err(DdpError::Io(err));
         }
+        Ok(written)
     }
-    Ok(())
 }

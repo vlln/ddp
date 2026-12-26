@@ -418,3 +418,93 @@ fn obs_r4_4_unpack_cli_open_submit_and_flag_conflicts() {
         "expected CLI to reject mutually exclusive --full and --targets flags"
     );
 }
+
+#[test]
+fn obs_pareto_r3_streaming_large_blob_and_parallel_verify_tamper() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+
+    // 1. Large (> 4 MiB INLINE_BLOB_THRESHOLD) local CAS blob roundtrip via streaming paths
+    let payload: Vec<u8> = (0..(5 * 1024 * 1024 + 137))
+        .map(|i| ((i * 31 + 17) & 0xff) as u8)
+        .collect();
+    let expected_hash = ddp::crypto::sha256(&payload);
+    fs::write(root.join("big.bin"), &payload).unwrap();
+
+    let start = start_project(
+        root,
+        &["big.bin".to_string()],
+        &["ooda".to_string()],
+        "default",
+        Some("Verify streaming large blob + parallel L1 Ed25519 verification"),
+        None,
+    )
+    .unwrap();
+
+    // Append 35 orient records so N = 38 >= 32 (triggers std::thread::scope parallel verify)
+    let list_out = dispatch_tool(root, "ddp_list", &json!({})).unwrap();
+    let seed_seq = read_mcp_json(&list_out)["items"][0]["seq"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    for i in 0..35 {
+        dispatch_tool(
+            root,
+            "ddp_register",
+            &json!({
+                "scope": start.task_scope_hash,
+                "kind": "orient",
+                "predecessors": [seed_seq],
+                "item": { "name": format!("ori-{i}.txt"), "content_utf8": format!("note {i}") }
+            }),
+        )
+        .unwrap();
+    }
+
+    // Cold runtime verify (exercises parallel Ed25519 + streaming local CAS hash check)
+    let (_st, recs, _) = verify_target_path(root, None, None).unwrap();
+    assert_eq!(recs.len(), 38);
+
+    // Export bundle (exercises streaming local CAS -> SQLite ZEROBLOB incremental I/O)
+    let bundle = root.join("large_38.ddp");
+    export_delivery_bundle(root, &bundle).unwrap();
+
+    // Cold offline bundle verify (exercises parallel Ed25519 + streaming >64 KiB inline blob_open)
+    let (_st2, recs2, _) = verify_target_path(&bundle, None, None).unwrap();
+    assert_eq!(recs2.len(), 38);
+
+    // Unpack bundle (exercises streaming SQLite blob_open -> file with exact hash check)
+    let out_dir = root.join("unpacked");
+    let cli = Command::new(bin())
+        .args(["unpack"])
+        .arg(&bundle)
+        .args(["--all-records", "-o"])
+        .arg(&out_dir)
+        .output()
+        .unwrap();
+    assert!(
+        cli.status.success(),
+        "unpack failed: {}",
+        String::from_utf8_lossy(&cli.stderr)
+    );
+    let unpacked_bytes = fs::read(out_dir.join("seq-2/big.bin")).unwrap();
+    assert_eq!(unpacked_bytes.len(), payload.len());
+    assert_eq!(ddp::crypto::sha256(&unpacked_bytes), expected_hash);
+
+    // 2. Adversarial tamper on record #35 in the parallel (>32) bundle MUST fail closed
+    {
+        let conn = Connection::open(&bundle).unwrap();
+        let mut sig: Vec<u8> = conn
+            .query_row("SELECT sig FROM records WHERE seq = 35", [], |r| r.get(0))
+            .unwrap();
+        sig[0] ^= 0x01;
+        conn.execute("UPDATE records SET sig = ?1 WHERE seq = 35", params![sig])
+            .unwrap();
+    }
+    let err = verify_target_path(&bundle, None, None).unwrap_err();
+    let msg = err.to_string();
+    assert!(
+        msg.contains("signature") || msg.contains("Layer1") || msg.contains("sig"),
+        "expected signature tamper failure in parallel verify, got: {msg}"
+    );
+}
