@@ -1,10 +1,17 @@
 name: CI
 
+# Manual-only by design: routine verification runs locally (see CONTRIBUTING.md and
+# scripts/pre-release-check.sh). Release tags trigger ONLY release.yml, avoiding
+# duplicate macOS/TLC jobs competing for GitHub's shared macOS runner quota.
 on:
-  push:
-    branches: [main, master]
-    tags: ["v*"]
-  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 env:
   CARGO_TERM_COLOR: always
@@ -13,6 +20,7 @@ jobs:
   check:
     name: Build & Test (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
@@ -28,36 +36,24 @@ jobs:
       - uses: Swatinem/rust-cache@v2
 
       - name: Release & compatibility sunset gate
-        run: |
-          if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
-            python3 scripts/release-check.py --release
-          else
-            python3 scripts/release-check.py
-          fi
+        run: python3 scripts/release-check.py
 
       - name: Check formatting
         run: cargo fmt --all -- --check
 
       - name: Clippy (deny warnings)
-        run: cargo clippy --all-targets -- -D warnings
+        run: cargo clippy --all-targets --locked -- -D warnings
 
       - name: Run full test suite
-        run: cargo test
+        run: cargo test --locked
 
       - name: Build release binary
-        run: cargo build --release
-
-      - name: Upload release binary artifact on tag
-        if: startsWith(github.ref, 'refs/tags/v')
-        uses: actions/upload-artifact@v4
-        with:
-          name: ddp-${{ github.ref_name }}-${{ matrix.os }}
-          path: target/release/ddp
-          retention-days: 30
+        run: cargo build --release --locked
 
   formal:
     name: TLA+ Model Check & Rust Trace Check
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
 

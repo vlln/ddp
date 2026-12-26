@@ -4,6 +4,9 @@ All notable changes to DDP are documented in this file. Format follows [Keep a C
 
 ## [Unreleased]
 
+### Changed
+- **Local-First CI & Release Verification Policy**: `ci.yml` now runs only via manual `workflow_dispatch` (no longer on branch pushes, PRs, or `v*` tags, eliminating duplicate macOS test jobs competing with `release.yml` for GitHub's shared macOS runner quota). Added concurrency groups and explicit `timeout-minutes` across CI and Release workflows. Added `scripts/pre-release-check.sh` as the local pre-tag gate (`release-check.py --release`, fmt/clippy/tests/release build, live macOS Seatbelt verification, TLC model + Rust trace checking, optional OrbStack Linux/musl verification via `--with-linux-vm`, and `--tag` version/clean-tree checks).
+
 ## [0.4.1] - 2026-12-26
 
 ### Added

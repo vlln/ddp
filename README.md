@@ -127,6 +127,7 @@ ddp start --input README.md --checker ooda --checker code-audit
 
 - **TLA+ / TLC 穷举检验与 Trace Checking**：[`formal/`](formal/README.md) 包含 `DDPLayer2Slice`（30,609 状态）、`DDPFenceCrash`（1,918 状态）、防伪绿色变异校准与 Rust → TLC 轨迹校验（`scripts/trace-check.py`）。
 - **自动化回归与压测**：macOS 112 项 / Linux 109 项集成、安全对抗、随机属性与轨迹测试（含平台专属 Keychain 与安全边界用例；Release 模式 `DDP_PROP_CHAINS=100` 压测覆盖 2,629 条记录 / 600 次切片验证）+ `scripts/release-check.py` 正向架构不变量与兼容日落门禁（活跃兼容垫片：`0`）。
+- **Local-First 发布门禁**：日常 CI（`ci.yml`）仅手动触发，不与发版争抢 macOS runner；推送 `v*` tag 前在普通终端本地运行 `scripts/pre-release-check.sh --tag vX.Y.Z`（可加 `--with-linux-vm` 联动 OrbStack 验证 Linux 测试与 musl 静态属性），通过后 `release.yml` 只负责干净 runner 多架构打包、发布 Release 和回写 Homebrew Formula。
 
 ## 后续路线图（v0.5+）
 

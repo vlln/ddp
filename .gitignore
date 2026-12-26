@@ -2,3 +2,5 @@
 /.ddp/
 *.bak
 .DS_Store
+/formal/states/
+/formal/tla2tools.jar

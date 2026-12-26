@@ -8,12 +8,13 @@ DDP follows a minimalist, spec-first engineering standard: small surface area, h
 - **Layer 1 Freeze**: `src/layer1.rs` must remain domain-agnostic—never parse JSON, interpret filenames, or inspect roles inside Layer 1.
 - **Human/Agent Lane Isolation**: The MCP server (`ddp mcp serve`) is strictly `agent`-only. Never expose `human.key` signing or `ddp approve` over MCP.
 - **Honest Security Boundaries**: Never overstate isolation guarantees. If a backend runs under the same OS UID as the agent, it must report `dev-same-uid`.
-- **Pre-Push Gate**: Every PR / commit must pass with zero warnings:
+- **Pre-Push Gate (Local-First CI Policy)**: GitHub Actions `ci.yml` is **manual-only** (`workflow_dispatch`), and `release.yml` runs **only** on `v*` tags or manual dispatch. Everyday commits and PRs do not automatically consume GitHub runners (especially macOS quota). Every commit must instead pass locally with zero warnings:
   ```bash
   cargo fmt --all -- --check
   cargo clippy --all-targets -- -D warnings
   cargo test --offline
   ```
+  Use `python3 scripts/release-check.py` for the architecture / compatibility-sunset gate, and trigger `CI` manually from the Actions tab only when you want a clean-runner cross-check.
 
 ## 2. Testing Policy (Anti-False-Green)
 
@@ -55,12 +56,17 @@ During `0.x.y`, patch releases (`0.1.x`) must preserve Layer 1 `SignFrame` and `
 
 1. Move `[Unreleased]` entries in `CHANGELOG.md` into `[X.Y.Z] - YYYY-MM-DD`.
 2. Bump `version` in `Cargo.toml` and refresh `Cargo.lock`.
-3. Run the full verification gate:
+3. Commit the release prep (`chore(release): vX.Y.Z`), ensure the working tree is clean, and run the local pre-release gate **in a normal Terminal** (so nested `sandbox-exec` works for Seatbelt checks):
    ```bash
-   python3 scripts/release-check.py --release
-   cargo fmt --all -- --check
-   cargo clippy --all-targets -- -D warnings
-   cargo test --offline
-   cargo build --release --offline
+   scripts/pre-release-check.sh --tag vX.Y.Z
    ```
-4. Commit with `chore(release): vX.Y.Z`, create an annotated tag `git tag -a vX.Y.Z -m "vX.Y.Z"`, and push commit + tag to trigger release CI.
+   This checks clean git state + tag/version match, `release-check.py --release`, fmt, clippy, full tests, release build, live Seatbelt enforcement (`scripts/verify-seatbelt-macos.sh`), and TLC + Rust trace checking. Optional flags:
+   - `--with-linux-vm` (optionally `--vm ddp-linux`): also sync a clean snapshot into the OrbStack VM and run Linux tests plus static musl binary verification (`readelf` zero `INTERP`/`NEEDED`).
+   - `--skip-formal` / `--skip-seatbelt`: explicit escape hatches when local prerequisites are unavailable (CI release gates will still enforce them).
+4. Create and push the annotated tag (push the commit first or together):
+   ```bash
+   git tag -a vX.Y.Z -m "vX.Y.Z"
+   git push origin master
+   git push origin vX.Y.Z
+   ```
+   Pushing the tag triggers **only** `release.yml`, which rebuilds all 9 release assets in clean runners, writes `checksums.txt`, publishes the GitHub Release, and updates `Formula/ddp.rb` on `master`. Afterward, pull `master` locally to pick up the bot's Formula commit.

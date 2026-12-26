@@ -4,6 +4,8 @@ name: Release
 # shared macOS concurrency quota: only ONE macos-latest job runs per release (it runs
 # the macOS test gate AND builds both macOS architectures). Linux musl builds run in
 # parallel with it after the Ubuntu and formal gates pass.
+# ci.yml never triggers on tags or branch pushes, so a release never competes with a
+# second CI workflow for macOS runners.
 on:
   push:
     tags: ["v*"]
@@ -11,6 +13,12 @@ on:
 
 permissions:
   contents: write
+
+# Serialize runs per ref. Never auto-cancel an in-flight release mid-publish;
+# cancel superseded runs explicitly from the GitHub UI if needed.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 
 env:
   CARGO_TERM_COLOR: always
