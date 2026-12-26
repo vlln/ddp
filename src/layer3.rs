@@ -503,13 +503,34 @@ pub(crate) fn probe_landlock_abi() -> Option<i64> {
 pub fn probe_macos_seatbelt() -> bool {
     static CACHED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *CACHED.get_or_init(|| {
-        std::process::Command::new("/usr/bin/sandbox-exec")
-            .args(["-p", "(version 1)(allow default)", "--", "/usr/bin/true"])
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .status()
-            .is_ok_and(|s| s.success())
+        // Probe the REAL fail-closed wrap profile (deny default + dyld/socket rules), not a toy
+        // "(allow default)" profile: `sandbox-exec` existing does not prove SBPL boots a process.
+        let Ok(base) = std::env::temp_dir().canonicalize() else {
+            return false;
+        };
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let dir = base.join(format!("ddp-sb-probe-{}-{nanos}", std::process::id()));
+        let proj = dir.join("proj");
+        let sock = dir.join("sock");
+        if fs::create_dir_all(&proj).is_err() || fs::create_dir_all(&sock).is_err() {
+            let _ = fs::remove_dir_all(&dir);
+            return false;
+        }
+        let ok = match build_macos_seatbelt_profile(&proj, &sock, Path::new("/usr/bin/true")) {
+            Ok(profile) => std::process::Command::new("/usr/bin/sandbox-exec")
+                .args(["-p", &profile, "--", "/usr/bin/true"])
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .status()
+                .is_ok_and(|s| s.success()),
+            Err(_) => false,
+        };
+        let _ = fs::remove_dir_all(&dir);
+        ok
     })
 }
 

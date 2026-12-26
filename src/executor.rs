@@ -185,8 +185,18 @@ pub fn probe_linux_netns_isolation() -> bool {
             return false;
         }
         if pid == 0 {
-            let rc = libc::unshare(libc::CLONE_NEWUSER | libc::CLONE_NEWNET);
-            libc::_exit(if rc == 0 { 0 } else { 1 });
+            if libc::unshare(libc::CLONE_NEWUSER | libc::CLONE_NEWNET) != 0 {
+                libc::_exit(1);
+            }
+            // Match the real pre_exec sequence: uid_map/gid_map writes can also be denied by host policy.
+            let uid = libc::getuid();
+            let gid = libc::getgid();
+            let uid_map = format!("{uid} {uid} 1\n");
+            let gid_map = format!("{gid} {gid} 1\n");
+            let _ = write_proc_raw(b"/proc/self/setgroups\0", b"deny");
+            let ok_uid = write_proc_raw(b"/proc/self/uid_map\0", uid_map.as_bytes()).is_ok();
+            let ok_gid = write_proc_raw(b"/proc/self/gid_map\0", gid_map.as_bytes()).is_ok();
+            libc::_exit(if ok_uid && ok_gid { 0 } else { 1 });
         }
         let mut status: libc::c_int = 0;
         if libc::waitpid(pid, &mut status, 0) < 0 {

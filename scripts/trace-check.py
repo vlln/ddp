@@ -69,6 +69,11 @@ def main() -> int:
         trace_tla = work / "TraceData.tla"
         env = os.environ.copy()
         env["DDP_EXPORT_TRACE_PATH"] = str(trace_tla)
+        # Ensure dependencies are fetched on clean machines/CI runners before offline test run.
+        fetch = subprocess.run(["cargo", "fetch", "--locked"], cwd=ROOT, env=env, capture_output=True, text=True)
+        if fetch.returncode != 0:
+            sys.stderr.write(fetch.stdout + "\n" + fetch.stderr + "\n")
+            raise SystemExit("ERROR: cargo fetch failed")
         export = subprocess.run(
             ["cargo", "test", "--offline", "--test", "trace_export_for_tlc"],
             cwd=ROOT,

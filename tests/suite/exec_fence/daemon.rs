@@ -878,7 +878,13 @@ fn obs_wrap_require_sandbox_matches_backend_availability() {
         ])
         .output()
         .unwrap();
-    assert_eq!(res.status.success(), has_backend);
+    assert_eq!(
+        res.status.success(),
+        has_backend,
+        "wrap status={:?} stderr={}",
+        res.status,
+        String::from_utf8_lossy(&res.stderr)
+    );
     if !has_backend {
         let stderr = String::from_utf8_lossy(&res.stderr).to_lowercase();
         assert!(
