@@ -66,7 +66,7 @@ pub enum Commands {
         /// Initial input file(s) to register under the genesis human scope (repeatable).
         #[arg(long = "input")]
         inputs: Vec<String>,
-        /// Layer 3 checker IDs to enforce on the root delegation (defaults to ooda).
+        /// Layer 3 checker IDs to enforce on the root agent delegation (defaults to ooda; omit `execution`, which `ddp_exec` pins automatically).
         #[arg(long = "checker")]
         checkers: Vec<String>,
         /// Environment profile name recorded in genesis bootstrap metadata.
@@ -190,7 +190,8 @@ pub enum Commands {
     },
     /// Export a self-contained static offline delivery bundle (--full or causal slice --targets).
     Export {
-        /// Project root directory containing .ddp/chain.ddp.
+        /// Project root directory containing .ddp/chain.ddp (defaults to current directory).
+        #[arg(default_value = ".")]
         root: PathBuf,
         /// Export full chain (default when --targets is omitted).
         #[arg(long = "full")]

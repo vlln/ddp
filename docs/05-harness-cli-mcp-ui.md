@@ -17,7 +17,7 @@
 | `ddp fence list\|resolve <intent_id>` | `host` / 运维 | 查看或人工核销处于 `uncertain` 状态的崩溃围栏记录（推进至 `resolved`） |
 | `ddp ui [root\|bundle.ddp] [--port 4321\|0] [--read-only]` | 只读观测 (+ 独立 `human` 写通道) | 启动本地实时决策图服务（仅绑 `127.0.0.1` / `::1`，`--port 0` 自动分配空闲端口），顶栏展示 L1/L2/L3 验签与切片徽章，支持本地口令解锁与离机签名弹窗 |
 | `ddp verify <bundle.ddp\|root> [--expect-head <hex>] [--expect-target <hex>] [--rules-dir <dir>]` | 纯离线只读 | 完整校验全链连续性（含切片 `spine` 骨架表）并重放 Layer 1 → Layer 2 → Layer 3（仅用本地受信任 Checker） |
-| `ddp export <root> [--full \| --targets <#seq...>] -o <bundle.ddp>` | 只读导出 | 导出自包含单文件离线交付包（全链 `--full` 或因果切片 `--targets`，剔除 `fence`、物化所需 `local` Blob、转 `DELETE` 模式） |
+| `ddp export [root] [--full \| --targets <#seq...>] -o <bundle.ddp>` | 只读导出 | 导出自包含单文件离线交付包（全链 `--full` 或因果切片 `--targets`，剔除 `fence`、物化所需 `local` Blob、转 `DELETE` 模式） |
 | `ddp unpack <bundle.ddp> -o ./out [--target <#seq\|hash> \| --all-records] [--force] [--rules-dir <dir>]` | 只读验签落盘 | 在私有临时副本上先完整 `verify`，再按安全落盘不变式提取交付文件（省略范围时：切片包默认解包 `meta.targets`，全链包默认解包最新 `deliver`） |
 | `ddp doctor [root]` | 只读诊断 | 校验密钥权限、TCB 后端可用性、托管文件漂移、宿主拦截能力与外部 Checker 沙盒状态 |
 | `ddp gc [root] [--dry-run]` | 离线维护 | 清理 `.ddp/blobs/` 中不被链上任何记录引用的孤儿 CAS Blob（存在活跃围栏时拒绝执行） |
