@@ -89,7 +89,7 @@ header h2{margin:0;font-size:14px;font-weight:600;letter-spacing:-0.01em;color:v
 .gate-btns{display:flex;gap:6px;flex-shrink:0}
 
 .dag-panel{
-  flex:1 1 66%;display:flex;flex-direction:column;
+  flex:1 1 58%;display:flex;flex-direction:column;
   margin:8px 12px 6px 12px;background:var(--well);
   border:1px solid var(--border);border-radius:6px;min-height:200px;overflow:hidden;
 }
@@ -113,12 +113,13 @@ header h2{margin:0;font-size:14px;font-weight:600;letter-spacing:-0.01em;color:v
 
 #dagWrap{
   flex:1;overflow:auto;position:relative;cursor:grab;
+  display:flex;
   background-color:var(--well);
   background-image:radial-gradient(circle,rgba(124,134,157,0.16) 1px,transparent 1px);
   background-size:24px 24px;
 }
 #dagWrap.panning{cursor:grabbing;user-select:none}
-#dagSvg{display:block;transform-origin:0 0}
+#dagSvg{display:block;margin:auto;flex-shrink:0;transform-origin:0 0}
 .dag-zoom{display:inline-flex;align-items:center;gap:3px}
 .dag-edge{fill:none;stroke:#5d6984;stroke-width:1.4;opacity:0.92;transition:opacity 0.15s,stroke 0.15s,stroke-width 0.15s}
 .dag-edge.e-gate{stroke-dasharray:6 4}
@@ -144,6 +145,8 @@ header h2{margin:0;font-size:14px;font-weight:600;letter-spacing:-0.01em;color:v
 .dag-node.sel .card-inner{stroke:rgba(220,227,240,0.45)}
 .dag-node.hl-in .card-stroke{stroke:var(--accent-in);stroke-width:1.8}
 .dag-node.hl-out .card-stroke{stroke:var(--accent-out);stroke-width:1.8}
+.dag-node[data-role="agent"].hl-in .card-inner{stroke:rgba(103,169,245,0.55)}
+.dag-node[data-role="agent"].hl-out .card-inner{stroke:rgba(224,159,74,0.55)}
 .dag-node.dim{opacity:0.42}
 .dag-node text{font-family:var(--mono);font-size:10.5px;fill:var(--text);pointer-events:none}
 .dag-node .sub{font-family:var(--sans);font-size:10.5px;fill:var(--text-muted)}
@@ -158,7 +161,7 @@ header h2{margin:0;font-size:14px;font-weight:600;letter-spacing:-0.01em;color:v
 .list-bar-left,.list-bar-right{display:flex;align-items:center;gap:6px}
 .list-bar-right{text-transform:none;letter-spacing:0;font-weight:500}
 .filter-group{display:inline-flex;gap:3px}
-#nodes{flex:0 0 32%;min-height:110px;overflow:auto;padding:2px 12px 10px 12px}
+#nodes{flex:0 0 36%;min-height:110px;overflow:auto;padding:2px 12px 10px 12px}
 .node{
   padding:6px 10px;margin:4px 0;border-radius:5px;
   background:var(--surface);cursor:pointer;
@@ -804,7 +807,7 @@ function renderDagSvg(hlInfo, scrollToSelected) {
     cols.get(d).push(n);
   }
 
-  const nodeW = 172, nodeH = 44, colGap = 30, rowGap = 14, padX = 18, padY = 18;
+  const nodeW = 172, nodeH = 44, colGap = 30, rowGap = 14, padX = 20, padY = 34;
   const maxDepth = Math.max(0, ...cols.keys());
   let maxRows = 1;
   for (const list of cols.values()) maxRows = Math.max(maxRows, list.length);
@@ -880,7 +883,7 @@ function renderDagSvg(hlInfo, scrollToSelected) {
         const laneMid = (y1 + y2) / 2;
         const arcDir = laneMid <= height / 2 ? -1 : 1;
         const laneOff = 24 + Math.min(34, (tDepth - sDepth - 1) * 10);
-        const cy = Math.max(6, Math.min(height - 6, Math.min(y1, y2) * (arcDir < 0 ? 1 : 0) + Math.max(y1, y2) * (arcDir > 0 ? 1 : 0) + arcDir * laneOff));
+        const cy = Math.max(10, Math.min(height - 10, (arcDir < 0 ? Math.min(y1, y2) : Math.max(y1, y2)) + arcDir * laneOff));
         pathD = `M ${x1} ${y1} C ${x1 + dx * 0.55} ${cy}, ${x2 - dx * 0.55} ${cy}, ${x2} ${y2}`;
       }
       let cls = 'dag-edge', marker = 'url(#arrow-def)', bucket = normEdges;
@@ -969,9 +972,10 @@ function renderDagSvg(hlInfo, scrollToSelected) {
   svg.appendChild(nodesLayer);
 
   if (scrollToSelected && SELECTED_SEQ !== null && pos.has(SELECTED_SEQ)) {
-    const wrap = $('dagWrap');
     const p = pos.get(SELECTED_SEQ);
-    if (wrap) {
+    const applyScroll = () => {
+      const wrap = $('dagWrap');
+      if (!wrap) return;
       const m = 24;
       const sx = p.x * DAG_ZOOM, sy = p.y * DAG_ZOOM;
       const sw = nodeW * DAG_ZOOM, sh = nodeH * DAG_ZOOM;
@@ -981,7 +985,9 @@ function renderDagSvg(hlInfo, scrollToSelected) {
       if (sy - m < wrap.scrollTop || sy + sh + m > wrap.scrollTop + wrap.clientHeight) {
         wrap.scrollTop = Math.max(0, sy - wrap.clientHeight / 2 + sh / 2);
       }
-    }
+    };
+    applyScroll();
+    requestAnimationFrame(applyScroll);
   }
 }
 
