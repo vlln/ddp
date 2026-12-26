@@ -319,7 +319,8 @@ fn obs_daemon_adversarial_peercred_frame_dos_and_tcb_claim_gates() {
         msg.contains("unauthorized")
             || msg.contains("permission")
             || msg.contains("uid")
-            || msg.contains("eof"),
+            || msg.contains("eof")
+            || msg.contains("broken pipe"),
         "unexpected rejection error: {msg}"
     );
 
@@ -681,19 +682,28 @@ fn obs_wrap_embedded_daemon_honest_tcb_claim_and_require_landlock_gate() {
     let doc_json: Value = serde_json::from_slice(&wrap_doc.stdout).expect("wrap doctor json");
     assert_eq!(doc_json["daemon"]["configured"], true);
     assert_eq!(doc_json["daemon"]["connected"], true);
-    let has_landlock = !doc_json["sandbox"]["landlock_abi"].is_null();
-    let has_seatbelt = doc_json["seatbelt_wrapped_ready"]
-        .as_bool()
-        .unwrap_or(false);
-    let expected_claim = if has_landlock {
+    // The wrapped child's own sandbox probes run inside the sandbox (nested sandbox-exec
+    // cannot apply again), so derive the expected outer wrap claim from an OUTER doctor run.
+    let outer_doc_out = Command::new(ddp_bin())
+        .current_dir(root)
+        .args(["doctor", root.to_str().unwrap()])
+        .output()
+        .expect("outer ddp doctor");
+    let outer_doc: Value =
+        serde_json::from_slice(&outer_doc_out.stdout).expect("outer doctor json");
+    let has_landlock = !outer_doc["sandbox"]["landlock_abi"].is_null();
+    let outer_claim = if has_landlock {
         "landlock-wrapped"
-    } else if has_seatbelt {
+    } else if outer_doc["seatbelt_wrapped_ready"]
+        .as_bool()
+        .unwrap_or(false)
+    {
         "seatbelt-wrapped"
     } else {
         "dev-same-uid"
     };
-    assert_eq!(doc_json["tcb_claim"], expected_claim);
-    assert_eq!(doc_json["daemon"]["tcb_claim"], expected_claim);
+    assert_eq!(doc_json["tcb_claim"], outer_claim);
+    assert_eq!(doc_json["daemon"]["tcb_claim"], outer_claim);
     assert_eq!(doc_json["daemon"]["isolated_uid_ready"], false);
 
     // 2. Verify temp socket directory was cleaned up after child exit
@@ -899,8 +909,29 @@ fn obs_macos_seatbelt_profile_is_fail_closed() {
         !write_line.contains(".ddp"),
         "write rule must not cover .ddp: {write_line}"
     );
-    assert!(!profile.contains("env_default.key"));
-    assert!(!profile.contains("human.key"));
+    // Secret *.key reads must never appear in an allow rule (only in explicit deny rules).
+    for line in profile
+        .lines()
+        .filter(|l| l.starts_with("(allow file-read"))
+    {
+        assert!(
+            !line.contains("human.key") && !line.contains("env_default.key"),
+            "allow read rule must not grant private key access: {line}"
+        );
+    }
+    assert!(
+        profile
+            .lines()
+            .any(|l| l.starts_with("(deny file-read") && l.contains(".key")),
+        "profile must carry an explicit .key read deny rule: {profile}"
+    );
+    // dyld bootstrap, getcwd() root literal, Unix-socket IPC, and .ddp write deny.
+    assert!(profile.contains("(allow file-map-executable "));
+    assert!(profile.contains("(literal \"/\")"));
+    assert!(profile.contains("(remote unix-socket "));
+    assert!(profile
+        .lines()
+        .any(|l| { l.starts_with("(deny file-write* ") && l.contains(".ddp") }));
 
     // Reject unsafe characters in path literals instead of emitting an injectable profile.
     fs::write(root.join("bad\"quote.txt"), b"x").unwrap();

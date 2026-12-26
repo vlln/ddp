@@ -1100,13 +1100,15 @@ pub fn run_wrap_with_mode(
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_nanos())
         .unwrap_or(0);
-    let sock_dir = std::env::temp_dir().join(format!("ddp-wrap-{}-{nanos}", std::process::id()));
+    let canonical_tmp =
+        std::fs::canonicalize(std::env::temp_dir()).unwrap_or_else(|_| std::env::temp_dir());
+    let sock_dir = canonical_tmp.join(format!("ddp-wrap-{}-{nanos}", std::process::id()));
 
     // Build the Seatbelt profile before creating the socket daemon so a profile error
-    // fails closed without leaking temporary files or threads.
+    // fails closed without leaking temporary files or threads. sock_dir is already canonical.
     #[cfg(target_os = "macos")]
     let seatbelt_profile = if backend == Some(WrappedBackend::Seatbelt) {
-        let exe = std::fs::canonicalize(&cmd_args[0])?;
+        let exe = resolve_wrap_executable(&cmd_args[0])?;
         Some(crate::layer3::build_macos_seatbelt_profile(
             &project_root,
             &sock_dir,
@@ -1264,7 +1266,7 @@ pub fn run_wrap_with_mode(
         // paths (e.g. target/debug/ddp or a user-installed tool). Without this, Landlock
         // enforcement in pre_exec makes the subsequent execve fail with EACCES. The canonical
         // file path is granted only READ_FILE|EXECUTE (no WRITE_FILE, no parent directory).
-        if let Ok(exe) = std::fs::canonicalize(&cmd_args[0]) {
+        if let Ok(exe) = resolve_wrap_executable(&cmd_args[0]) {
             if !exe.is_dir() {
                 ro.extend(to_c(&exe));
             }
@@ -1285,7 +1287,10 @@ pub fn run_wrap_with_mode(
     };
     child_cmd
         .current_dir(&project_root)
-        .env(DAEMON_SOCK_ENV, &sock_path);
+        .env(DAEMON_SOCK_ENV, &sock_path)
+        // Route child scratch/TMPDIR (e.g. doctor CoW probes, temp files) into the private
+        // writable socket dir so tools never need blanket temp-dir write access.
+        .env("TMPDIR", &sock_dir);
 
     #[cfg(target_os = "linux")]
     if backend == Some(WrappedBackend::Landlock) {
@@ -1313,5 +1318,35 @@ pub fn run_wrap_with_mode(
     let _ = std::fs::remove_dir_all(&sock_dir);
 
     let status = status_res?;
-    Ok(status.code().unwrap_or(1))
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::ExitStatusExt;
+        Ok(status
+            .code()
+            .unwrap_or_else(|| 128 + status.signal().unwrap_or(1)))
+    }
+    #[cfg(not(unix))]
+    {
+        Ok(status.code().unwrap_or(1))
+    }
+}
+
+/// Resolve `cmd_args[0]` to a canonical file path (searching `PATH` when it has no slash),
+/// matching `execvp` semantics used by `sandbox-exec` and Landlock execution.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn resolve_wrap_executable(arg0: &str) -> std::io::Result<PathBuf> {
+    if arg0.contains('/') {
+        return std::fs::canonicalize(arg0);
+    }
+    if let Some(paths) = std::env::var_os("PATH") {
+        for dir in std::env::split_paths(&paths) {
+            let cand = dir.join(arg0);
+            if cand.is_file() {
+                if let Ok(c) = std::fs::canonicalize(&cand) {
+                    return Ok(c);
+                }
+            }
+        }
+    }
+    std::fs::canonicalize(arg0)
 }

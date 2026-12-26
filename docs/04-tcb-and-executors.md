@@ -158,7 +158,11 @@ Agent 侧只需导出 `DDP_DAEMON_SOCK=/run/ddp/tcb.sock`，所有 `ddp mcp serv
 当本机无 root 权限或无法配置独立 OS UID 时，`ddp wrap [--project <dir>] [--require-landlock|--require-seatbelt|--require-sandbox] -- <cmd...>` 提供免特权内核级隔离方案：
 - 父进程在 Linux 调用 `prctl(PR_SET_DUMPABLE, 0)` 阻断同 UID `ptrace` / `/proc/<pid>/mem`，在 `0700` 临时目录启动内嵌 Daemon，并通过 `DDP_DAEMON_SOCK` 透明代理子进程树内的全部 `ddp mcp serve` / `ddp exec` 请求；
 - **Linux**：若内核支持 Landlock LSM（5.13+），子进程 `pre_exec` 自动施加白名单规则，从 VFS 层剥夺 `.ddp/keys/env_*.key` 读权限与 `.ddp/chain.ddp` / `.ddp/blobs/` 写权限，诚实上报 `tcb_claim: "landlock-wrapped"`；
-- **macOS**：若 `/usr/bin/sandbox-exec` 可实际施加策略（真实探测，不假定可用），以 fail-closed SBPL 白名单包裹子进程，放行系统只读库、工作区非 `.ddp` 条目、私有 socket 与 `.ddp` 白名单读，拒绝 `human.key` / `env_*.key` 读取与 `.ddp` 写入，上报 `tcb_claim: "seatbelt-wrapped"`；
+- **macOS**：若 `/usr/bin/sandbox-exec` 可实际施加策略（真实探测，不假定可用），以 fail-closed SBPL 白名单包裹子进程（子进程退出码按 `128+signal` 透传）：
+  - 放行 dyld 启动所需的最小运行时权限（`file-map-executable`、`file-test-existence`、`/` 元数据、`/dev/null`/`/dev/fd` 等），以及私有 socket 目录的读写和 `network-outbound (remote unix-socket ...)`（**不放行任何 TCP/IP 网络**）；
+  - 工作区根目录允许读写与 `file-write-times`（支持新建文件、时间戳修改与读回），但用 SBPL 优先级更高的显式 `deny` 封死 `.ddp` 一切写入（含 `chain.ddp` 修改/追加/utimes）；`.ddp/blobs`、`.ddp/rules` 与公钥仅放行只读；
+  - `.ddp/keys/` 下所有 `*.key`（含未来新建的 `env_*.key`）通过「已存在文件 literal + `.key` 正则 `deny`」双重显式拒绝读取，`human.pub`、`agent.key`、`agent.pub` 按只读白名单放行；`human.key` 与 `env_*.key` 绝不放行；
+  - 上报 `tcb_claim: "seatbelt-wrapped"`（要求 `--require-seatbelt` 不可用时 fail-closed 拒启，绝不静默降级）。普通终端一键实机验证：`scripts/verify-seatbelt-macos.sh`（已在 macOS 真机验证全部通过）；
 - 若平台无可用零特权后端，默认诚实降级为 `"dev-same-uid"`（`--require-landlock` / `--require-seatbelt` / `--require-sandbox` 均 fail-closed 拒启）；
 - `wrapper-cow` 后端同时在 `pre_exec` 阶段对 `ddp exec` 子进程叠加 Landlock 沙盒（仅放行系统只读库与当前 `sandbox_dir`/`/tmp`），并在 Linux（`FICLONE`）与 macOS APFS（`fclonefileat(2)`）上统一支持 O(1) 独立 inode 零拷贝物化。
 

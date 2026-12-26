@@ -520,11 +520,11 @@ pub fn probe_macos_seatbelt() -> bool {
 
 /// Build a fail-closed Seatbelt (SBPL) profile for `ddp wrap` on macOS.
 ///
-/// Denies by default; allows executing `cmd_exe`, system runtime reads, read-only `.ddp`
-/// chain/blobs/rules and non-secret keys, and writes only to `sock_dir` plus non-`.ddp`
-/// top-level workspace entries. Secret keys (`human.key`, `env_*.key`) and `.ddp` writes
-/// are never granted. When `project_root` lives under the system temp dir, the temp root
-/// itself is NOT granted write access (which would cover `<project>/.ddp`).
+/// Denies by default; allows executing `cmd_exe`, system runtime reads/mappings, read-only `.ddp`
+/// chain/blobs/rules and non-secret keys, and writes to `sock_dir` and workspace files except
+/// `.ddp` (enforced via explicit `deny` which overrides `allow` in SBPL). Secret keys (`human.key`,
+/// `env_*.key`) are never granted read access. All paths are canonicalized before embedding because
+/// Seatbelt matches resolved kernel paths (`/private/var/...`, not the `/var/...` symlink).
 #[cfg(target_os = "macos")]
 pub fn build_macos_seatbelt_profile(
     project_root: &Path,
@@ -532,6 +532,14 @@ pub fn build_macos_seatbelt_profile(
     cmd_exe: &Path,
 ) -> Result<String> {
     use crate::error::DdpError;
+
+    let canon = |p: &Path| -> PathBuf { fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf()) };
+    let project_root = canon(project_root);
+    let sock_dir = canon(sock_dir);
+    let cmd_exe = canon(cmd_exe);
+    let project_root = project_root.as_path();
+    let sock_dir = sock_dir.as_path();
+    let cmd_exe = cmd_exe.as_path();
 
     let lit = |p: &Path| -> Result<String> {
         let s = p.to_string_lossy();
@@ -544,96 +552,140 @@ pub fn build_macos_seatbelt_profile(
         Ok(format!("\"{s}\""))
     };
 
+    let root_lit = lit(project_root)?;
+    let sock_lit = lit(sock_dir)?;
+
+    // dyld bootstrap on modern macOS needs: literal "/" lookup (libignition), file-map-executable
+    // (NOT part of file-read*), file-test-existence (separate op from file-read*), and cryptex paths.
     let mut lines = vec![
         "(version 1)".to_string(),
         "(deny default)".to_string(),
         "(allow process-fork)".to_string(),
         "(allow sysctl-read)".to_string(),
+        "(allow system-fcntl)".to_string(),
         format!(
             "(allow process-exec (subpath \"/usr/bin\") (subpath \"/bin\") (subpath \"/sbin\") (literal {}))",
             lit(cmd_exe)?
         ),
-        // System runtime / libraries / device nodes (read-only).
-        "(allow file-read* (subpath \"/usr\") (subpath \"/System\") (subpath \"/Library\") (subpath \"/dev\"))".to_string(),
-        // DDP read-only chain state and non-secret public keys.
         format!(
-            "(allow file-read* {})",
-            [
-                ".ddp/chain.ddp",
-                ".ddp/blobs",
-                ".ddp/rules",
-                ".ddp/keys/agent.key",
-                ".ddp/keys/agent.pub",
-                ".ddp/keys/human.pub",
-                ".ddp/keys/env_default.pub",
-            ]
-            .iter()
-            .filter_map(|rel| {
-                let full = project_root.join(rel);
-                fs::symlink_metadata(&full)
-                    .ok()
-                    .filter(|m| !m.file_type().is_symlink())
-                    .and_then(|_| lit(&full).ok())
-            })
-            .map(|l| format!("(literal {l})"))
-            .collect::<Vec<_>>()
-            .join(" ")
+            "(allow file-map-executable (subpath \"/usr\") (subpath \"/System\") (subpath \"/Library\") (subpath \"/private/preboot/Cryptexes\") (literal {}))",
+            lit(cmd_exe)?
         ),
+        "(allow file-read* file-test-existence (subpath \"/usr\") (subpath \"/System\") (subpath \"/Library\") (subpath \"/dev\") (subpath \"/private/preboot/Cryptexes\") (subpath \"/private/etc\") (subpath \"/private/var/db/timezone\") (literal \"/\"))".to_string(),
+        "(allow file-read* file-write-data file-test-existence (literal \"/dev/null\") (literal \"/dev/zero\"))".to_string(),
+        "(allow file-read-data file-write-data (subpath \"/dev/fd\"))".to_string(),
+        format!(
+            "(allow file-read-metadata file-test-existence (literal \"/etc\") (literal \"/tmp\") (literal \"/var\") (path-ancestors {root_lit}) (path-ancestors {sock_lit}))"
+        ),
+        // getcwd() requires read access on cwd directory itself (subpath alone excludes the root).
+        format!("(allow file-read-data file-read-metadata file-test-existence (literal {root_lit}))"),
+        // Allow connecting only to our private Unix domain socket (no TCP/IP outbound).
+        format!("(allow network-outbound (remote unix-socket (subpath {sock_lit})))"),
     ];
 
-    // Reads of top-level non-.ddp workspace entries and the private socket dir.
-    let mut read_targets = Vec::new();
-    let mut write_targets = vec![format!("(subpath {})", lit(sock_dir)?)];
+    // DDP read-only chain state (files use literal; directories MUST use subpath to cover contents).
+    let mut ddp_read_files = Vec::new();
+    let mut ddp_read_dirs = Vec::new();
+    for rel in [
+        ".ddp/chain.ddp",
+        ".ddp/keys/agent.key",
+        ".ddp/keys/agent.pub",
+        ".ddp/keys/human.pub",
+        ".ddp/keys/env_default.pub",
+    ] {
+        let full = project_root.join(rel);
+        if let Ok(md) = fs::symlink_metadata(&full) {
+            if !md.file_type().is_symlink() {
+                ddp_read_files.push(format!("(literal {})", lit(&full)?));
+            }
+        }
+    }
+    for rel in [".ddp/blobs", ".ddp/rules"] {
+        let full = project_root.join(rel);
+        if let Ok(md) = fs::symlink_metadata(&full) {
+            if !md.file_type().is_symlink() && md.is_dir() {
+                ddp_read_dirs.push(format!("(subpath {})", lit(&full)?));
+            }
+        }
+    }
+    if !ddp_read_files.is_empty() {
+        lines.push(format!(
+            "(allow file-read* file-test-existence {})",
+            ddp_read_files.join(" ")
+        ));
+    }
+    if !ddp_read_dirs.is_empty() {
+        lines.push(format!(
+            "(allow file-read* file-test-existence {})",
+            ddp_read_dirs.join(" ")
+        ));
+    }
+    let ddp_dir = project_root.join(".ddp");
+    let ddp_lit = lit(&ddp_dir)?;
+    lines.push(format!(
+        "(allow file-read-metadata file-test-existence (literal {ddp_lit}))"
+    ));
+
+    // Read access to workspace files (including files created inside the sandbox, which need
+    // file-read-metadata for fstat) and the private socket dir. Secret *.key files under .ddp/keys
+    // are explicitly denied below (SBPL explicit `deny` overrides any `allow`).
+    let read_targets = [
+        format!("(subpath {sock_lit})"),
+        format!("(literal {sock_lit})"),
+        format!("(subpath {root_lit})"),
+    ];
+    // Still fail closed if a workspace entry has characters unsafe for SBPL profile generation.
     if let Ok(rd) = fs::read_dir(project_root) {
         for entry in rd.flatten() {
-            if entry.file_name() == ".ddp" {
-                continue;
-            }
-            let p = entry.path();
-            if let Ok(md) = fs::symlink_metadata(&p) {
-                if !md.file_type().is_symlink() {
-                    let l = lit(&p)?;
-                    read_targets.push(format!("(literal {l})"));
-                    if md.is_dir() {
-                        read_targets.push(format!("(subpath {l})"));
-                        write_targets.push(format!("(subpath {l})"));
-                    } else {
-                        write_targets.push(format!("(literal {l})"));
-                    }
-                }
-            }
+            lit(&entry.path())?;
         }
     }
-    if !read_targets.is_empty() {
-        lines.push(format!("(allow file-read* {})", read_targets.join(" ")));
-    }
+    lines.push(format!(
+        "(allow file-read* file-test-existence {})",
+        read_targets.join(" ")
+    ));
 
-    // Scratch space in /private/tmp, but never a blanket write rule covering project_root.
-    let canonical_tmp = std::env::temp_dir()
-        .canonicalize()
-        .unwrap_or_else(|_| std::env::temp_dir());
-    if !project_root.starts_with(&canonical_tmp) {
-        write_targets.push(format!("(subpath {})", lit(&canonical_tmp)?));
-    } else if let Ok(rd) = fs::read_dir(&canonical_tmp) {
+    // Hard-deny every `*.key` private key under `.ddp/keys/` (both existing key files via literal
+    // and future/other key profiles via regex). Public `.pub` files are not matched.
+    let keys_dir = project_root.join(".ddp").join("keys");
+    let mut key_deny_filters = Vec::new();
+    let mut re_escape = String::new();
+    for ch in keys_dir.to_string_lossy().chars() {
+        if matches!(
+            ch,
+            '\\' | '.' | '^' | '$' | '*' | '+' | '?' | '(' | ')' | '[' | ']' | '{' | '}' | '|'
+        ) {
+            re_escape.push('\\');
+        }
+        re_escape.push(ch);
+    }
+    key_deny_filters.push(format!("(regex #\"^{re_escape}/[^/]+\\.key$\")"));
+    if let Ok(rd) = fs::read_dir(&keys_dir) {
         for entry in rd.flatten() {
             let p = entry.path();
-            if project_root.starts_with(&p) {
-                continue;
-            }
-            if let Ok(md) = fs::symlink_metadata(&p) {
-                if !md.file_type().is_symlink() {
-                    let l = lit(&p)?;
-                    if md.is_dir() {
-                        write_targets.push(format!("(subpath {l})"));
-                    } else {
-                        write_targets.push(format!("(literal {l})"));
+            if p.extension().is_some_and(|ext| ext == "key") {
+                if let Ok(md) = fs::symlink_metadata(&p) {
+                    if !md.file_type().is_symlink() {
+                        key_deny_filters.push(format!("(literal {})", lit(&p)?));
                     }
                 }
             }
         }
     }
+    lines.push(format!(
+        "(deny file-read* file-map-executable {})",
+        key_deny_filters.join(" ")
+    ));
 
-    lines.push(format!("(allow file-write* {})", write_targets.join(" ")));
+    // Workspace + scratch writes (covers creating brand-new files); explicit deny protects .ddp.
+    // `file-write-times` (utimes/setattrlist timestamps) is a newer XNU op outside `file-write*`.
+    lines.push(format!(
+        "(allow file-write* file-write-times (subpath {sock_lit}) (literal {sock_lit}) (subpath {root_lit}))"
+    ));
+    lines.push(format!(
+        "(deny file-write* file-write-times (subpath {ddp_lit}) (literal {ddp_lit}))"
+    ));
+
     Ok(lines.join("\n") + "\n")
 }
 
