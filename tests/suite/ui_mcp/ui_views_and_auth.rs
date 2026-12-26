@@ -704,3 +704,84 @@ fn ui_offline_bundle_rules_dir_fail_closed_and_verified() {
     assert_eq!(graph["read_only"], true);
     assert_eq!(graph["export_mode"], "full");
 }
+
+#[test]
+fn ui_local_approve_validates_decision_and_preserves_note() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let start = start_project(root, &[], &[], "default", Some("Approve validation test"), None).unwrap();
+
+    let agent_sk = ddp::ops::load_role_key(root, "agent", None).unwrap();
+    let human_pk_hex = hex_encode(&ddp::ops::load_role_pubkey(root, "human").unwrap());
+    let gate_body = json!({
+        "op": "submit",
+        "parent_scope": start.task_scope_hash,
+        "to": human_pk_hex,
+        "rule": [],
+        "contract": { "outputs": ["**"], "required": [], "allow_passthrough": false },
+        "meta": { "instructions": "Approve audit signoff" }
+    });
+    let (_seq, gate_hash, _) =
+        ddp::ops::append_record_locked(root, &agent_sk, &gate_body, vec![], vec![], false, false)
+            .unwrap();
+    let gate_scope = hex_encode(&gate_hash);
+
+    let port = pick_free_port();
+    let ui = spawn_ui(root, port, &[]);
+    let (hdr_idx, body_idx) = http_raw_bytes(
+        port,
+        &format!("GET / HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n"),
+    );
+    assert!(hdr_idx.starts_with("HTTP/1.1 200 OK"));
+    let html = String::from_utf8(body_idx).unwrap();
+    let tok_marker = "const TOKEN = \"";
+    let tok_start = html.find(tok_marker).unwrap() + tok_marker.len();
+    let tok_end = html[tok_start..].find('"').unwrap() + tok_start;
+    let token = &html[tok_start..tok_end];
+
+    let post_approve = |payload: &Value| -> (String, Value) {
+        let s = serde_json::to_string(payload).unwrap();
+        let req = format!(
+            "POST /api/approve HTTP/1.1\r\n\
+             Host: 127.0.0.1:{port}\r\n\
+             Origin: http://127.0.0.1:{port}\r\n\
+             Sec-Fetch-Site: same-origin\r\n\
+             Content-Type: application/json\r\n\
+             X-DDP-Token: {token}\r\n\
+             Content-Length: {}\r\n\
+             Connection: close\r\n\r\n{s}",
+            s.len()
+        );
+        let (h, b) = http_raw_bytes(port, &req);
+        let v: Value = serde_json::from_slice(&b).unwrap_or(Value::Null);
+        (h, v)
+    };
+
+    // 1. Invalid decision strings MUST be rejected with 400 and leave gate pending
+    for bad in ["", "maybe", "APPROVED"] {
+        let (hdr, resp) = post_approve(&json!({ "scope": gate_scope, "decision": bad }));
+        assert!(hdr.starts_with("HTTP/1.1 400 Bad Request"), "bad={bad} got {hdr} {resp}");
+    }
+
+    // 2. Valid decision with note MUST succeed and persist note on chain
+    let (hdr, resp) = post_approve(&json!({
+        "scope": gate_scope,
+        "decision": "approved",
+        "note": "Verified repro logs and patches"
+    }));
+    assert!(hdr.starts_with("HTTP/1.1 200 OK"), "got {hdr} {resp}");
+    assert_eq!(resp["ok"], true);
+
+    kill_and_wait(ui);
+
+    let (state, _, _) = verify_target_path(root, None, None).unwrap();
+    let gates = state.gates();
+    assert_eq!(gates.len(), 1);
+    assert_eq!(gates[0].status, "approved");
+
+    let conn = ddp::layer1::open_readonly(&ddp::layer1::chain_db_path(root)).unwrap();
+    let recs = ddp::layer1::load_all_records(&conn).unwrap();
+    let last_bytes = ddp::layer1::read_blob_verified(&conn, None, &recs.last().unwrap().body).unwrap();
+    let last_body: Value = serde_json::from_slice(&last_bytes).unwrap();
+    assert_eq!(last_body["meta"]["note"], "Verified repro logs and patches");
+}

@@ -483,3 +483,87 @@ fn obs_linux_netns_isolation_blocks_host_loopback_and_records_witness() {
     // 3. Full offline chain verification still passes
     verify_target_path(root, None, None).expect("chain with net_isolated witness must verify");
 }
+
+#[test]
+fn obs_exec_explicit_output_rejects_intermediate_dir_symlink_and_fifo() {
+    use std::collections::BTreeMap;
+
+    let outside_dir = tempfile::tempdir().unwrap();
+    let host_secret = outside_dir.path().join("host_secret.txt");
+    std::fs::write(&host_secret, b"SUPER_SECRET_OUTSIDE_SANDBOX\n").unwrap();
+
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let summary = start_project(root, &[], &[], "default", Some("audit explicit symlink"), None).unwrap();
+    let scope = ddp::crypto::decode_hex32(&summary.task_scope_hash).unwrap();
+
+    // 1. Intermediate directory symlink pointing outside the sandbox MUST fail closed
+    let symlink_cmd = format!("ln -s '{}' escape", outside_dir.path().display());
+    let err = execute_controlled(
+        root,
+        ExecRequest {
+            scope,
+            predecessors: vec![],
+            argv: vec!["sh".into(), "-c".into(), symlink_cmd],
+            inputs: vec![],
+            outputs: OutputPolicy::Explicit(vec!["escape/host_secret.txt".into()]),
+            env_profile: None,
+            env_vars: BTreeMap::new(),
+            timeout_sec: 10,
+            idempotency_key: Some("audit-explicit-symlink-1".into()),
+            net_isolated: false,
+        },
+    )
+    .expect_err("intermediate directory symlink escape in OutputPolicy::Explicit must fail closed");
+    let msg = err.to_string();
+    assert!(
+        msg.contains("forbidden") || msg.contains("symlink"),
+        "unexpected error for intermediate symlink: {msg}"
+    );
+
+    // 2. FIFO output MUST NOT hang and MUST fail closed
+    let err_fifo = execute_controlled(
+        root,
+        ExecRequest {
+            scope,
+            predecessors: vec![],
+            argv: vec!["sh".into(), "-c".into(), "mkfifo out.fifo".into()],
+            inputs: vec![],
+            outputs: OutputPolicy::Explicit(vec!["out.fifo".into()]),
+            env_profile: None,
+            env_vars: BTreeMap::new(),
+            timeout_sec: 5,
+            idempotency_key: Some("audit-explicit-fifo-2".into()),
+            net_isolated: false,
+        },
+    )
+    .expect_err("FIFO output must fail closed without hanging");
+    let msg_fifo = err_fifo.to_string();
+    assert!(
+        msg_fifo.contains("regular file") || msg_fifo.contains("fifo"),
+        "unexpected error for FIFO output: {msg_fifo}"
+    );
+
+    // 3. Legitimate explicit output + missing optional explicit output still succeed cleanly
+    let ok = execute_controlled(
+        root,
+        ExecRequest {
+            scope,
+            predecessors: vec![],
+            argv: vec!["sh".into(), "-c".into(), "mkdir -p sub && echo safe > sub/ok.txt".into()],
+            inputs: vec![],
+            outputs: OutputPolicy::Explicit(vec![
+                "sub/ok.txt".into(),
+                "sub/optional_missing.txt".into(),
+            ]),
+            env_profile: None,
+            env_vars: BTreeMap::new(),
+            timeout_sec: 10,
+            idempotency_key: Some("audit-explicit-ok-3".into()),
+            net_isolated: false,
+        },
+    )
+    .expect("legitimate explicit output should succeed");
+    assert!(ok.registered_seqs.iter().any(|(_, n)| n == "sub/ok.txt"));
+    assert!(!ok.registered_seqs.iter().any(|(_, n)| n == "sub/optional_missing.txt"));
+}

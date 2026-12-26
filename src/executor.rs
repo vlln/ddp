@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Write};
-use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
+use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::os::unix::io::AsRawFd;
 use std::os::unix::process::CommandExt;
 use std::path::Path;
@@ -25,8 +25,8 @@ use crate::ops::{
     guess_mime, load_role_key, project_registry, ExtraBlob,
 };
 use crate::path_safety::{
-    hash_open_file, ingest_open_file_to_cas, open_external_file_nofollow, try_ficlone,
-    validate_safe_relpath, verify_ddp_dir_no_symlinks,
+    hash_open_file, ingest_open_file_to_cas, open_external_file_nofollow,
+    open_sandbox_output_nofollow, try_ficlone, validate_safe_relpath, verify_ddp_dir_no_symlinks,
 };
 
 pub const DEFAULT_EXEC_TIMEOUT_SEC: u32 = 300;
@@ -608,17 +608,9 @@ pub fn execute_controlled(project_root: &Path, mut req: ExecRequest) -> Result<E
         String,
         String,
     )> {
+        let is_explicit = matches!(&req.outputs, OutputPolicy::Explicit(_));
         let mut collected_paths: Vec<String> = match &req.outputs {
-            OutputPolicy::Explicit(list) => {
-                let mut found = Vec::new();
-                for rel in list {
-                    let p = sandbox_dir.join(rel);
-                    if p.exists() || p.symlink_metadata().is_ok() {
-                        found.push(rel.clone());
-                    }
-                }
-                found
-            }
+            OutputPolicy::Explicit(list) => list.clone(),
             OutputPolicy::ObservedDiff => {
                 let mut discovered = Vec::new();
                 walk_sandbox_outputs(&sandbox_dir, &sandbox_dir, &initial_input_paths, &mut discovered)?;
@@ -636,19 +628,14 @@ pub fn execute_controlled(project_root: &Path, mut req: ExecRequest) -> Result<E
                     "command output '{rel}' collided with reserved .ddp_logs/ namespace"
                 )));
             }
-            let full = sandbox_dir.join(&rel);
-            let smeta = fs::symlink_metadata(&full)?;
-            if smeta.file_type().is_symlink() || !smeta.file_type().is_file() {
+            let Some(mut f) = open_sandbox_output_nofollow(&sandbox_dir, &rel)? else {
+                if is_explicit {
+                    continue;
+                }
                 return Err(DdpError::ExecError(format!(
-                    "command output '{rel}' is not a regular file (symlink/fifo/socket/device forbidden)"
+                    "observed command output '{rel}' vanished before ingestion"
                 )));
-            }
-            if smeta.nlink() > 1 {
-                return Err(DdpError::ExecError(format!(
-                    "command output '{rel}' is a hardlink (nlink > 1 forbidden)"
-                )));
-            }
-            let mut f = File::open(&full)?;
+            };
             let ing = ingest_open_file_to_cas(&blobs_dir, &mut f)?;
             let eb = match ing.inline_data {
                 Some(bytes) => ExtraBlob::Inline(ing.hash, bytes),

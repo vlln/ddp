@@ -384,17 +384,32 @@ fn handle_connection(mut stream: TcpStream, cfg: &UiConfig) -> Result<()> {
             } else {
                 let scope = req_json.get("scope").and_then(|v| v.as_str()).unwrap_or("");
                 let decision = req_json.get("decision").and_then(|v| v.as_str()).unwrap_or("");
+                let note = req_json
+                    .get("note")
+                    .and_then(|v| v.as_str())
+                    .filter(|s| !s.is_empty());
                 let passphrase = req_json
                     .get("passphrase")
                     .and_then(|v| v.as_str())
                     .filter(|s| !s.is_empty());
 
                 let res = (|| -> Result<Value> {
+                    if decision != "approved" && decision != "rejected" {
+                        return Err(DdpError::InvalidInput(
+                            "decision must be 'approved' or 'rejected'".into(),
+                        ));
+                    }
+                    let mut meta = serde_json::Map::new();
+                    meta.insert("gate_decision".into(), json!(decision));
+                    if let Some(n) = note {
+                        crate::path_safety::validate_bounded_string(n, 2000, "note")?;
+                        meta.insert("note".into(), json!(n));
+                    }
                     let human_sk = load_role_key(&cfg.target_path, "human", passphrase)?;
                     let body = json!({
                         "op": "deliver",
                         "scope": scope,
-                        "meta": { "gate_decision": decision }
+                        "meta": meta
                     });
                     let (seq, rh, _) = append_record_locked(
                         &cfg.target_path,

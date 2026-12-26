@@ -214,7 +214,7 @@ pub fn open_workspace_file_nofollow(project_root: &Path, relpath: &str) -> Resul
         libc::openat(
             cur_dir.as_raw_fd(),
             leaf_c.as_ptr(),
-            libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+            libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC,
         )
     };
     if leaf_fd < 0 {
@@ -231,6 +231,86 @@ pub fn open_workspace_file_nofollow(project_root: &Path, relpath: &str) -> Resul
         )));
     }
     Ok(file)
+}
+
+
+/// Open a regular, non-hardlinked output file strictly inside `sandbox_dir` using component-wise
+/// `openat(..., O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)`.
+/// - Returns `Ok(None)` ONLY when the path genuinely does not exist (`ENOENT`) and no intermediate
+///   component is a symlink.
+/// - Hard-fails with `DdpError::ExecError` on any intermediate or leaf symlink (`ELOOP`),
+///   non-directory intermediate (`ENOTDIR`), non-regular file (FIFO/socket/device/dir), or hardlink (`nlink > 1`).
+pub fn open_sandbox_output_nofollow(sandbox_dir: &Path, relpath: &str) -> Result<Option<File>> {
+    validate_safe_relpath(relpath)?;
+    let segs: Vec<&str> = relpath.split('/').collect();
+
+    let root_cstr = CString::new(sandbox_dir.as_os_str().as_bytes())
+        .map_err(|_| DdpError::ExecError("invalid sandbox root path".into()))?;
+    let root_fd = unsafe {
+        libc::open(
+            root_cstr.as_ptr(),
+            libc::O_RDONLY | libc::O_DIRECTORY | libc::O_CLOEXEC,
+        )
+    };
+    if root_fd < 0 {
+        return Err(DdpError::Io(std::io::Error::last_os_error()));
+    }
+    let mut cur_dir = unsafe { OwnedFd::from_raw_fd(root_fd) };
+
+    for &dir_seg in &segs[..segs.len() - 1] {
+        let seg_c = CString::new(dir_seg.as_bytes())
+            .map_err(|_| DdpError::ExecError("invalid output directory segment".into()))?;
+        let next_fd = unsafe {
+            libc::openat(
+                cur_dir.as_raw_fd(),
+                seg_c.as_ptr(),
+                libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+            )
+        };
+        if next_fd < 0 {
+            let err = std::io::Error::last_os_error();
+            if err.raw_os_error() == Some(libc::ENOENT) {
+                return Ok(None);
+            }
+            return Err(DdpError::ExecError(format!(
+                "command output '{relpath}' traversed forbidden directory component '{dir_seg}' (symlink or non-directory): {err}"
+            )));
+        }
+        cur_dir = unsafe { OwnedFd::from_raw_fd(next_fd) };
+    }
+
+    let leaf = segs[segs.len() - 1];
+    let leaf_c = CString::new(leaf.as_bytes())
+        .map_err(|_| DdpError::ExecError("invalid output leaf filename".into()))?;
+    let leaf_fd = unsafe {
+        libc::openat(
+            cur_dir.as_raw_fd(),
+            leaf_c.as_ptr(),
+            libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC,
+        )
+    };
+    if leaf_fd < 0 {
+        let err = std::io::Error::last_os_error();
+        if err.raw_os_error() == Some(libc::ENOENT) {
+            return Ok(None);
+        }
+        return Err(DdpError::ExecError(format!(
+            "command output '{relpath}' cannot be safely opened with O_NOFOLLOW (symlink/forbidden): {err}"
+        )));
+    }
+    let file = unsafe { File::from_raw_fd(leaf_fd) };
+    let meta = file.metadata()?;
+    if !meta.file_type().is_file() {
+        return Err(DdpError::ExecError(format!(
+            "command output '{relpath}' is not a regular file (symlink/fifo/socket/device forbidden)"
+        )));
+    }
+    if meta.nlink() > 1 {
+        return Err(DdpError::ExecError(format!(
+            "command output '{relpath}' is a hardlink (nlink > 1 forbidden)"
+        )));
+    }
+    Ok(Some(file))
 }
 
 /// Validate and open an external file per Spec 04 §3.4:

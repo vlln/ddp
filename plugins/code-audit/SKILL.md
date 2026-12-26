@@ -1,6 +1,6 @@
 # Code Audit Workflow (`code-audit`, Pure Layer 3a)
 
-This plugin enforces a tamper-evident security audit lifecycle using only DDP's built-in declarative micro-engine (zero external processes):
+This plugin enforces a tamper-evident security audit lifecycle using only DDP's built-in declarative micro-engine (zero external processes). Start the session with target source files registered as genesis inputs (`ddp start --input <path>... --checker code-audit`) so `audit/threat-model.md` can cite them as predecessors:
 
 1. **Threat Model (`audit/threat-model.md`)** — `writer_role = agent`, `cardinality = once`, `lock_after = audit/findings.json`.
    Define assets, trust boundaries, and attacker capabilities first. Once `audit/findings.json` is recorded, the threat model is permanently locked against retroactive edits.
