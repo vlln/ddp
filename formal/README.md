@@ -1,10 +1,10 @@
-# DDP v2 Formal Verification (TLA+ / TLC)
+# DDP Formal Verification (TLA+ / TLC)
 
-Exhaustively model-checked TLA+ specifications for DDP v2 using TLC (`TLC2 Version 2026.12.16.022133`, OpenJDK 17.0.21.1).
+Exhaustively model-checked TLA+ specifications for DDP using TLC (`TLC2 Version 2026.12.16.022133`, OpenJDK 17.0.21.1).
 
 ## 1. `DDPLayer2Slice.tla` (`DDPLayer2Slice.cfg`)
 
-Models the DDP v2 Layer 2 semantic protocol state machine and the Spec 01 §3.2 6-rule reverse causal slice closure `Closure(T)` anchored at genesis `#1`:
+Models the DDP Layer 2 semantic protocol state machine and the Spec 01 §3.2 6-rule reverse causal slice closure `Closure(T)` anchored at genesis `#1`:
 
 - **Roles**: `Host`, `Human`, `Agent`, `Env`
 - **Operations**: `submit` (nested delegations with `parent`, `caller`, `to`, `rule`, `status \in {"open", "closed"}`), `register` (`kind \in {"input", "orient", "decision", "file", "exec_out"}`, `scope`, `refs`), `deliver` (closes open scope, exposes `delivered_refs` to `caller` and parent).

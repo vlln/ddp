@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-DDP v2 Rust -> TLC Trace Checker (Spec-Implementation Refinement Guard).
+DDP Rust -> TLC Trace Checker (Spec-Implementation Refinement Guard).
 
 1. Runs `cargo test --offline --test trace_export_for_tlc` to export a live,
    verified Rust execution trace into a temporary `TraceData.tla` module.

@@ -26,7 +26,7 @@ use crate::unpack::{unpack_bundle_with_rules, UnpackScope};
 #[command(
     name = "ddp",
     version,
-    about = "Verifiable Decision-Execution Provenance (DDP v2)"
+    about = "Verifiable Decision-Execution Provenance (DDP)"
 )]
 pub(crate) struct Cli {
     #[command(subcommand)]

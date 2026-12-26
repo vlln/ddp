@@ -1,6 +1,6 @@
 -------------------------- MODULE DDPLayer2Trace --------------------------
 (*
- * Refinement / Trace Checker for DDP v2 Layer 2.
+ * Refinement / Trace Checker for DDP Layer 2.
  * Replays an exported Rust execution trace (TraceData!Trace) step-by-step
  * through the exact Submit / Register / Deliver actions of DDPLayer2Slice.
  * Any step that violates DDPLayer2Slice preconditions triggers a TLC deadlock

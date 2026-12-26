@@ -1,6 +1,6 @@
 ---
 name: paper-repro
-description: Verifiable scientific paper reproduction workflow on top of DDP v2.
+description: Verifiable scientific paper reproduction workflow on top of DDP.
 ---
 # Paper Reproduction Protocol (`paper-repro`)
 

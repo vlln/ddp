@@ -1,6 +1,6 @@
 # Spec 06: 形式化保证、无界归纳证明与信任边界
 
-本文档给出 DDP v2 核心状态机（Spec 01–04）的**无界理论证明（Unbounded Proofs）**、显式信任公理与反面边界刻画，与 `formal/` 中的有界穷举 TLC 模型及 `tests/prop_causal_slice_and_l2.rs` 随机属性测试互为补充。
+本文档给出 DDP 核心状态机（Spec 01–04）的**无界理论证明（Unbounded Proofs）**、显式信任公理与反面边界刻画，与 `formal/` 中的有界穷举 TLC 模型及 `tests/prop_causal_slice_and_l2.rs` 随机属性测试互为补充。
 
 ---
 
