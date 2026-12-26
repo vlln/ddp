@@ -8,13 +8,13 @@ DDP follows a minimalist, spec-first engineering standard: small surface area, h
 - **Layer 1 Freeze**: `src/layer1.rs` must remain domain-agnostic—never parse JSON, interpret filenames, or inspect roles inside Layer 1.
 - **Human/Agent Lane Isolation**: The MCP server (`ddp mcp serve`) is strictly `agent`-only. Never expose `human.key` signing or `ddp approve` over MCP.
 - **Honest Security Boundaries**: Never overstate isolation guarantees. If a backend runs under the same OS UID as the agent, it must report `dev-same-uid`.
-- **Pre-Push Gate (Local-First CI Policy)**: GitHub Actions `ci.yml` is **manual-only** (`workflow_dispatch`), and `release.yml` runs **only** on `v*` tags or manual dispatch. Everyday commits and PRs do not automatically consume GitHub runners (especially macOS quota). Every commit must instead pass locally with zero warnings:
+- **Pre-Push Gate**: GitHub Actions `ci.yml` automatically runs `ubuntu-latest` tests and TLA+ checks on `master` pushes and pull requests (`macos-latest` remains **manual-only** via `workflow_dispatch`), and `release.yml` runs on `v*` tags or manual dispatch. Every commit should pass locally with zero warnings:
   ```bash
   cargo fmt --all -- --check
   cargo clippy --all-targets -- -D warnings
   cargo test --offline
   ```
-  Use `python3 scripts/release-check.py` for the architecture / compatibility-sunset gate, and trigger `CI` manually from the Actions tab only when you want a clean-runner cross-check.
+  Use `python3 scripts/release-check.py` for the architecture / compatibility-sunset gate, and trigger `CI` manually from the Actions tab when you want a clean-runner `macos-latest` cross-check.
 
 ## 2. Testing Policy (Anti-False-Green)
 
