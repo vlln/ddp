@@ -38,6 +38,10 @@ detect_target() {
     ARCHIVE_EXT="tar.gz"
 }
 
+is_valid_version() {
+    printf '%s\n' "$1" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$'
+}
+
 get_latest_version() {
     # Prefer the 302 redirect on /releases/latest (does not consume GitHub API quota).
     VERSION="$(curl -fsSI "${RELEASE_BASE}/latest" 2>/dev/null \
@@ -47,6 +51,7 @@ get_latest_version() {
             | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -n 1 || true)"
     fi
     [ -n "$VERSION" ] || error "Cannot determine latest version (set DDP_VERSION=vX.Y.Z explicitly)"
+    is_valid_version "$VERSION" || error "Invalid release version returned by remote: ${VERSION}"
 }
 
 verify_checksum() {
@@ -56,7 +61,7 @@ verify_checksum() {
         warn "DDP_SKIP_CHECKSUM=1 set — SKIPPING checksum verification (NOT RECOMMENDED)"
         return 0
     fi
-    expected="$(grep "[[:space:]]${name}\$" "${CHECKSUMS}" | awk '{print $1}' || true)"
+    expected="$(awk -v n="$name" '($2 == n || $2 == "*"n) {print $1; exit}' "${CHECKSUMS}" || true)"
     [ -n "$expected" ] || error "checksum for ${name} not found in checksums.txt — refusing to install"
     if command -v sha256sum >/dev/null 2>&1; then
         actual="$(sha256sum "$file" | awk '{print $1}')"
@@ -72,7 +77,10 @@ verify_checksum() {
 main() {
     detect_target
     if [ "${DDP_VERSION:-}" != "" ]; then
-        VERSION="$DDP_VERSION"
+        if ! is_valid_version "$DDP_VERSION"; then
+            error "Invalid DDP_VERSION format: ${DDP_VERSION} (expected vX.Y.Z)"
+        fi
+        VERSION="$DDP_VERSION" 
         info "Pinned version: $VERSION"
     else
         get_latest_version
@@ -102,12 +110,15 @@ main() {
         error "Archive contains unsafe paths — refusing to extract"
     fi
 
-    tar -xzf "$ARCHIVE" -C "$TEMP_DIR"
-    [ -f "${TEMP_DIR}/${BINARY_NAME}" ] || error "Archive does not contain '${BINARY_NAME}'"
+    tar -xzf "$ARCHIVE" -C "$TEMP_DIR" "$BINARY_NAME"
+    [ -f "${TEMP_DIR}/${BINARY_NAME}" ] && [ ! -L "${TEMP_DIR}/${BINARY_NAME}" ] \
+        || error "Archive does not contain regular file '${BINARY_NAME}'"
 
     mkdir -p "$INSTALL_DIR"
-    mv "${TEMP_DIR}/${BINARY_NAME}" "${INSTALL_DIR}/${BINARY_NAME}"
-    chmod 755 "${INSTALL_DIR}/${BINARY_NAME}"
+    DEST_TMP="$(mktemp "${INSTALL_DIR}/.${BINARY_NAME}.tmp.XXXXXX")"
+    cp "${TEMP_DIR}/${BINARY_NAME}" "$DEST_TMP"
+    chmod 755 "$DEST_TMP"
+    mv -f "$DEST_TMP" "${INSTALL_DIR}/${BINARY_NAME}"
 
     info "Installed to ${INSTALL_DIR}/${BINARY_NAME}"
     "${INSTALL_DIR}/${BINARY_NAME}" --version >/dev/null \

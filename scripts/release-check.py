@@ -55,7 +55,9 @@ def check_version_consistency(root: Path, cargo_ver: str, target_ver: str, relea
     lock_path = root / "Cargo.lock"
     if lock_path.is_file():
         m = LOCK_PKG_RE.search(lock_path.read_text(encoding="utf-8"))
-        if m and m.group(1) != cargo_ver:
+        if not m:
+            errors.append("[VERSION] Cargo.lock missing `ddp` package version entry")
+        elif m.group(1) != cargo_ver:
             errors.append(
                 f"[VERSION] Cargo.lock ddp version ({m.group(1)}) != Cargo.toml ({cargo_ver})"
             )
@@ -116,15 +118,25 @@ def check_layer1_whitelist(root: Path) -> list[str]:
     l1 = root / "src" / "layer1.rs"
     if not l1.is_file():
         return []
-    text = l1.read_text(encoding="utf-8")
+    code_lines = [
+        re.sub(r"//.*$", "", ln) for ln in l1.read_text(encoding="utf-8").splitlines()
+    ]
+    text = "\n".join(code_lines)
     errors: list[str] = []
-    if "serde_json" in text:
+    if re.search(r"\bserde_json\b", text):
         errors.append("[LAYER1] src/layer1.rs must remain JSON-free (found `serde_json`)")
-    found_mods = sorted(set(CRATE_MOD_RE.findall(text)) - LAYER1_ALLOWED_CRATE_MODS)
-    for mod in found_mods:
+    found_mods = set(CRATE_MOD_RE.findall(text))
+    for grp in re.findall(r"\buse\s+crate::\{([^}]+)\}", text):
+        for item in grp.split(","):
+            head = item.strip().split("::")[0].split(" as ")[0].strip()
+            if head and head != "self":
+                found_mods.add(head)
+    for mod in sorted(found_mods - LAYER1_ALLOWED_CRATE_MODS):
         errors.append(
             f"[LAYER1] src/layer1.rs references `crate::{mod}`, outside whitelist {sorted(LAYER1_ALLOWED_CRATE_MODS)}"
         )
+    if re.search(r"\bsuper::", text):
+        errors.append("[LAYER1] src/layer1.rs must not use `super::` imports")
     return errors
 
 

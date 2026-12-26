@@ -12,14 +12,20 @@ fi
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DDP="${DDP_BIN:-$REPO_ROOT/target/release/ddp}"
 TMP_LOGS="$(mktemp -d /tmp/ddp-sb-logs.XXXXXX)"
-trap 'rm -rf "$TMP_LOGS"' EXIT
+PROJ=""
+cleanup() {
+  rm -rf "$TMP_LOGS"
+  if [ -n "$PROJ" ]; then
+    rm -rf "$PROJ"
+  fi
+}
+trap cleanup EXIT
 if [ ! -x "$DDP" ]; then
   echo "FAIL: ddp binary not found/executable at $DDP" >&2
   exit 1
 fi
 
 PROJ="$(mktemp -d /tmp/ddp-sb-verify.XXXXXX)"
-trap 'rm -rf "$PROJ"' EXIT
 
 echo "== Project: $PROJ =="
 (cd "$PROJ" && "$DDP" start --instructions "seatbelt-live-verify" >/dev/null)
@@ -106,6 +112,6 @@ if [ "$FAILURES" -eq 0 ]; then
   exit 0
 else
   echo "$FAILURES Seatbelt check(s) FAILED (project dir kept for inspection: $PROJ)"
-  trap - EXIT
+  trap 'rm -rf "$TMP_LOGS"' EXIT
   exit 1
 fi

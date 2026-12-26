@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Local pre-release verification gate. Run in a normal Terminal before pushing a v* tag.
 #
-# CI policy: ci.yml is manual-only; release.yml runs only on v* tags or manual dispatch.
+# CI policy: ci.yml runs ubuntu-latest on master push/PR (macos-latest manual-only); release.yml runs on v* tags or manual dispatch.
 # This script proves locally everything it can prove without cloud runners, leaving
 # CI responsible only for clean-runner multi-arch packaging and release publishing.
 set -euo pipefail
@@ -32,7 +32,7 @@ Options:
 
 Environment:
   JAVA_HOME         Optional JDK path used for TLC (otherwise auto-detected from PATH or macOS java_home)
-  TLA2TOOLS_JAR     Optional path to tla2tools.jar (otherwise checked in formal/, /tmp, or downloaded to /tmp)
+  TLA2TOOLS_JAR     Optional path to tla2tools.jar (otherwise checked in formal/, /tmp, or downloaded to ${TMPDIR:-/tmp})
 
 Examples:
   # Full local gate on macOS, run in a normal Terminal:
@@ -156,9 +156,6 @@ else
     JAVA_BIN="$(command -v java)"
   elif [ "$(uname -s)" = "Darwin" ] && /usr/libexec/java_home >/dev/null 2>&1; then
     JAVA_BIN="$(/usr/libexec/java_home)/bin/java"
-  elif [ -x /tmp/ddp-jdk/Contents/Home/bin/java ]; then
-    # Fallback for local extracted JDK bundles (e.g. CI-less dev environments).
-    JAVA_BIN="/tmp/ddp-jdk/Contents/Home/bin/java"
   fi
 
   if [ -z "$JAVA_BIN" ] || [ ! -x "$JAVA_BIN" ]; then
@@ -169,6 +166,9 @@ else
   export PATH="$JAVA_DIR:$PATH"
   echo "Using Java: $JAVA_DIR/java"
 
+  TLA_VERSION="${TLA2TOOLS_VERSION:-v1.8.0}"
+  TLA_SHA256="${TLA2TOOLS_SHA256:-9b36e67cd0e1200c7c9cb7cb33ee3b23ace9df55d15e90a9a939f04a5a771ea1}"
+  DOWNLOADED_JAR=0
   JAR="${TLA2TOOLS_JAR:-}"
   if [ -z "$JAR" ] || [ ! -f "$JAR" ]; then
     if [ -f formal/tla2tools.jar ]; then
@@ -178,11 +178,24 @@ else
     else
       JAR="${TMPDIR:-/tmp}/tla2tools.jar"
       if [ ! -f "$JAR" ]; then
-        echo "Downloading tla2tools.jar to $JAR ..."
+        echo "Downloading tla2tools.jar (${TLA_VERSION}) to $JAR ..."
         curl -fsSL -o "$JAR" \
-          https://github.com/tlaplus/tlaplus/releases/latest/download/tla2tools.jar
+          "https://github.com/tlaplus/tlaplus/releases/download/${TLA_VERSION}/tla2tools.jar"
+        DOWNLOADED_JAR=1
       fi
     fi
+  fi
+  if command -v sha256sum >/dev/null 2>&1; then
+    ACTUAL_SHA="$(sha256sum "$JAR" | awk '{print $1}')"
+  else
+    ACTUAL_SHA="$(shasum -a 256 "$JAR" | awk '{print $1}')"
+  fi
+  if [ "$ACTUAL_SHA" != "$TLA_SHA256" ]; then
+    if [ "$DOWNLOADED_JAR" -eq 1 ]; then
+      rm -f "$JAR"
+    fi
+    echo "ERROR: tla2tools.jar SHA-256 mismatch at $JAR (expected $TLA_SHA256, got $ACTUAL_SHA)" >&2
+    exit 1
   fi
   export TLA2TOOLS_JAR="$JAR"
   echo "Using tla2tools.jar: $JAR"
@@ -227,7 +240,7 @@ if [ "$WITH_LINUX_VM" -eq 1 ]; then
   orb -m "$VM_NAME" bash -s -- "$MAC_SRC" <<'VMEOF'
 set -euo pipefail
 SRC="$1"
-DEST="/home/vlln/ddp-v2"
+DEST="${DDP_VM_DEST:-$HOME/.cache/ddp-pre-release/src}"
 if [ ! -f "$SRC/Cargo.toml" ]; then
   echo "ERROR: repo not visible inside VM at $SRC" >&2
   exit 1

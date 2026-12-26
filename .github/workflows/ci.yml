@@ -1,9 +1,12 @@
 name: CI
 
-# Manual-only by design: routine verification runs locally (see CONTRIBUTING.md and
-# scripts/pre-release-check.sh). Release tags trigger ONLY release.yml, avoiding
-# duplicate macOS/TLC jobs competing for GitHub's shared macOS runner quota.
+# Fast ubuntu-latest checks + TLA+ formal verification run on every push/PR to master.
+# Expensive macos-latest matrix runs only on manual workflow_dispatch (and on v* tags
+# in release.yml) so PRs never saturate GitHub's shared macOS runner quota.
 on:
+  push:
+    branches: ["master"]
+  pull_request:
   workflow_dispatch:
 
 permissions:
@@ -15,6 +18,8 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
+  TLA2TOOLS_VERSION: v1.8.0
+  TLA2TOOLS_SHA256: 9b36e67cd0e1200c7c9cb7cb33ee3b23ace9df55d15e90a9a939f04a5a771ea1
 
 jobs:
   check:
@@ -24,7 +29,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["ubuntu-latest", "macos-latest"]' || '["ubuntu-latest"]') }}
 
     steps:
       - uses: actions/checkout@v4
@@ -66,10 +71,11 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Download tla2tools.jar
+      - name: Download and verify pinned tla2tools.jar
         run: |
           curl -fsSL -o /tmp/tla2tools.jar \
-            https://github.com/tlaplus/tlaplus/releases/latest/download/tla2tools.jar
+            "https://github.com/tlaplus/tlaplus/releases/download/${TLA2TOOLS_VERSION}/tla2tools.jar"
+          echo "${TLA2TOOLS_SHA256}  /tmp/tla2tools.jar" | sha256sum -c -
 
       - name: TLC exhaustive model checks
         working-directory: formal
