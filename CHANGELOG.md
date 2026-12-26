@@ -4,6 +4,19 @@ All notable changes to DDP are documented in this file. Format follows [Keep a C
 
 ## [Unreleased]
 
+## [0.2.4] - 2026-12-25
+
+### Performance
+- **Verified Incremental `RuntimeStateCache` & UI Delta Graph Cache ($O(N) \to O(1)$)**: Added bounded in-process `RuntimeStateCache` with exact `(chain_id, head_seq, head_hash)` hit reuse and cryptographically verified forward-delta catch-up (`load_records_after` + `verify_delta_records_l1` + `replay_records_into_state`), pre-parsed built-in `ooda`/`execution` TOML rules once per `RuleRegistry`, and added incremental `/api/graph` delta caching in `ddp ui`. Persistent MCP 999-record append dropped **41.1×** (43,858 ms → 1,068 ms; tail per-record latency **84.5×** from 83.6 ms → 0.99 ms), warm UI `/api/graph` dropped **19.8×** (91.0 ms → 4.59 ms), while `ddp verify` and offline bundles strictly bypass the cache for full cold verification.
+- **Constant-Memory Streaming Blob I/O ($O(1)$ RSS) & Parallel L1 Ed25519 Verification**: Enabled `rusqlite` bundled `blob` incremental I/O (zero new crates) with 128 KiB streaming SHA-256 verification and materialization across `verify` (runtime & bundle), `unpack`, `export`, and `executor` sandbox input mounting—holding 32 MiB blob `verify`/`unpack` peak RSS at **6.25–6.38 MiB**. Parallelized stateless L1 Ed25519 strict signature verification via `std::thread::scope` for chains with $N \ge 32$ (deterministic minimum-`seq` error reporting), reducing 1,000-record cold `ddp verify` from 67.2 ms → **43.9 ms** on 2 vCPUs.
+- **Eliminate $O(N^2 \log N)$ Layer 3a Declarative `slots` Scans & Zero-Copy Record Loading**: Added `StateView::entries_by_scope` index, $O(\log k)$ `binary_search` on ascending `input_refs`, zero-allocation `compute_declarative_slot_refs`, per-registry SHA-256-pinned external TOML cache, and zero-copy SQLite `get_ref().as_blob()` record loading—accelerating 1,000-record `slots` `verify` by **4.88×** (214.4 ms → 43.95 ms) and `register` by **1.22×**.
+
+### Changed
+- **Structural Entropy Compression**: Unified all 5 write-path L2/L3 commit sites onto zero-clone `validate_and_apply_l2_l3_in_tx`, removed residual write-path `StateView::clone()` (5 → 0) and dead helpers, and tightened 60 internal-only `pub` symbols to `pub(crate)` (-31.3% exported API surface).
+
+### Fixed
+- Eliminated global `/tmp` directory snapshot race in `layer3_02_blob_dir_cleaned_on_nonzero_exit_and_timeout` using a per-test marker file, and added end-to-end observers for cross-process `RuntimeStateCache`/UI delta catch-up, 5 MiB streaming CAS/bundle roundtrips, and parallel Ed25519 tamper rejection (95/95 tests passing).
+
 ## [0.2.3] - 2026-12-25
 
 ### Security
