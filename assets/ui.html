@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><title>DDP v2 Decision Graph</title>
+<html lang="en"><head><meta charset="utf-8"><title>DDP Decision Graph</title>
 <style>
 :root{
   --bg:#0c0e12;
@@ -22,14 +22,13 @@
   --mono:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;
   --sans:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
 }
-*{box-sizing:border-box}
+*{box-sizing:border-box;scrollbar-width:thin;scrollbar-color:#282f3e transparent}
 html,body{height:100%;margin:0;background:var(--bg);color:var(--text);font-family:var(--sans);font-size:13px;-webkit-font-smoothing:antialiased}
 body{display:flex;flex-direction:column;overflow:hidden}
 ::-webkit-scrollbar{width:7px;height:7px}
 ::-webkit-scrollbar-track{background:transparent}
 ::-webkit-scrollbar-thumb{background:#282f3e;border-radius:4px}
 ::-webkit-scrollbar-thumb:hover{background:#3a4358}
-*{scrollbar-width:thin;scrollbar-color:#282f3e transparent}
 :focus-visible{outline:2px solid var(--accent-submit);outline-offset:2px}
 
 header{
@@ -48,8 +47,7 @@ header h2{margin:0;font-size:14px;font-weight:600;letter-spacing:-0.01em;color:v
 .pill{
   display:inline-flex;align-items:center;gap:5px;
   padding:2px 8px;border-radius:4px;font-size:11px;font-weight:500;font-family:var(--mono);
-  background:var(--surface-2);color:var(--text-muted);border:1px solid var(--border);
-  white-space:nowrap;
+  background:var(--surface-2);color:var(--text-muted);border:1px solid var(--border);white-space:nowrap;
 }
 .pill.clickable{cursor:pointer}
 .pill.clickable:hover{border-color:var(--border-strong);color:var(--text)}
@@ -64,12 +62,11 @@ header h2{margin:0;font-size:14px;font-weight:600;letter-spacing:-0.01em;color:v
   padding:7px 16px;background:rgba(212,91,91,0.12);border-bottom:1px solid rgba(212,91,91,0.35);
   color:#f2b6b6;font-size:12px;flex-shrink:0;
 }
-
 #main{display:flex;flex:1;min-height:0}
-#left{width:54%;display:flex;flex-direction:column;border-right:1px solid var(--border);min-height:0;background:var(--bg)}
-#right{width:46%;display:flex;flex-direction:column;min-height:0;background:var(--surface)}
+#left{width:56%;display:flex;flex-direction:column;border-right:1px solid var(--border);min-height:0;background:var(--bg)}
+#right{width:44%;display:flex;flex-direction:column;min-height:0;background:var(--surface)}
 
-#gates{padding:8px 12px 0 12px;flex-shrink:0;max-height:28%;overflow:auto}
+#gates{padding:8px 12px 0 12px;flex-shrink:0;max-height:26%;overflow:auto}
 #gates:empty{display:none}
 .gate-banner{
   display:flex;align-items:center;justify-content:space-between;gap:10px;
@@ -88,46 +85,69 @@ header h2{margin:0;font-size:14px;font-weight:600;letter-spacing:-0.01em;color:v
 .gate-btns{display:flex;gap:6px;flex-shrink:0}
 
 .dag-panel{
-  flex:0 0 46%;display:flex;flex-direction:column;
+  flex:1 1 66%;display:flex;flex-direction:column;
   margin:8px 12px 6px 12px;background:var(--well);
-  border:1px solid var(--border);border-radius:6px;min-height:170px;overflow:hidden;
+  border:1px solid var(--border);border-radius:6px;min-height:200px;overflow:hidden;
 }
+#left.list-collapsed .dag-panel{flex:1 1 auto}
+#left.list-collapsed #nodes{display:none}
 .dag-bar{
-  display:flex;align-items:center;justify-content:space-between;gap:8px;
+  display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;
   padding:5px 10px;background:var(--surface);border-bottom:1px solid var(--border);
   font-size:11px;color:var(--text-muted);flex-shrink:0;
 }
+.dag-bar-left,.dag-bar-right{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .dag-bar-title{font-weight:600;letter-spacing:0.03em;color:var(--text-muted);text-transform:uppercase;font-size:10.5px}
-.legend{display:flex;flex-wrap:wrap;align-items:center;gap:9px;font-size:10.5px;color:var(--text-muted)}
+.dag-axis-hint,.dag-kbd-hint{font-family:var(--mono);font-size:10px;color:var(--text-dim)}
+.legend{display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:10.5px;color:var(--text-muted)}
 .legend span{display:inline-flex;align-items:center;gap:4px}
 .dot{width:7px;height:7px;border-radius:2px;display:inline-block}
+.edge-key{display:inline-block;width:14px;height:0;border-top:1.5px solid var(--text-muted)}
+.edge-key.dash{border-top-style:dashed}
+.edge-key.dotl{border-top-style:dotted}
 .legend-sep{color:var(--border-strong)}
 
-#dagWrap{flex:1;overflow:auto;position:relative;background:var(--well)}
+#dagWrap{
+  flex:1;overflow:auto;position:relative;
+  background-color:var(--well);
+  background-image:radial-gradient(circle,rgba(124,134,157,0.16) 1px,transparent 1px);
+  background-size:24px 24px;
+}
 #dagSvg{display:block;min-width:100%;min-height:100%}
 .dag-edge{fill:none;stroke:#3c465b;stroke-width:1.4;opacity:0.82;transition:opacity 0.15s,stroke 0.15s,stroke-width 0.15s}
-.dag-edge.in{stroke:var(--accent-in);stroke-width:2.1;opacity:1}
-.dag-edge.out{stroke:var(--accent-out);stroke-width:2.1;opacity:1}
-.dag-edge.dim{opacity:0.2}
+.dag-edge.e-gate{stroke-dasharray:6 4}
+.dag-edge.e-log{stroke-dasharray:2 3;opacity:0.5}
+.dag-edge.in{stroke:var(--accent-in);stroke-width:2.2;opacity:1}
+.dag-edge.out{stroke:var(--accent-out);stroke-width:2.2;opacity:1}
+.dag-edge.dim{opacity:0.16}
 .dag-node{cursor:pointer}
-.dag-node .card-bg{fill:#151922;stroke:#2c3446;stroke-width:1.2;transition:stroke 0.15s,fill 0.15s,opacity 0.15s}
-.dag-node:hover .card-bg{fill:#1a202c;stroke:#47546f}
-.dag-node.sel .card-bg{fill:#1b2333;stroke:#dce3f0;stroke-width:1.8}
-.dag-node.hl-in .card-bg{stroke:var(--accent-in);stroke-width:1.5}
-.dag-node.hl-out .card-bg{stroke:var(--accent-out);stroke-width:1.5}
-.dag-node.dim{opacity:0.60}
+.dag-node .card-bg{fill:#141821;stroke:#2f374a;stroke-width:1.2;transition:stroke 0.15s,fill 0.15s,opacity 0.15s}
+.dag-node .card-inner{fill:none;stroke:transparent;stroke-width:1;pointer-events:none}
+.dag-node[data-role="human"] .card-bg{stroke-width:2}
+.dag-node[data-role="agent"] .card-inner{stroke:#2f374a}
+.dag-node[data-role="reviewer"] .card-bg{stroke-dasharray:5 3}
+.dag-node[data-role="executor"] .card-bg{stroke-dasharray:2 2.5;stroke-width:1.6}
+.dag-node[data-role="unknown"] .card-bg{stroke-dasharray:2 3}
+.dag-node:hover .card-bg{fill:#1a202c;stroke:#4f5d7a}
+.dag-node.sel .card-bg{fill:#1b2333;stroke:#dce3f0;stroke-width:2;stroke-dasharray:none}
+.dag-node.sel .card-inner{stroke:rgba(220,227,240,0.45)}
+.dag-node.hl-in .card-bg{stroke:var(--accent-in);stroke-width:1.7}
+.dag-node.hl-out .card-bg{stroke:var(--accent-out);stroke-width:1.7}
+.dag-node.dim{opacity:0.42}
 .dag-node text{font-family:var(--mono);font-size:10.5px;fill:var(--text);pointer-events:none}
 .dag-node .sub{font-family:var(--sans);font-size:10.5px;fill:var(--text-muted)}
 .dag-node .gate-tag{font-family:var(--mono);font-size:9.5px;font-weight:700}
 .dag-node .ab-tag{font-family:var(--mono);font-size:9.5px;font-weight:700;fill:#eef3ff}
 
 .list-bar{
-  display:flex;align-items:center;justify-content:space-between;gap:8px;
+  display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;
   padding:4px 14px;font-size:10.5px;font-weight:600;
   text-transform:uppercase;letter-spacing:0.04em;color:var(--text-dim);flex-shrink:0;
 }
-.list-bar-right{display:flex;align-items:center;gap:8px;text-transform:none;letter-spacing:0;font-weight:500}
-#nodes{flex:1;overflow:auto;padding:2px 12px 12px 12px}
+.list-bar-left,.list-bar-right{display:flex;align-items:center;gap:6px}
+.list-bar-right{text-transform:none;letter-spacing:0;font-weight:500}
+.filter-group{display:inline-flex;gap:3px}
+#nodes{flex:0 0 32%;min-height:110px;overflow:auto;padding:2px 12px 10px 12px}
 .node{
   padding:6px 10px;margin:4px 0;border-radius:5px;
   background:var(--surface);cursor:pointer;
@@ -138,24 +158,29 @@ header h2{margin:0;font-size:14px;font-weight:600;letter-spacing:-0.01em;color:v
 .node.hl{border-color:rgba(103,169,245,0.45);background:rgba(103,169,245,0.08)}
 .node.hl-out{border-color:rgba(224,159,74,0.45);background:rgba(224,159,74,0.08)}
 .node.sel{border-color:#9fb0cf;background:#1a2130}
-.node.is-log{opacity:0.78}
+.node.is-log{opacity:0.74}
 .node.is-log:hover,.node.is-log.sel{opacity:1}
 .node-row{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0}
 .node-main{display:flex;align-items:center;gap:8px;min-width:0;flex:1}
 .node-seq{font-family:var(--mono);font-size:11px;color:var(--text-muted);min-width:30px;flex-shrink:0}
-.node-op{font-family:var(--mono);font-size:11px;color:var(--text-muted);width:58px;flex-shrink:0}
+.node-op{font-family:var(--mono);font-size:11px;color:var(--text-muted);width:56px;flex-shrink:0}
 .node-lbl{color:var(--text);font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:0}
-.node-role{font-family:var(--mono);font-size:11px;color:var(--text-dim);flex-shrink:0}
 .node-actions{display:flex;gap:4px;flex-shrink:0}
 
+/* Role badge: text is primary, border shape is secondary (colorblind-safe). */
 .badge{
   display:inline-block;padding:1px 6px;border-radius:3px;font-size:10.5px;font-weight:600;
-  font-family:var(--mono);background:var(--surface-2);color:var(--text-muted);border:1px solid var(--border);
-  white-space:nowrap;
+  font-family:var(--mono);background:var(--surface-2);color:var(--text-muted);
+  border:1px solid var(--border-strong);white-space:nowrap;line-height:15px;
 }
-.badge.gate-pending{background:rgba(212,148,58,0.16);color:#f0c98d;border-color:rgba(212,148,58,0.4)}
-.badge.gate-approved{background:rgba(63,163,108,0.16);color:#8ad4aa;border-color:rgba(63,163,108,0.4)}
-.badge.gate-rejected{background:rgba(212,91,91,0.16);color:#e69b9b;border-color:rgba(212,91,91,0.4)}
+.badge.role-human{border-style:solid;border-width:2px;color:var(--text)}
+.badge.role-agent{border-style:double;border-width:3px;line-height:13px}
+.badge.role-reviewer{border-style:dashed}
+.badge.role-executor{border-style:dotted;border-width:2px;line-height:13px}
+.badge.role-unknown{border-style:dotted;background:transparent;color:var(--text-dim)}
+.badge.gate-pending{background:rgba(212,148,58,0.16);color:#f0c98d;border-color:rgba(212,148,58,0.45)}
+.badge.gate-approved{background:rgba(63,163,108,0.16);color:#8ad4aa;border-color:rgba(63,163,108,0.45)}
+.badge.gate-rejected{background:rgba(212,91,91,0.16);color:#e69b9b;border-color:rgba(212,91,91,0.45)}
 
 .tabs{
   display:flex;align-items:center;justify-content:space-between;gap:8px;
@@ -195,6 +220,11 @@ button.mini{padding:2px 7px;font-size:11px;font-family:var(--mono)}
 .kv-k{color:var(--text-dim);font-size:11px;font-family:var(--mono)}
 .kv-v{color:var(--text);overflow-wrap:anywhere;min-width:0}
 .kv-v.mono{font-family:var(--mono);font-size:11.5px;color:var(--text-muted)}
+.copy-chip{
+  cursor:pointer;border-bottom:1px dashed var(--border-strong);
+  transition:color 0.12s,border-color 0.12s;
+}
+.copy-chip:hover{color:var(--text);border-bottom-color:var(--accent-submit)}
 .ref-chip{
   display:inline-block;padding:1px 6px;margin-right:4px;margin-bottom:2px;border-radius:3px;
   font-family:var(--mono);font-size:11px;background:var(--surface-2);color:var(--accent-in);
@@ -218,6 +248,7 @@ details.raw-json summary{
 details.raw-json summary::-webkit-details-marker{display:none}
 details.raw-json summary:hover{color:var(--text)}
 details.raw-json[open] summary{border-bottom:1px solid var(--border)}
+#rawBodyPreviewBar{padding:8px 10px 0 10px}
 pre{
   background:transparent;padding:10px 12px;margin:0;overflow:auto;
   font-family:var(--mono);font-size:11.5px;line-height:1.45;color:#c9d1e0;
@@ -258,12 +289,12 @@ tr.diff-same td{color:var(--text-muted)}
 <body>
 <header>
   <div class="brand">
-    <span class="brand-tag">DDP v2</span>
+    <span class="brand-tag">DDP</span>
     <h2>Decision Graph</h2>
     <span id="liveDot" class="live-dot" title="Live SSE connected"></span>
   </div>
   <div class="hdr-meta">
-    <span id="verifyBadge" class="pill rw hidden">L1/L2/L3 verified</span>
+    <span id="verifyBadge" class="pill rw hidden" title="L1/L2/L3 verified">verified</span>
     <span id="sliceBadge" class="pill hidden">slice</span>
     <span id="chainIdBadge" class="pill clickable" tabindex="0" role="button" title="Click to copy full chain_id">chain: ...</span>
     <span id="modeBadge" class="pill">mode: ...</span>
@@ -280,14 +311,19 @@ tr.diff-same td{color:var(--text-muted)}
     <div id="gates"></div>
     <div class="dag-panel">
       <div class="dag-bar">
-        <span class="dag-bar-title">Causal DAG</span>
-        <div class="legend">
+        <div class="dag-bar-left">
+          <span class="dag-bar-title">Causal DAG</span>
+          <span class="dag-axis-hint" title="Horizontal axis is causal reference depth; vertical order in Records is monotonic log sequence #seq">depth = refs · #seq = log</span>
+          <span class="legend-sep">·</span>
+          <span class="dag-kbd-hint" title="j/k seq · g next pending gate · [/] upstream/downstream · c toggle list · d diff · l logs">j/k · g · [/] · c · d</span>
+        </div>
+        <div class="dag-bar-right legend">
           <span><i class="dot" style="background:var(--accent-submit)"></i>submit</span>
           <span><i class="dot" style="background:var(--accent-register)"></i>register</span>
           <span><i class="dot" style="background:var(--accent-deliver)"></i>deliver</span>
           <span><i class="dot" style="background:var(--accent-pending)"></i>gate</span>
           <span class="legend-sep">·</span>
-          <span><b style="color:var(--accent-in);font-weight:600">in</b>/<b style="color:var(--accent-out);font-weight:600">out</b></span>
+          <span title="Solid = causal ref, Dashed = gate decision, Dotted = log"><i class="edge-key"></i>ref <i class="edge-key dash"></i>gate <i class="edge-key dotl"></i>log</span>
         </div>
       </div>
       <div id="dagWrap">
@@ -295,10 +331,18 @@ tr.diff-same td{color:var(--text-muted)}
       </div>
     </div>
     <div class="list-bar">
-      <span>Records</span>
+      <div class="list-bar-left">
+        <span>Records</span>
+        <div class="filter-group" role="group" aria-label="Filter records">
+          <button id="fltAll" class="mini active" data-filter="all">All</button>
+          <button id="fltArtifacts" class="mini" data-filter="artifacts">Artifacts</button>
+          <button id="fltGates" class="mini" data-filter="gates">Gates</button>
+        </div>
+      </div>
       <div class="list-bar-right">
         <span id="nodeCountLabel"></span>
-        <button id="btnHideLogs" class="mini" title="Toggle .ddp_logs/* visibility">Hide logs</button>
+        <button id="btnHideLogs" class="mini hidden" title="Toggle .ddp_logs/* visibility (l)">Hide logs</button>
+        <button id="btnToggleList" class="mini" title="Collapse or expand record list (c)">Collapse</button>
       </div>
     </div>
     <div id="nodes"></div>
@@ -309,10 +353,10 @@ tr.diff-same td{color:var(--text-muted)}
         <button id="tabInspector" class="active" role="tab" aria-selected="true">Inspector</button>
         <button id="tabDiff" role="tab" aria-selected="false">Compare A/B</button>
       </div>
-      <div class="ab-chips">
+      <div id="abChips" class="ab-chips hidden">
         <span id="chipA" class="pill">A: -</span>
         <span id="chipB" class="pill">B: -</span>
-        <button id="btnClearAB" class="mini">Clear</button>
+        <button id="btnClearAB" class="mini hidden">Clear</button>
       </div>
     </div>
     <div id="inspectorPane">
@@ -328,6 +372,7 @@ tr.diff-same td{color:var(--text-muted)}
         <div id="blobPreview"></div>
         <details id="rawJsonDetails" class="raw-json">
           <summary><span>Raw Record JSON</span><span style="color:var(--text-dim)">toggle</span></summary>
+          <div id="rawBodyPreviewBar" class="hidden"></div>
           <pre id="detail"></pre>
         </details>
       </div>
@@ -383,6 +428,8 @@ let DIFF_A = null;
 let DIFF_B = null;
 let DIFF_CHANGES_ONLY = false;
 let HIDE_LOGS = false;
+let LIST_FILTER = 'all';
+let LIST_COLLAPSED = false;
 let PENDING_DECISION = null;
 let ACTIVE_TAB = 'inspector';
 let AUTO_SELECTED = false;
@@ -392,18 +439,75 @@ let IN_FLIGHT_APPROVAL = false;
 let LAST_GRAPH_SIG = null;
 let LAST_DIFF_SIG = null;
 let CONFIRM_GATE_KEY = null;
-let CONFIRM_TIMER = null;
+
+// Minimal safe DOM & HTTP primitives (textContent/DOM nodes only).
+const $ = (id) => document.getElementById(id);
+const isModalOpen = (id) => !$(id).classList.contains('hidden');
+
+function el(tag, props, ...children) {
+  const node = document.createElement(tag);
+  if (props) {
+    if (props.id) node.id = props.id;
+    if (props.cls) node.className = props.cls;
+    if (props.text !== undefined) node.textContent = props.text;
+    if (props.title !== undefined) node.title = props.title;
+    if (props.disabled !== undefined) node.disabled = props.disabled;
+    if (props.style) {
+      if (typeof props.style === 'string') node.setAttribute('style', props.style);
+      else Object.assign(node.style, props.style);
+    }
+    if (props.attrs) {
+      for (const [k, v] of Object.entries(props.attrs)) node.setAttribute(k, String(v));
+    }
+    if (props.on) {
+      for (const [ev, fn] of Object.entries(props.on)) node.addEventListener(ev, fn);
+    }
+  }
+  for (const c of children) {
+    if (c === null || c === undefined || c === false) continue;
+    node.appendChild(typeof c === 'string' ? document.createTextNode(c) : c);
+  }
+  return node;
+}
+
+function onActivate(node, fn) {
+  node.addEventListener('click', fn);
+  node.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fn(e); }
+  });
+}
+
+function svgEl(tag, attrs = {}) {
+  const node = document.createElementNS(SVG_NS, tag);
+  for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, String(v));
+  return node;
+}
+
+async function parseJsonSafe(r) {
+  const txt = await r.text();
+  try { return JSON.parse(txt); } catch (_) { return { error: txt || `HTTP ${r.status}` }; }
+}
+
+async function postJson(path, body) {
+  const r = await fetch(path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-DDP-Token': TOKEN },
+    body: JSON.stringify(body)
+  });
+  return { ok: r.ok, status: r.status, data: await parseJsonSafe(r) };
+}
+
+const KNOWN_ROLES = new Set(['human', 'agent', 'reviewer', 'executor', 'coordinator']);
+const roleKey = (role) => { const r = String(role || '').toLowerCase(); return KNOWN_ROLES.has(r) ? r : 'unknown'; };
+const makeBadge = (text, extra) => el('span', { cls: 'badge' + (extra ? ' ' + extra : ''), text });
+const makeRoleBadge = (role) => makeBadge(String(role || 'unknown'), `role-${roleKey(role)}`);
+const errMsg = (e) => (e && e.message ? e.message : String(e));
 
 function showBanner(msg) {
-  const el = document.getElementById('uiBanner');
-  const tx = document.getElementById('uiBannerText');
-  tx.textContent = msg;
-  el.classList.remove('hidden');
+  $('uiBannerText').textContent = msg;
+  $('uiBanner').classList.remove('hidden');
 }
-
-function hideBanner() {
-  document.getElementById('uiBanner').classList.add('hidden');
-}
+const hideBanner = () => $('uiBanner').classList.add('hidden');
 
 function copyText(text, triggerEl, okLabel) {
   if (!text) return;
@@ -413,9 +517,7 @@ function copyText(text, triggerEl, okLabel) {
     triggerEl.dataset.origText = orig;
     triggerEl.textContent = okLabel || 'Copied!';
     clearTimeout(triggerEl._copyTimer);
-    triggerEl._copyTimer = setTimeout(() => {
-      triggerEl.textContent = triggerEl.dataset.origText || orig;
-    }, 1200);
+    triggerEl._copyTimer = setTimeout(() => { triggerEl.textContent = triggerEl.dataset.origText || orig; }, 1200);
   };
   if (navigator.clipboard && navigator.clipboard.writeText) {
     navigator.clipboard.writeText(text).then(finish).catch(() => fallbackCopy(text, finish));
@@ -425,35 +527,46 @@ function copyText(text, triggerEl, okLabel) {
 }
 
 function fallbackCopy(text, onDone) {
-  const ta = document.createElement('textarea');
+  const ta = el('textarea', { style: { position: 'fixed', left: '-9999px' } });
   ta.value = text;
-  ta.style.position = 'fixed';
-  ta.style.left = '-9999px';
   document.body.appendChild(ta);
   ta.select();
   try {
     document.execCommand('copy');
     if (onDone) onDone();
-  } catch (e) {
+  } catch (_) {
     showBanner('Clipboard copy unavailable in this browser context.');
   }
   document.body.removeChild(ta);
 }
 
-async function parseJsonSafe(r) {
-  const txt = await r.text();
-  try {
-    return JSON.parse(txt);
-  } catch (_) {
-    return { error: txt || `HTTP ${r.status}` };
+function shortId(s, head = 8, tail = 4) {
+  if (!s) return 'unknown';
+  const str = String(s);
+  return str.length <= head + tail + 2 ? str : `${str.slice(0, head)}…${str.slice(-tail)}`;
+}
+
+function shortDagLabel(raw, maxLen) {
+  const s = String(raw || '');
+  if (s.length <= maxLen) return s;
+  const slash = s.lastIndexOf('/');
+  if (slash >= 0 && slash < s.length - 1) {
+    const base = s.slice(slash + 1);
+    return base.length <= maxLen - 2 ? '…/' + base : '…' + base.slice(-(maxLen - 1));
   }
+  return s.slice(0, maxLen - 1) + '…';
 }
 
 function graphSignature(d) {
   if (!d) return '';
-  const nodes = d.nodes || [];
   const gates = (d.gates || []).map(g => `${g.seq}:${g.status}`).join(',');
-  return `${d.head_seq ?? ''}|${nodes.length}|${d.verified}|${d.read_only}|${d.export_mode}|${d.human_key_mode}|${d.human_key_encrypted}|${gates}`;
+  return `${d.head_seq ?? ''}|${(d.nodes || []).length}|${d.verified}|${d.read_only}|${d.export_mode}|${d.human_key_mode}|${d.human_key_encrypted}|${gates}`;
+}
+
+function refreshSelectedInspector() {
+  if (SELECTED_SEQ === null || !DATA) return;
+  const n = (DATA.nodes || []).find(x => x.seq === SELECTED_SEQ);
+  if (n) showInspector(n, true);
 }
 
 async function load(forceRender = false) {
@@ -462,7 +575,7 @@ async function load(forceRender = false) {
   try {
     r = await fetch('/api/graph');
   } catch (e) {
-    showBanner('Connection lost while fetching graph: ' + (e && e.message ? e.message : String(e)));
+    showBanner('Connection lost while fetching graph: ' + errMsg(e));
     return;
   }
   if (my !== LOAD_SEQ) return;
@@ -478,8 +591,8 @@ async function load(forceRender = false) {
   LAST_GRAPH_SIG = sig;
 
   if (!AUTO_SELECTED && SELECTED_SEQ === null && (DATA.nodes || []).length > 0) {
-    const firstPending = (DATA.gates || []).find(g => g.status === 'pending');
     const nodes = DATA.nodes || [];
+    const firstPending = (DATA.gates || []).find(g => g.status === 'pending');
     SELECTED_SEQ = firstPending ? firstPending.seq : nodes[nodes.length - 1].seq;
     AUTO_SELECTED = true;
     updateHeaderBadges();
@@ -492,110 +605,57 @@ async function load(forceRender = false) {
   if (!changed) return;
   updateHeaderBadges();
   render(false);
-  if (SELECTED_SEQ !== null) {
-    const n = (DATA.nodes || []).find(x => x.seq === SELECTED_SEQ);
-    if (n) showInspector(n, true);
-  }
+  refreshSelectedInspector();
   if (ACTIVE_TAB === 'diff') renderDiff(false);
 
   if (PENDING_DECISION) {
     const stillPending = (DATA.gates || []).some(g => g.scope === PENDING_DECISION.scope && g.status === 'pending');
     if (!stillPending) {
-      if (!document.getElementById('passModal').classList.contains('hidden')) {
-        document.getElementById('passError').textContent = 'Note: this gate is no longer pending.';
-      }
-      if (!document.getElementById('offlineModal').classList.contains('hidden')) {
-        document.getElementById('offlineError').textContent = 'Note: this gate is no longer pending.';
-      }
+      if (isModalOpen('passModal')) $('passError').textContent = 'Note: this gate is no longer pending.';
+      if (isModalOpen('offlineModal')) $('offlineError').textContent = 'Note: this gate is no longer pending.';
     }
   }
 }
 
-function shortId(s, head = 8, tail = 4) {
-  if (!s) return 'unknown';
-  const str = String(s);
-  if (str.length <= head + tail + 2) return str;
-  return `${str.slice(0, head)}…${str.slice(-tail)}`;
-}
-
-function shortDagLabel(raw, maxLen) {
-  const s = String(raw || '');
-  if (s.length <= maxLen) return s;
-  const slash = s.lastIndexOf('/');
-  if (slash >= 0 && slash < s.length - 1) {
-    const base = s.slice(slash + 1);
-    if (base.length <= maxLen - 2) return '…/' + base;
-    return '…' + base.slice(-(maxLen - 1));
-  }
-  return s.slice(0, maxLen - 1) + '…';
-}
-
 function updateHeaderBadges() {
   if (!DATA) return;
-  const vb = document.getElementById('verifyBadge');
-  vb.classList.toggle('hidden', !DATA.verified);
-  const sb = document.getElementById('sliceBadge');
+  $('verifyBadge').classList.toggle('hidden', !DATA.verified);
   const isSlice = DATA.export_mode === 'slice';
+  const sb = $('sliceBadge');
   sb.classList.toggle('hidden', !isSlice);
-  if (isSlice) {
-    const cnt = (DATA.slice_targets || []).length;
-    sb.textContent = `slice (${cnt})`;
-  }
+  if (isSlice) sb.textContent = `slice (${(DATA.slice_targets || []).length})`;
   const cid = DATA.chain_id || 'unknown';
-  const cb = document.getElementById('chainIdBadge');
+  const cb = $('chainIdBadge');
   const shortCid = shortId(cid, 10, 4);
   cb.textContent = shortCid;
   cb.dataset.origText = shortCid;
   cb.title = `Chain ID: ${cid} (click to copy)`;
-  const mb = document.getElementById('modeBadge');
+  const mb = $('modeBadge');
   mb.textContent = DATA.read_only ? `read-only · ${DATA.export_mode || 'bundle'}` : 'runtime';
   mb.className = 'pill ' + (DATA.read_only ? 'ro' : 'rw');
-  const eb = document.getElementById('encBadge');
-  eb.classList.toggle('hidden', !DATA.human_key_encrypted);
-  const ob = document.getElementById('offlineBadge');
-  ob.classList.toggle('hidden', DATA.human_key_mode !== 'offline-external');
-}
-
-function makeBadge(text, extraClass) {
-  const s = document.createElement('span');
-  s.className = 'badge' + (extraClass ? ' ' + extraClass : '');
-  s.textContent = text;
-  return s;
-}
-
-function svgEl(tag, attrs = {}) {
-  const el = document.createElementNS(SVG_NS, tag);
-  for (const [k, v] of Object.entries(attrs)) {
-    el.setAttribute(k, String(v));
-  }
-  return el;
+  $('encBadge').classList.toggle('hidden', !DATA.human_key_encrypted);
+  $('offlineBadge').classList.toggle('hidden', DATA.human_key_mode !== 'offline-external');
 }
 
 function gateStatusMap() {
   const m = new Map();
-  for (const g of (DATA && DATA.gates) || []) {
-    m.set(g.seq, g.status);
-  }
+  for (const g of (DATA && DATA.gates) || []) m.set(g.seq, g.status);
   return m;
 }
 
+const OP_ACCENT = { submit: '#5b8def', register: '#8c7ae6', deliver: '#2ea89a' };
+const STATUS_ACCENT = { pending: '#d4943a', approved: '#3fa36c', rejected: '#d45b5b' };
+
 function nodeAccent(n, gMap) {
-  const gs = gMap.get(n.seq);
-  if (gs === 'pending') return '#d4943a';
-  if (gs === 'approved') return '#3fa36c';
-  if (gs === 'rejected') return '#d45b5b';
-  if (n.body && n.body.meta && n.body.meta.gate_decision === 'approved') return '#3fa36c';
-  if (n.body && n.body.meta && n.body.meta.gate_decision === 'rejected') return '#d45b5b';
-  if (n.op === 'submit') return '#5b8def';
-  if (n.op === 'register') return '#8c7ae6';
-  if (n.op === 'deliver') return '#2ea89a';
-  return '#7c869d';
+  const gs = gMap.get(n.seq) || (n.body && n.body.meta && n.body.meta.gate_decision);
+  return STATUS_ACCENT[gs] || OP_ACCENT[n.op] || '#7c869d';
 }
 
 function nodeLabel(n) {
-  if (n.body && n.body.item && n.body.item.name) return String(n.body.item.name);
-  if (n.body && n.body.meta && n.body.meta.instructions) return String(n.body.meta.instructions);
-  if (n.body && n.body.meta && n.body.meta.gate_decision) return `gate: ${n.body.meta.gate_decision}`;
+  const b = n.body;
+  if (b && b.item && b.item.name) return String(b.item.name);
+  if (b && b.meta && b.meta.instructions) return String(b.meta.instructions);
+  if (b && b.meta && b.meta.gate_decision) return `gate: ${b.meta.gate_decision}`;
   if (n.seq === 1) return 'genesis';
   if (n.op === 'deliver') return 'delivery';
   return n.writer_role ? `(${n.writer_role})` : '—';
@@ -606,54 +666,51 @@ function isLogNode(n) {
   return lbl.startsWith('.ddp_logs/') || lbl.endsWith('.log');
 }
 
+function isGateNode(n, gMap) {
+  return gMap.has(n.seq) || Boolean(n.body && n.body.meta && (n.body.meta.gate_decision || n.body.meta.instructions));
+}
+
 function computeAncestorsAndDescendants(seq) {
   const incoming = new Set();
   const outgoing = new Set();
   if (seq === null || !DATA) return { incoming, outgoing };
   const nodes = DATA.nodes || [];
   const bySeq = new Map(nodes.map(x => [x.seq, x]));
-  const children = new Map();
-  for (const x of nodes) children.set(x.seq, []);
+  const children = new Map(nodes.map(x => [x.seq, []]));
   for (const x of nodes) {
     for (const r of x.refs || []) {
       if (children.has(r)) children.get(r).push(x.seq);
     }
   }
-  const stackIn = [seq];
-  while (stackIn.length) {
-    const cur = bySeq.get(stackIn.pop());
-    if (!cur) continue;
-    for (const r of cur.refs || []) {
-      if (!incoming.has(r)) { incoming.add(r); stackIn.push(r); }
+  const walk = (start, set, next) => {
+    const stack = [start];
+    while (stack.length) {
+      for (const id of next(stack.pop())) {
+        if (!set.has(id)) { set.add(id); stack.push(id); }
+      }
     }
-  }
-  const stackOut = [seq];
-  while (stackOut.length) {
-    const curSeq = stackOut.pop();
-    for (const c of children.get(curSeq) || []) {
-      if (!outgoing.has(c)) { outgoing.add(c); stackOut.push(c); }
-    }
-  }
+  };
+  walk(seq, incoming, (cur) => (bySeq.get(cur) || {}).refs || []);
+  walk(seq, outgoing, (cur) => children.get(cur) || []);
   return { incoming, outgoing };
 }
 
 function renderDagSvg(hlInfo, scrollToSelected) {
-  const svg = document.getElementById('dagSvg');
+  const svg = $('dagSvg');
   svg.replaceChildren();
   const nodes = (DATA && DATA.nodes) || [];
   if (!nodes.length) {
     svg.setAttribute('viewBox', '0 0 440 160');
     svg.setAttribute('width', '440');
     svg.setAttribute('height', '160');
-    const empty = svgEl('text', {
-      x: 220, y: 84, 'text-anchor': 'middle', fill: '#98a1b5',
-      style: 'font-family:var(--sans);font-size:12px'
-    });
+    const empty = svgEl('text', { x: 220, y: 84, 'text-anchor': 'middle', fill: '#98a1b5', style: 'font-family:var(--sans);font-size:12px' });
     empty.textContent = 'No records yet';
     svg.appendChild(empty);
     return;
   }
 
+  const gMap = gateStatusMap();
+  const bySeq = new Map(nodes.map(x => [x.seq, x]));
   const depth = new Map();
   const sorted = [...nodes].sort((a, b) => a.seq - b.seq);
   for (const n of sorted) {
@@ -670,54 +727,38 @@ function renderDagSvg(hlInfo, scrollToSelected) {
     cols.get(d).push(n);
   }
 
-  const nodeW = 168;
-  const nodeH = 44;
-  const colGap = 28;
-  const rowGap = 14;
-  const padX = 18;
-  const padY = 18;
-
+  const nodeW = 172, nodeH = 44, colGap = 30, rowGap = 14, padX = 18, padY = 18;
   const maxDepth = Math.max(0, ...cols.keys());
   let maxRows = 1;
   for (const list of cols.values()) maxRows = Math.max(maxRows, list.length);
 
   const width = Math.max(440, padX * 2 + (maxDepth + 1) * nodeW + maxDepth * colGap);
-  const height = Math.max(180, padY * 2 + maxRows * nodeH + (maxRows - 1) * rowGap);
+  const height = Math.max(200, padY * 2 + maxRows * nodeH + (maxRows - 1) * rowGap);
   svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
   svg.setAttribute('width', String(width));
   svg.setAttribute('height', String(height));
 
   const defs = svgEl('defs');
   for (const [id, color] of [['arrow-def', '#3c465b'], ['arrow-in', '#67a9f5'], ['arrow-out', '#e09f4a']]) {
-    const mk = svgEl('marker', {
-      id, viewBox: '0 0 10 10', refX: 10, refY: 5, markerWidth: 5.5, markerHeight: 5.5, orient: 'auto-start-reverse'
-    });
+    const mk = svgEl('marker', { id, viewBox: '0 0 10 10', refX: 10, refY: 5, markerWidth: 5.5, markerHeight: 5.5, orient: 'auto-start-reverse' });
     mk.appendChild(svgEl('path', { d: 'M 0 1 L 10 5 L 0 9 z', fill: color }));
     defs.appendChild(mk);
   }
-  const cardClip = svgEl('clipPath', { id: 'dag-card-clip' });
-  cardClip.appendChild(svgEl('rect', { x: 0, y: 0, width: nodeW, height: nodeH, rx: 6, ry: 6 }));
-  defs.appendChild(cardClip);
-
-  const textClip = svgEl('clipPath', { id: 'dag-text-clip' });
-  textClip.appendChild(svgEl('rect', { x: 8, y: 0, width: nodeW - 14, height: nodeH }));
-  defs.appendChild(textClip);
-
-  const titleClip = svgEl('clipPath', { id: 'dag-title-gate-clip' });
-  titleClip.appendChild(svgEl('rect', { x: 8, y: 0, width: nodeW - 72, height: 22 }));
-  defs.appendChild(titleClip);
+  for (const [id, rect] of [
+    ['dag-card-clip', { x: 0, y: 0, width: nodeW, height: nodeH, rx: 6, ry: 6 }],
+    ['dag-text-clip', { x: 8, y: 0, width: nodeW - 14, height: nodeH }],
+    ['dag-title-gate-clip', { x: 8, y: 0, width: nodeW - 72, height: 22 }]
+  ]) {
+    const cp = svgEl('clipPath', { id });
+    cp.appendChild(svgEl('rect', rect));
+    defs.appendChild(cp);
+  }
   svg.appendChild(defs);
 
   const pos = new Map();
   for (const [d, list] of cols.entries()) {
-    const totalH = list.length * nodeH + (list.length - 1) * rowGap;
-    const startY = Math.max(padY, (height - totalH) / 2);
-    list.forEach((n, idx) => {
-      pos.set(n.seq, {
-        x: padX + d * (nodeW + colGap),
-        y: startY + idx * (nodeH + rowGap)
-      });
-    });
+    const startY = Math.max(padY, (height - (list.length * nodeH + (list.length - 1) * rowGap)) / 2);
+    list.forEach((n, idx) => pos.set(n.seq, { x: padX + d * (nodeW + colGap), y: startY + idx * (nodeH + rowGap) }));
   }
 
   const edgesLayer = svgEl('g', { id: 'dagEdges' });
@@ -727,65 +768,54 @@ function renderDagSvg(hlInfo, scrollToSelected) {
     for (const r of n.refs || []) {
       const src = pos.get(r);
       if (!src) continue;
-      const x1 = src.x + nodeW;
-      const y1 = src.y + nodeH / 2;
-      const x2 = target.x - 1;
-      const y2 = target.y + nodeH / 2;
+      const srcNode = bySeq.get(r);
+      const x1 = src.x + nodeW, y1 = src.y + nodeH / 2, x2 = target.x - 1, y2 = target.y + nodeH / 2;
       const dx = Math.max(16, (x2 - x1) * 0.5);
-      const dStr = `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`;
-      let cls = 'dag-edge';
-      let marker = 'url(#arrow-def)';
+      let cls = 'dag-edge', marker = 'url(#arrow-def)';
+      if (isLogNode(n)) cls += ' e-log';
+      else if (isGateNode(n, gMap) || (srcNode && isGateNode(srcNode, gMap))) cls += ' e-gate';
       if (SELECTED_SEQ !== null) {
-        const isIn = (n.seq === SELECTED_SEQ) || (hlInfo.incoming.has(n.seq) && hlInfo.incoming.has(r));
-        const isOut = (r === SELECTED_SEQ) || (hlInfo.outgoing.has(r) && hlInfo.outgoing.has(n.seq));
-        if (isIn) { cls += ' in'; marker = 'url(#arrow-in)'; }
-        else if (isOut) { cls += ' out'; marker = 'url(#arrow-out)'; }
-        else { cls += ' dim'; }
+        if (n.seq === SELECTED_SEQ || (hlInfo.incoming.has(n.seq) && hlInfo.incoming.has(r))) { cls += ' in'; marker = 'url(#arrow-in)'; }
+        else if (r === SELECTED_SEQ || (hlInfo.outgoing.has(r) && hlInfo.outgoing.has(n.seq))) { cls += ' out'; marker = 'url(#arrow-out)'; }
+        else cls += ' dim';
       }
-      edgesLayer.appendChild(svgEl('path', { d: dStr, class: cls, 'marker-end': marker, 'data-from': r, 'data-to': n.seq }));
+      edgesLayer.appendChild(svgEl('path', {
+        d: `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`,
+        class: cls, 'marker-end': marker, 'data-from': r, 'data-to': n.seq
+      }));
     }
   }
   svg.appendChild(edgesLayer);
 
-  const gMap = gateStatusMap();
   const nodesLayer = svgEl('g', { id: 'dagNodes' });
   for (const n of sorted) {
     const p = pos.get(n.seq);
     if (!p) continue;
     const accent = nodeAccent(n, gMap);
+    const rk = roleKey(n.writer_role);
     let cls = 'dag-node';
     if (SELECTED_SEQ !== null) {
-      if (n.seq === SELECTED_SEQ) cls += ' sel';
-      else if (hlInfo.incoming.has(n.seq)) cls += ' hl-in';
-      else if (hlInfo.outgoing.has(n.seq)) cls += ' hl-out';
-      else cls += ' dim';
+      cls += n.seq === SELECTED_SEQ ? ' sel'
+        : hlInfo.incoming.has(n.seq) ? ' hl-in'
+        : hlInfo.outgoing.has(n.seq) ? ' hl-out' : ' dim';
     }
-    const g = svgEl('g', { class: cls, transform: `translate(${p.x}, ${p.y})`, 'data-seq': n.seq });
+    const g = svgEl('g', { class: cls, transform: `translate(${p.x}, ${p.y})`, 'data-seq': n.seq, 'data-role': rk });
     const cardGroup = svgEl('g', { 'clip-path': 'url(#dag-card-clip)' });
-    cardGroup.appendChild(svgEl('rect', {
-      class: 'card-bg', width: nodeW, height: nodeH, rx: 6, ry: 6
-    }));
-    cardGroup.appendChild(svgEl('rect', {
-      x: 0, y: 0, width: 3.5, height: nodeH, fill: accent
-    }));
+    cardGroup.appendChild(svgEl('rect', { class: 'card-bg', width: nodeW, height: nodeH, rx: 6, ry: 6 }));
+    cardGroup.appendChild(svgEl('rect', { x: 0, y: 0, width: 3.5, height: nodeH, fill: accent }));
     g.appendChild(cardGroup);
-    g.appendChild(svgEl('rect', {
-      class: 'card-bg', width: nodeW, height: nodeH, rx: 6, ry: 6, style: 'fill:none'
-    }));
+    g.appendChild(svgEl('rect', { class: 'card-bg', width: nodeW, height: nodeH, rx: 6, ry: 6, style: 'fill:none' }));
+    if (rk === 'agent') {
+      g.appendChild(svgEl('rect', { class: 'card-inner', x: 2.5, y: 2.5, width: nodeW - 5, height: nodeH - 5, rx: 4.5, ry: 4.5 }));
+    }
 
     const tg = svgEl('g', { 'clip-path': 'url(#dag-text-clip)' });
     const gs = gMap.get(n.seq);
-    const abTag = (DIFF_A === n.seq && DIFF_B === n.seq) ? 'A/B'
+    const abTag = DIFF_A === n.seq && DIFF_B === n.seq ? 'A/B'
       : (DIFF_A === n.seq ? 'A' : (DIFF_B === n.seq ? 'B' : null));
-    const hasRightTag = Boolean(gs || abTag);
-
-    const t1 = svgEl('text', {
-      x: 10, y: 17,
-      ...(hasRightTag ? { 'clip-path': 'url(#dag-title-gate-clip)' } : {})
-    });
+    const t1 = svgEl('text', { x: 10, y: 17, ...(gs || abTag ? { 'clip-path': 'url(#dag-title-gate-clip)' } : {}) });
     t1.textContent = `#${n.seq} ${n.op}`;
     tg.appendChild(t1);
-
     if (gs) {
       const gt = svgEl('text', { x: nodeW - 8, y: 17, 'text-anchor': 'end', class: 'gate-tag', fill: accent });
       gt.textContent = gs === 'pending' ? 'GATE' : gs.toUpperCase();
@@ -795,7 +825,6 @@ function renderDagSvg(hlInfo, scrollToSelected) {
       at.textContent = abTag;
       tg.appendChild(at);
     }
-
     const t2 = svgEl('text', { x: 10, y: 33, class: 'sub' });
     t2.textContent = shortDagLabel(nodeLabel(n), 22);
     tg.appendChild(t2);
@@ -806,16 +835,14 @@ function renderDagSvg(hlInfo, scrollToSelected) {
   svg.appendChild(nodesLayer);
 
   if (scrollToSelected && SELECTED_SEQ !== null && pos.has(SELECTED_SEQ)) {
-    const wrap = document.getElementById('dagWrap');
+    const wrap = $('dagWrap');
     const p = pos.get(SELECTED_SEQ);
     if (wrap) {
-      const targetLeft = Math.max(0, p.x - wrap.clientWidth / 2 + nodeW / 2);
-      const targetTop = Math.max(0, p.y - wrap.clientHeight / 2 + nodeH / 2);
       if (p.x < wrap.scrollLeft || p.x + nodeW > wrap.scrollLeft + wrap.clientWidth) {
-        wrap.scrollLeft = targetLeft;
+        wrap.scrollLeft = Math.max(0, p.x - wrap.clientWidth / 2 + nodeW / 2);
       }
       if (p.y < wrap.scrollTop || p.y + nodeH > wrap.scrollTop + wrap.clientHeight) {
-        wrap.scrollTop = targetTop;
+        wrap.scrollTop = Math.max(0, p.y - wrap.clientHeight / 2 + nodeH / 2);
       }
     }
   }
@@ -823,34 +850,58 @@ function renderDagSvg(hlInfo, scrollToSelected) {
 
 function selectNode(seq) {
   const same = SELECTED_SEQ === seq;
+  if (!same && CONFIRM_GATE_KEY) CONFIRM_GATE_KEY = null;
   SELECTED_SEQ = seq;
   const n = (DATA && DATA.nodes || []).find(x => x.seq === seq);
   if (!n) return;
   render(true);
   const selRow = document.querySelector('#nodes .node.sel');
-  if (selRow && selRow.scrollIntoView) {
-    selRow.scrollIntoView({ block: 'nearest' });
-  }
+  if (selRow && selRow.scrollIntoView) selRow.scrollIntoView({ block: 'nearest' });
   setTab('inspector');
   showInspector(n, same);
 }
 
+function jumpPendingGate() {
+  const pending = ((DATA && DATA.gates) || []).filter(g => g.status === 'pending').map(g => g.seq);
+  if (!pending.length) return;
+  const curIdx = pending.indexOf(SELECTED_SEQ);
+  selectNode(pending[(curIdx + 1) % pending.length]);
+}
+
+function jumpCausal(dir) {
+  if (!DATA || SELECTED_SEQ === null) return;
+  const nodes = DATA.nodes || [];
+  if (dir === 'up') {
+    const cur = nodes.find(x => x.seq === SELECTED_SEQ);
+    const ref = cur && (cur.refs || [])[0];
+    if (ref !== undefined) selectNode(ref);
+  } else {
+    const child = nodes.find(x => (x.refs || []).includes(SELECTED_SEQ));
+    if (child) selectNode(child.seq);
+  }
+}
+
 function setTab(tab) {
+  const changed = ACTIVE_TAB !== tab;
   ACTIVE_TAB = tab;
-  const tInsp = document.getElementById('tabInspector');
-  const tDiff = document.getElementById('tabDiff');
-  tInsp.classList.toggle('active', tab === 'inspector');
-  tInsp.setAttribute('aria-selected', String(tab === 'inspector'));
-  tDiff.classList.toggle('active', tab === 'diff');
-  tDiff.setAttribute('aria-selected', String(tab === 'diff'));
-  document.getElementById('inspectorPane').classList.toggle('hidden', tab !== 'inspector');
-  document.getElementById('diffPane').classList.toggle('hidden', tab !== 'diff');
-  if (tab === 'diff') renderDiff(true);
+  const isInsp = tab === 'inspector';
+  $('tabInspector').classList.toggle('active', isInsp);
+  $('tabInspector').setAttribute('aria-selected', String(isInsp));
+  $('tabDiff').classList.toggle('active', !isInsp);
+  $('tabDiff').setAttribute('aria-selected', String(!isInsp));
+  $('inspectorPane').classList.toggle('hidden', !isInsp);
+  $('diffPane').classList.toggle('hidden', isInsp);
+  updateABChips();
+  if (changed) render(false);
+  if (!isInsp) renderDiff(true);
 }
 
 function updateABChips() {
-  document.getElementById('chipA').textContent = `A: ${DIFF_A !== null ? '#' + DIFF_A : '-'}`;
-  document.getElementById('chipB').textContent = `B: ${DIFF_B !== null ? '#' + DIFF_B : '-'}`;
+  const hasAny = DIFF_A !== null || DIFF_B !== null;
+  $('chipA').textContent = `A: ${DIFF_A !== null ? '#' + DIFF_A : '-'}`;
+  $('chipB').textContent = `B: ${DIFF_B !== null ? '#' + DIFF_B : '-'}`;
+  $('abChips').classList.toggle('hidden', ACTIVE_TAB !== 'diff' && !hasAny);
+  $('btnClearAB').classList.toggle('hidden', !hasAny);
 }
 
 function setDiffSlot(slot, seq) {
@@ -858,187 +909,125 @@ function setDiffSlot(slot, seq) {
   else DIFF_B = seq;
   updateABChips();
   render(false);
-  if (SELECTED_SEQ !== null) {
-    const cur = (DATA && DATA.nodes || []).find(x => x.seq === SELECTED_SEQ);
-    if (cur) showInspector(cur, true);
-  }
-  if (DIFF_A !== null && DIFF_B !== null) {
-    setTab('diff');
-  } else if (ACTIVE_TAB === 'diff') {
-    renderDiff(true);
-  }
+  refreshSelectedInspector();
+  if (DIFF_A !== null && DIFF_B !== null) setTab('diff');
+  else if (ACTIVE_TAB === 'diff') renderDiff(true);
 }
 
-function appendKv(grid, key, valNodeOrText, mono) {
-  const k = document.createElement('div');
-  k.className = 'kv-k';
-  k.textContent = key;
-  const v = document.createElement('div');
-  v.className = 'kv-v' + (mono ? ' mono' : '');
-  if (typeof valNodeOrText === 'string') {
-    v.textContent = valNodeOrText;
-  } else {
-    v.appendChild(valNodeOrText);
-  }
-  grid.appendChild(k);
-  grid.appendChild(v);
+function appendKv(grid, key, val, mono) {
+  grid.appendChild(el('div', { cls: 'kv-k', text: key }));
+  grid.appendChild(el('div', { cls: 'kv-v' + (mono ? ' mono' : '') }, val));
+}
+
+function refChip(seq, extraCls) {
+  const chip = el('span', {
+    cls: 'ref-chip' + (extraCls ? ' ' + extraCls : ''),
+    text: `#${seq}`,
+    attrs: { tabindex: '0', role: 'button' }
+  });
+  onActivate(chip, () => selectNode(seq));
+  return chip;
+}
+
+function copyHashSpan(val, suffix = '') {
+  const text = shortId(val, 12, 6) + suffix;
+  const s = el('span', {
+    cls: 'copy-chip',
+    text,
+    title: `${val} (click to copy)`,
+    attrs: { tabindex: '0', role: 'button' }
+  });
+  onActivate(s, () => copyText(String(val), s, 'Copied!'));
+  return s;
+}
+
+function abButton(label, slot, seq, active, stopProp) {
+  return el('button', {
+    cls: 'mini' + (active ? ' active' : ''),
+    text: label,
+    attrs: { 'aria-label': `Set #${seq} as Compare ${slot}` },
+    on: { click: (e) => { if (stopProp) e.stopPropagation(); setDiffSlot(slot, seq); } }
+  });
 }
 
 function showInspector(n, preservePreview = false) {
-  document.getElementById('inspectorEmpty').classList.add('hidden');
-  document.getElementById('inspectorBody').classList.remove('hidden');
+  $('inspectorEmpty').classList.add('hidden');
+  $('inspectorBody').classList.remove('hidden');
+  const gs = gateStatusMap().get(n.seq);
 
-  const gMap = gateStatusMap();
-  const gs = gMap.get(n.seq);
+  $('inspectorTitle').replaceChildren(
+    el('span', { cls: 'insp-title-seq', text: `#${n.seq}` }),
+    el('span', { cls: 'insp-title-op', text: String(n.op || '') }),
+    makeRoleBadge(n.writer_role),
+    gs ? makeBadge(gs, `gate-${gs}`) : null
+  );
+  $('inspectorActions').replaceChildren(
+    abButton('Set A', 'A', n.seq, DIFF_A === n.seq, false),
+    ' ',
+    abButton('Set B', 'B', n.seq, DIFF_B === n.seq, false)
+  );
 
-  const titleEl = document.getElementById('inspectorTitle');
-  titleEl.replaceChildren();
-  const seqSpan = document.createElement('span');
-  seqSpan.className = 'insp-title-seq';
-  seqSpan.textContent = `#${n.seq}`;
-  titleEl.appendChild(seqSpan);
-  const opSpan = document.createElement('span');
-  opSpan.className = 'insp-title-op';
-  opSpan.textContent = String(n.op || '');
-  titleEl.appendChild(opSpan);
-  titleEl.appendChild(makeBadge(String(n.writer_role || 'unknown')));
-  if (gs) titleEl.appendChild(makeBadge(gs, `gate-${gs}`));
-
-  const act = document.getElementById('inspectorActions');
-  act.replaceChildren();
-  const btnA = document.createElement('button');
-  btnA.className = 'mini' + (DIFF_A === n.seq ? ' active' : '');
-  btnA.textContent = 'Set A';
-  btnA.setAttribute('aria-label', `Set node #${n.seq} as Compare A`);
-  btnA.addEventListener('click', () => setDiffSlot('A', n.seq));
-  const btnB = document.createElement('button');
-  btnB.className = 'mini' + (DIFF_B === n.seq ? ' active' : '');
-  btnB.textContent = 'Set B';
-  btnB.setAttribute('aria-label', `Set node #${n.seq} as Compare B`);
-  btnB.addEventListener('click', () => setDiffSlot('B', n.seq));
-  act.appendChild(btnA);
-  act.appendChild(document.createTextNode(' '));
-  act.appendChild(btnB);
-
-  const meta = document.getElementById('inspectorMeta');
+  const meta = $('inspectorMeta');
   meta.replaceChildren();
   const item = n.body && n.body.item;
   const hasInst = Boolean(n.body && n.body.meta && n.body.meta.instructions);
   if (item && item.name) {
-    const extra = item.size !== undefined ? ` (${item.size} B)` : '';
-    appendKv(meta, 'artifact', `${item.name}${extra}`, false);
+    appendKv(meta, 'artifact', `${item.name}${item.size !== undefined ? ` (${item.size} B)` : ''}`, false);
   } else if (!hasInst) {
     appendKv(meta, 'label', nodeLabel(n), false);
   }
-  if (hasInst) {
-    appendKv(meta, 'gate', String(n.body.meta.instructions), false);
-  }
-  const refs = n.refs || [];
-  if (refs.length) {
-    const refWrap = document.createElement('div');
-    for (const r of refs) {
-      const chip = document.createElement('span');
-      chip.className = 'ref-chip';
-      chip.textContent = `#${r}`;
-      chip.setAttribute('tabindex', '0');
-      chip.setAttribute('role', 'button');
-      chip.addEventListener('click', () => selectNode(r));
-      chip.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); selectNode(r); } });
-      refWrap.appendChild(chip);
-    }
-    appendKv(meta, 'refs', refWrap, false);
-  } else {
-    appendKv(meta, 'refs', 'none (root)', true);
-  }
+  if (hasInst) appendKv(meta, 'gate', String(n.body.meta.instructions), false);
 
-  const directChildren = (DATA && DATA.nodes || []).filter(x => (x.refs || []).includes(n.seq)).map(x => x.seq);
-  if (directChildren.length) {
-    const chWrap = document.createElement('div');
-    for (const c of directChildren) {
-      const chip = document.createElement('span');
-      chip.className = 'ref-chip out';
-      chip.textContent = `#${c}`;
-      chip.setAttribute('tabindex', '0');
-      chip.setAttribute('role', 'button');
-      chip.addEventListener('click', () => selectNode(c));
-      chip.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); selectNode(c); } });
-      chWrap.appendChild(chip);
-    }
-    appendKv(meta, 'children', chWrap, false);
-  }
+  const refs = n.refs || [];
+  if (refs.length) appendKv(meta, 'refs', el('div', null, ...refs.map(r => refChip(r))), false);
+  else appendKv(meta, 'refs', 'none (root)', true);
+
+  const children = (DATA && DATA.nodes || []).filter(x => (x.refs || []).includes(n.seq)).map(x => x.seq);
+  if (children.length) appendKv(meta, 'children', el('div', null, ...children.map(c => refChip(c, 'out'))), false);
 
   const scopeVal = n.scope ?? (n.body && n.body.scope);
-  if (scopeVal) {
-    const s = document.createElement('span');
-    s.textContent = shortId(scopeVal, 12, 6);
-    s.title = String(scopeVal);
-    appendKv(meta, 'scope', s, true);
-  }
-  if (n.body_hash) {
-    const s = document.createElement('span');
-    s.textContent = shortId(n.body_hash, 12, 6);
-    s.title = String(n.body_hash);
-    appendKv(meta, 'body_hash', s, true);
-  }
-  if (item && item.hash) {
-    const s = document.createElement('span');
-    s.textContent = shortId(item.hash, 12, 6) + (item.external ? ' (external)' : '');
-    s.title = String(item.hash);
-    appendKv(meta, 'item_hash', s, true);
-  }
+  if (scopeVal) appendKv(meta, 'scope', copyHashSpan(scopeVal), true);
+  if (n.body_hash) appendKv(meta, 'body_hash', copyHashSpan(n.body_hash), true);
+  if (item && item.hash) appendKv(meta, 'item_hash', copyHashSpan(item.hash, item.external ? ' (external)' : ''), true);
 
   const serialized = JSON.stringify(n, null, 2);
-  const detailEl = document.getElementById('detail');
-  if (detailEl.textContent !== serialized) {
-    detailEl.textContent = serialized;
-  }
+  const detailEl = $('detail');
+  if (detailEl.textContent !== serialized) detailEl.textContent = serialized;
 
-  const pv = document.getElementById('blobPreview');
-  if (preservePreview && pv.dataset.seq === String(n.seq)) {
-    return;
-  }
+  const pv = $('blobPreview');
+  const rawBar = $('rawBodyPreviewBar');
+  if (preservePreview && pv.dataset.seq === String(n.seq)) return;
   pv.dataset.seq = String(n.seq);
   pv.replaceChildren();
-  const hashes = [];
-  if (item && item.hash && !item.external) {
-    hashes.push({ label: `Preview ${item.name || shortId(item.hash, 8, 4)}`, hash: item.hash });
-  }
-  if (n.body_hash) {
-    hashes.push({ label: `Preview record body (${n.body_hash.slice(0, 10)}…)`, hash: n.body_hash });
-  }
-  if (hashes.length) {
-    const hdr = document.createElement('div');
-    hdr.className = 'blob-bar';
-    for (const h of hashes) {
-      const b = document.createElement('button');
-      b.className = 'mini';
-      b.textContent = h.label;
-      b.title = h.label;
-      b.addEventListener('click', () => loadBlobPreview(h.hash));
-      hdr.appendChild(b);
+  rawBar.replaceChildren();
+  rawBar.classList.add('hidden');
+
+  const hasArtifactBlob = Boolean(item && item.hash && !item.external);
+  const makePreviewBtn = (label, hash) => el('button', {
+    cls: 'mini', text: label, title: label, on: { click: () => loadBlobPreview(hash) }
+  });
+  if (hasArtifactBlob) {
+    pv.appendChild(el('div', { cls: 'blob-bar' }, makePreviewBtn(`Preview ${item.name || shortId(item.hash, 8, 4)}`, item.hash)));
+    if (n.body_hash) {
+      rawBar.classList.remove('hidden');
+      rawBar.appendChild(makePreviewBtn(`Preview raw record body (${n.body_hash.slice(0, 10)}…)`, n.body_hash));
     }
-    pv.appendChild(hdr);
-    const box = document.createElement('div');
-    box.id = 'blobPreviewBox';
-    pv.appendChild(box);
+  } else if (n.body_hash) {
+    pv.appendChild(el('div', { cls: 'blob-bar' }, makePreviewBtn(`Preview record body (${n.body_hash.slice(0, 10)}…)`, n.body_hash)));
   }
+  if (hasArtifactBlob || n.body_hash) pv.appendChild(el('div', { id: 'blobPreviewBox' }));
 }
 
 async function loadBlobPreview(hash) {
   const my = ++ACTIVE_BLOB_REQ;
-  const box = document.getElementById('blobPreviewBox');
+  const box = $('blobPreviewBox');
   if (!box) return;
-  box.replaceChildren();
-  const wrap = document.createElement('div');
-  wrap.className = 'preview-box';
-  const title = document.createElement('div');
-  title.style.fontSize = '11px';
-  title.style.fontFamily = 'var(--mono)';
-  title.style.color = 'var(--text-muted)';
-  title.style.overflowWrap = 'anywhere';
-  title.textContent = `Blob ${hash} — loading…`;
-  wrap.appendChild(title);
-  box.appendChild(wrap);
+  const title = el('div', {
+    text: `Blob ${hash} — loading…`,
+    style: { fontSize: '11px', fontFamily: 'var(--mono)', color: 'var(--text-muted)', overflowWrap: 'anywhere' }
+  });
+  const wrap = el('div', { cls: 'preview-box' }, title);
+  box.replaceChildren(wrap);
 
   let r;
   try {
@@ -1046,9 +1035,7 @@ async function loadBlobPreview(hash) {
   } catch (e) {
     if (my !== ACTIVE_BLOB_REQ) return;
     title.textContent = `Blob ${hash}`;
-    const err = document.createElement('pre');
-    err.textContent = 'Failed to fetch blob: ' + (e && e.message ? e.message : String(e));
-    wrap.appendChild(err);
+    wrap.appendChild(el('pre', { text: 'Failed to fetch blob: ' + errMsg(e) }));
     return;
   }
   if (my !== ACTIVE_BLOB_REQ) return;
@@ -1057,69 +1044,45 @@ async function loadBlobPreview(hash) {
   const ctype = (r.headers.get('content-type') || '').toLowerCase();
   const truncated = r.headers.get('x-ddp-truncated') === 'true';
   const origSize = r.headers.get('x-ddp-original-size');
-
   if (!r.ok) {
-    const err = document.createElement('pre');
-    err.textContent = await r.text();
+    const errText = await r.text();
     if (my !== ACTIVE_BLOB_REQ) return;
-    wrap.appendChild(err);
+    wrap.appendChild(el('pre', { text: errText }));
     return;
   }
-
   if (truncated) {
-    const warn = document.createElement('div');
-    warn.className = 'trunc-warn';
-    warn.textContent = `Preview truncated at 2 MiB (original size: ${origSize || 'unknown'} bytes).`;
-    wrap.appendChild(warn);
+    wrap.appendChild(el('div', { cls: 'trunc-warn', text: `Preview truncated at 2 MiB (original size: ${origSize || 'unknown'} bytes).` }));
   }
-
   if (ctype.startsWith('image/')) {
-    const img = document.createElement('img');
-    img.src = `/api/blob/${encodeURIComponent(hash)}`;
-    img.alt = `Blob preview ${hash.slice(0, 12)}`;
-    wrap.appendChild(img);
+    wrap.appendChild(el('img', { attrs: { src: `/api/blob/${encodeURIComponent(hash)}`, alt: `Blob preview ${hash.slice(0, 12)}` } }));
   } else if (ctype.startsWith('application/json') || ctype.startsWith('text/plain')) {
     const txt = await r.text();
     if (my !== ACTIVE_BLOB_REQ) return;
-    const pre = document.createElement('pre');
-    pre.textContent = txt;
-    wrap.appendChild(pre);
+    wrap.appendChild(el('pre', { text: txt }));
   } else {
     const buf = await r.arrayBuffer();
     if (my !== ACTIVE_BLOB_REQ) return;
-    const pre = document.createElement('pre');
-    pre.textContent = `Binary blob (${ctype || 'application/octet-stream'}, ${buf.byteLength} bytes) — preview disabled.`;
-    wrap.appendChild(pre);
+    wrap.appendChild(el('pre', { text: `Binary blob (${ctype || 'application/octet-stream'}, ${buf.byteLength} bytes) — preview disabled.` }));
   }
 }
 
-function formatVal(v) {
-  if (v === undefined) return '(absent)';
-  if (typeof v === 'string') return v;
-  return JSON.stringify(v, null, 2);
-}
+const formatVal = (v) => (v === undefined ? '(absent)' : typeof v === 'string' ? v : JSON.stringify(v, null, 2));
 
 function renderDiff(force = true) {
-  const sum = document.getElementById('diffSummary');
-  const content = document.getElementById('diffContent');
-  const toggleBtn = document.getElementById('btnDiffChangesOnly');
+  const sum = $('diffSummary');
+  const content = $('diffContent');
+  const toggleBtn = $('btnDiffChangesOnly');
 
-  if (!DATA || DIFF_A === null || DIFF_B === null) {
+  const clearDiff = (msg) => {
     LAST_DIFF_SIG = null;
     toggleBtn.classList.add('hidden');
     content.replaceChildren();
-    sum.textContent = 'Select both Node A and Node B to view a side-by-side diff.';
-    return;
-  }
+    sum.textContent = msg;
+  };
+  if (!DATA || DIFF_A === null || DIFF_B === null) return clearDiff('Select both Node A and Node B to view a side-by-side diff.');
   const a = (DATA.nodes || []).find(x => x.seq === DIFF_A);
   const b = (DATA.nodes || []).find(x => x.seq === DIFF_B);
-  if (!a || !b) {
-    LAST_DIFF_SIG = null;
-    toggleBtn.classList.add('hidden');
-    content.replaceChildren();
-    sum.textContent = 'One of the selected nodes is no longer present.';
-    return;
-  }
+  if (!a || !b) return clearDiff('One of the selected nodes is no longer present.');
 
   const diffSig = `${a.seq}:${a.body_hash}|${b.seq}:${b.body_hash}|${DIFF_CHANGES_ONLY}`;
   if (!force && diffSig === LAST_DIFF_SIG) return;
@@ -1127,18 +1090,15 @@ function renderDiff(force = true) {
 
   toggleBtn.classList.remove('hidden');
   toggleBtn.classList.toggle('active', DIFF_CHANGES_ONLY);
-  content.replaceChildren();
 
   const rows = [];
   const collect = (field, va, vb) => {
-    let st = 'same';
-    let cls = 'diff-same';
+    let st = 'same', cls = 'diff-same';
     if (va === undefined && vb !== undefined) { st = 'added'; cls = 'diff-added'; }
     else if (va !== undefined && vb === undefined) { st = 'removed'; cls = 'diff-removed'; }
     else if (JSON.stringify(va) !== JSON.stringify(vb)) { st = 'changed'; cls = 'diff-changed'; }
     rows.push({ field, sa: formatVal(va), sb: formatVal(vb), st, cls });
   };
-
   collect('seq', a.seq, b.seq);
   collect('kind (op)', a.op, b.op);
   collect('writer_role', a.writer_role, b.writer_role);
@@ -1147,286 +1107,190 @@ function renderDiff(force = true) {
   collect('outputs / body_hash', a.body_hash, b.body_hash);
   collect('outputs / item_hash', a.item_hash ?? undefined, b.item_hash ?? undefined);
 
-  const keys = new Set([
-    ...Object.keys(a.body || {}),
-    ...Object.keys(b.body || {}),
-  ]);
-  for (const k of [...keys].sort()) {
-    collect(`body.${k}`, a.body ? a.body[k] : undefined, b.body ? b.body[k] : undefined);
-  }
+  const keys = new Set([...Object.keys(a.body || {}), ...Object.keys(b.body || {})]);
+  for (const k of [...keys].sort()) collect(`body.${k}`, a.body ? a.body[k] : undefined, b.body ? b.body[k] : undefined);
 
   const visible = DIFF_CHANGES_ONLY ? rows.filter(r => r.st !== 'same') : rows;
   const changedCount = rows.filter(r => r.st !== 'same').length;
   sum.textContent = `Comparing #${a.seq} (${a.op}) vs #${b.seq} (${b.op}) — ${changedCount}/${rows.length} fields differ`;
 
-  const tbl = document.createElement('table');
-  tbl.className = 'diff';
-  const thead = document.createElement('thead');
-  const hrow = document.createElement('tr');
-  for (const h of ['Field', `Node A (#${a.seq})`, `Node B (#${b.seq})`, 'Status']) {
-    const th = document.createElement('th');
-    th.textContent = h;
-    hrow.appendChild(th);
-  }
-  thead.appendChild(hrow);
-  tbl.appendChild(thead);
-
-  const tbody = document.createElement('tbody');
-  for (const r of visible) {
-    const tr = document.createElement('tr');
-    tr.className = r.cls;
-    for (const txt of [r.field, r.sa, r.sb, r.st]) {
-      const td = document.createElement('td');
-      td.textContent = txt;
-      tr.appendChild(td);
-    }
-    tbody.appendChild(tr);
-  }
-  tbl.appendChild(tbody);
-  content.appendChild(tbl);
+  content.replaceChildren(el('table', { cls: 'diff' },
+    el('thead', null, el('tr', null, ...['Field', `Node A (#${a.seq})`, `Node B (#${b.seq})`, 'Status'].map(h => el('th', { text: h })))),
+    el('tbody', null, ...visible.map(r =>
+      el('tr', { cls: r.cls }, ...[r.field, r.sa, r.sb, r.st].map(txt => el('td', { text: txt })))
+    ))
+  ));
 }
 
 function handleGateButtonClick(g, decision, btnEl) {
   if (IN_FLIGHT_APPROVAL) return;
-  const needsModal = DATA && (DATA.human_key_mode === 'offline-external' || DATA.human_key_encrypted);
-  if (needsModal) {
+  if (DATA && (DATA.human_key_mode === 'offline-external' || DATA.human_key_encrypted)) {
     decide(g.scope, decision, undefined, btnEl);
     return;
   }
   const key = `${g.scope}:${decision}`;
   if (CONFIRM_GATE_KEY !== key) {
     CONFIRM_GATE_KEY = key;
-    clearTimeout(CONFIRM_TIMER);
-    selectNode(g.seq);
-    btnEl.classList.add('confirming');
-    btnEl.textContent = decision === 'approved' ? 'Confirm Approve?' : 'Confirm Reject?';
-    CONFIRM_TIMER = setTimeout(() => {
-      if (CONFIRM_GATE_KEY === key) {
-        CONFIRM_GATE_KEY = null;
-        render(false);
-      }
-    }, 4500);
+    SELECTED_SEQ = g.seq;
+    render(true);
+    refreshSelectedInspector();
     return;
   }
   CONFIRM_GATE_KEY = null;
-  clearTimeout(CONFIRM_TIMER);
   decide(g.scope, decision, undefined, btnEl);
 }
 
-function visibleNodesList() {
+function visibleNodesList(gMap = gateStatusMap()) {
   const all = (DATA && DATA.nodes) || [];
-  return HIDE_LOGS ? all.filter(n => !isLogNode(n)) : all;
+  return all.filter(n => {
+    if (HIDE_LOGS && isLogNode(n)) return false;
+    if (LIST_FILTER === 'artifacts') return Boolean(n.body && n.body.item && n.body.item.name) && !isLogNode(n);
+    if (LIST_FILTER === 'gates') return isGateNode(n, gMap);
+    return true;
+  });
 }
 
 function render(scrollToSelected = false) {
   const hlInfo = computeAncestorsAndDescendants(SELECTED_SEQ);
   renderDagSvg(hlInfo, scrollToSelected);
 
-  const gEl = document.getElementById('gates');
+  const gEl = $('gates');
   gEl.replaceChildren();
   for (const g of (DATA && DATA.gates) || []) {
-    if (g.status === 'pending') {
-      const d = document.createElement('div');
-      d.className = 'gate-banner';
-      const info = document.createElement('div');
-      info.className = 'gate-info';
-      info.setAttribute('tabindex', '0');
-      info.setAttribute('role', 'button');
-      info.title = `Inspect Gate #${g.seq} and its causal inputs`;
-      info.addEventListener('click', () => selectNode(g.seq));
-      info.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); selectNode(g.seq); }
+    if (g.status !== 'pending') continue;
+    const info = el('div', {
+      cls: 'gate-info',
+      title: `Inspect Gate #${g.seq} and its causal inputs`,
+      attrs: { tabindex: '0', role: 'button' }
+    },
+      el('div', { cls: 'gate-top' },
+        el('span', { cls: 'gate-title', text: `Gate #${g.seq}` }),
+        makeBadge(g.status, 'gate-pending')
+      ),
+      g.instructions ? el('span', { cls: 'gate-inst', text: g.instructions }) : null
+    );
+    onActivate(info, () => selectNode(g.seq));
+
+    const gateBtn = (decision, cls, label, confirmLabel) => {
+      const confirming = CONFIRM_GATE_KEY === `${g.scope}:${decision}`;
+      const b = el('button', {
+        cls: cls + (confirming ? ' confirming' : ''),
+        text: confirming ? confirmLabel : label,
+        title: confirming ? 'Click again to submit, or press Esc to cancel' : '',
+        disabled: IN_FLIGHT_APPROVAL
       });
-
-      const top = document.createElement('div');
-      top.className = 'gate-top';
-      const b = document.createElement('span');
-      b.className = 'gate-title';
-      b.textContent = `Gate #${g.seq}`;
-      top.appendChild(b);
-      top.appendChild(makeBadge(g.status, 'gate-pending'));
-      info.appendChild(top);
-
-      if (g.instructions) {
-        const inst = document.createElement('span');
-        inst.className = 'gate-inst';
-        inst.textContent = g.instructions;
-        info.appendChild(inst);
-      }
-      d.appendChild(info);
-
-      if (!DATA.read_only) {
-        const btns = document.createElement('div');
-        btns.className = 'gate-btns';
-        const appBtn = document.createElement('button');
-        appBtn.className = 'approve';
-        appBtn.disabled = IN_FLIGHT_APPROVAL;
-        appBtn.textContent = CONFIRM_GATE_KEY === `${g.scope}:approved` ? 'Confirm Approve?' : 'Approve';
-        if (CONFIRM_GATE_KEY === `${g.scope}:approved`) appBtn.classList.add('confirming');
-        appBtn.addEventListener('click', (e) => { e.stopPropagation(); handleGateButtonClick(g, 'approved', appBtn); });
-
-        const rejBtn = document.createElement('button');
-        rejBtn.className = 'reject';
-        rejBtn.disabled = IN_FLIGHT_APPROVAL;
-        rejBtn.textContent = CONFIRM_GATE_KEY === `${g.scope}:rejected` ? 'Confirm Reject?' : 'Reject';
-        if (CONFIRM_GATE_KEY === `${g.scope}:rejected`) rejBtn.classList.add('confirming');
-        rejBtn.addEventListener('click', (e) => { e.stopPropagation(); handleGateButtonClick(g, 'rejected', rejBtn); });
-
-        btns.appendChild(appBtn);
-        btns.appendChild(rejBtn);
-        d.appendChild(btns);
-      }
-      gEl.appendChild(d);
-    }
+      b.addEventListener('click', (e) => { e.stopPropagation(); handleGateButtonClick(g, decision, b); });
+      return b;
+    };
+    gEl.appendChild(el('div', { cls: 'gate-banner' },
+      info,
+      DATA.read_only ? null : el('div', { cls: 'gate-btns' },
+        gateBtn('approved', 'approve', 'Approve', 'Confirm Approve?'),
+        gateBtn('rejected', 'reject', 'Reject', 'Confirm Reject?')
+      )
+    ));
   }
 
   const gMap = gateStatusMap();
   const allNodes = (DATA && DATA.nodes) || [];
-  const nodesList = visibleNodesList();
-  const cntEl = document.getElementById('nodeCountLabel');
-  if (cntEl) {
-    cntEl.textContent = HIDE_LOGS && nodesList.length !== allNodes.length
-      ? `${nodesList.length}/${allNodes.length} records`
-      : `${allNodes.length} records`;
-  }
-  const hideBtn = document.getElementById('btnHideLogs');
-  if (hideBtn) {
-    hideBtn.classList.toggle('active', HIDE_LOGS);
-    hideBtn.textContent = HIDE_LOGS ? 'Show logs' : 'Hide logs';
+  const hasLogs = allNodes.some(isLogNode);
+  const nodesList = visibleNodesList(gMap);
+  $('nodeCountLabel').textContent = nodesList.length !== allNodes.length
+    ? `${nodesList.length}/${allNodes.length}`
+    : `${allNodes.length}`;
+  const hideBtn = $('btnHideLogs');
+  hideBtn.classList.toggle('hidden', LIST_COLLAPSED || (!hasLogs && !HIDE_LOGS));
+  hideBtn.classList.toggle('active', HIDE_LOGS);
+  hideBtn.textContent = HIDE_LOGS ? 'Show logs' : 'Hide logs';
+  $('left').classList.toggle('list-collapsed', LIST_COLLAPSED);
+  $('btnToggleList').textContent = LIST_COLLAPSED ? 'Expand' : 'Collapse';
+  for (const b of document.querySelectorAll('[data-filter]')) {
+    b.classList.toggle('active', b.dataset.filter === LIST_FILTER);
+    b.classList.toggle('hidden', LIST_COLLAPSED);
   }
 
-  const nEl = document.getElementById('nodes');
+  const showRowAB = ACTIVE_TAB === 'diff';
+  const nEl = $('nodes');
   const prevScrollTop = nEl.scrollTop;
-  nEl.replaceChildren();
-  for (const n of nodesList) {
-    const d = document.createElement('div');
+  nEl.replaceChildren(...nodesList.map(n => {
     let cls = 'node';
     if (SELECTED_SEQ === n.seq) cls += ' sel';
     else if (hlInfo.incoming.has(n.seq)) cls += ' hl';
     else if (hlInfo.outgoing.has(n.seq)) cls += ' hl-out';
     if (isLogNode(n)) cls += ' is-log';
-    d.className = cls;
-    d.style.borderLeftColor = nodeAccent(n, gMap);
-    d.setAttribute('tabindex', '0');
-    d.addEventListener('click', () => selectNode(n.seq));
-    d.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); selectNode(n.seq); }
-    });
-
-    const row = document.createElement('div');
-    row.className = 'node-row';
-
-    const left = document.createElement('div');
-    left.className = 'node-main';
-    const sSeq = document.createElement('span');
-    sSeq.className = 'node-seq';
-    sSeq.textContent = `#${n.seq}`;
-    left.appendChild(sSeq);
-
-    const sOp = document.createElement('span');
-    sOp.className = 'node-op';
-    sOp.textContent = String(n.op || '');
-    left.appendChild(sOp);
-
     const gs = gMap.get(n.seq);
-    if (gs) left.appendChild(makeBadge(gs, `gate-${gs}`));
-
-    const sLbl = document.createElement('span');
-    sLbl.className = 'node-lbl';
-    sLbl.textContent = nodeLabel(n);
-    sLbl.title = nodeLabel(n);
-    left.appendChild(sLbl);
-
-    const sRole = document.createElement('span');
-    sRole.className = 'node-role';
-    sRole.textContent = String(n.writer_role || '');
-    left.appendChild(sRole);
-
-    const actions = document.createElement('div');
-    actions.className = 'node-actions';
-    const bA = document.createElement('button');
-    bA.className = 'mini' + (DIFF_A === n.seq ? ' active' : '');
-    bA.textContent = 'A';
-    bA.setAttribute('aria-label', `Set #${n.seq} as Compare A`);
-    bA.addEventListener('click', (e) => { e.stopPropagation(); setDiffSlot('A', n.seq); });
-    const bB = document.createElement('button');
-    bB.className = 'mini' + (DIFF_B === n.seq ? ' active' : '');
-    bB.textContent = 'B';
-    bB.setAttribute('aria-label', `Set #${n.seq} as Compare B`);
-    bB.addEventListener('click', (e) => { e.stopPropagation(); setDiffSlot('B', n.seq); });
-    actions.appendChild(bA);
-    actions.appendChild(bB);
-
-    row.appendChild(left);
-    row.appendChild(actions);
-    d.appendChild(row);
-    nEl.appendChild(d);
-  }
-  if (!scrollToSelected) {
-    nEl.scrollTop = prevScrollTop;
-  }
+    const lbl = nodeLabel(n);
+    const d = el('div', {
+      cls,
+      style: { borderLeftColor: nodeAccent(n, gMap) },
+      attrs: { tabindex: '0' }
+    },
+      el('div', { cls: 'node-row' },
+        el('div', { cls: 'node-main' },
+          el('span', { cls: 'node-seq', text: `#${n.seq}` }),
+          el('span', { cls: 'node-op', text: String(n.op || '') }),
+          gs ? makeBadge(gs, `gate-${gs}`) : null,
+          el('span', { cls: 'node-lbl', text: lbl, title: lbl }),
+          makeRoleBadge(n.writer_role)
+        ),
+        showRowAB ? el('div', { cls: 'node-actions' },
+          abButton('A', 'A', n.seq, DIFF_A === n.seq, true),
+          abButton('B', 'B', n.seq, DIFF_B === n.seq, true)
+        ) : null
+      )
+    );
+    onActivate(d, () => selectNode(n.seq));
+    return d;
+  }));
+  if (!scrollToSelected) nEl.scrollTop = prevScrollTop;
   updateABChips();
 }
 
-function gateByScope(scope) {
-  return ((DATA && DATA.gates) || []).find(g => g.scope === scope) || null;
-}
+const gateByScope = (scope) => ((DATA && DATA.gates) || []).find(g => g.scope === scope) || null;
+const gateTag = (scope) => { const g = gateByScope(scope); return g ? `Gate #${g.seq}` : `scope ${shortId(scope, 8, 4)}`; };
 
-function openPassModal(scope, decision, errMsg) {
+function openPassModal(scope, decision, errText) {
   PENDING_DECISION = { scope, decision };
-  const g = gateByScope(scope);
-  const tag = g ? `Gate #${g.seq}` : `scope ${shortId(scope, 8, 4)}`;
-  document.getElementById('passModalDesc').textContent =
-    `Enter passphrase for human.key to mark ${tag} as "${decision}". Never persisted in browser storage.`;
-  document.getElementById('passError').textContent = errMsg || '';
-  const inp = document.getElementById('passInput');
+  $('passModalDesc').textContent = `Enter passphrase for human.key to mark ${gateTag(scope)} as "${decision}". Never persisted in browser storage.`;
+  $('passError').textContent = errText || '';
+  const inp = $('passInput');
   inp.value = '';
-  document.getElementById('passModal').classList.remove('hidden');
+  $('passModal').classList.remove('hidden');
   inp.focus();
 }
 
 function closePassModal() {
   PENDING_DECISION = null;
-  document.getElementById('passInput').value = '';
-  document.getElementById('passError').textContent = '';
-  document.getElementById('passModal').classList.add('hidden');
+  $('passInput').value = '';
+  $('passError').textContent = '';
+  $('passModal').classList.add('hidden');
 }
 
 function closeOfflineModal() {
   PENDING_DECISION = null;
-  document.getElementById('offlineError').textContent = '';
-  document.getElementById('offlineReqJson').value = '';
-  document.getElementById('offlineSignedJson').value = '';
-  document.getElementById('offlineModal').classList.add('hidden');
+  $('offlineError').textContent = '';
+  $('offlineReqJson').value = '';
+  $('offlineSignedJson').value = '';
+  $('offlineModal').classList.add('hidden');
 }
 
 async function openOfflineModal(scope, decision) {
   IN_FLIGHT_APPROVAL = true;
   render(false);
   try {
-    const r = await fetch('/api/approve/prepare', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-DDP-Token': TOKEN },
-      body: JSON.stringify({ scope, decision })
-    });
-    const j = await parseJsonSafe(r);
-    if (!r.ok) {
-      showBanner(j.error || 'Failed to prepare approval request');
-      return;
-    }
+    const res = await postJson('/api/approve/prepare', { scope, decision });
+    if (!res.ok) { showBanner(res.data.error || 'Failed to prepare approval request'); return; }
     PENDING_DECISION = { scope, decision };
-    const g = gateByScope(scope);
-    const tag = g ? `Gate #${g.seq}` : `scope ${shortId(scope, 8, 4)}`;
-    document.getElementById('offlineModalTitle').textContent = `Off-Host Signature — ${tag} (${decision})`;
-    document.getElementById('offlineModalDesc').textContent =
-      `Copy the unsigned approval JSON for ${tag} ("${decision}"), sign it on your trusted machine, and paste the SignedApproval JSON below.`;
-    document.getElementById('offlineError').textContent = '';
-    document.getElementById('offlineReqJson').value = JSON.stringify(j, null, 2);
-    document.getElementById('offlineSignedJson').value = '';
-    document.getElementById('offlineModal').classList.remove('hidden');
-    document.getElementById('offlineCopy').focus();
+    const tag = gateTag(scope);
+    $('offlineModalTitle').textContent = `Off-Host Signature — ${tag} (${decision})`;
+    $('offlineModalDesc').textContent = `Copy the unsigned approval JSON for ${tag} ("${decision}"), sign it on your trusted machine, and paste the SignedApproval JSON below.`;
+    $('offlineError').textContent = '';
+    $('offlineReqJson').value = JSON.stringify(res.data, null, 2);
+    $('offlineSignedJson').value = '';
+    $('offlineModal').classList.remove('hidden');
+    $('offlineCopy').focus();
   } catch (e) {
-    showBanner('Network error preparing off-host approval: ' + (e && e.message ? e.message : String(e)));
+    showBanner('Network error preparing off-host approval: ' + errMsg(e));
   } finally {
     IN_FLIGHT_APPROVAL = false;
     render(false);
@@ -1435,37 +1299,21 @@ async function openOfflineModal(scope, decision) {
 
 async function submitOfflineSigned() {
   if (IN_FLIGHT_APPROVAL) return;
-  const raw = document.getElementById('offlineSignedJson').value.trim();
-  if (!raw) {
-    document.getElementById('offlineError').textContent = 'Paste the SignedApproval JSON first.';
-    return;
-  }
+  const raw = $('offlineSignedJson').value.trim();
+  if (!raw) { $('offlineError').textContent = 'Paste the SignedApproval JSON first.'; return; }
   let parsed;
-  try {
-    parsed = JSON.parse(raw);
-  } catch (e) {
-    document.getElementById('offlineError').textContent = 'Invalid JSON: ' + e.message;
-    return;
-  }
-  const applyBtn = document.getElementById('offlineApply');
+  try { parsed = JSON.parse(raw); } catch (e) { $('offlineError').textContent = 'Invalid JSON: ' + e.message; return; }
+  const applyBtn = $('offlineApply');
   IN_FLIGHT_APPROVAL = true;
   applyBtn.disabled = true;
   applyBtn.textContent = 'Verifying…';
   try {
-    const r = await fetch('/api/approve/apply-sig', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-DDP-Token': TOKEN },
-      body: JSON.stringify(parsed)
-    });
-    const j = await parseJsonSafe(r);
-    if (!r.ok) {
-      document.getElementById('offlineError').textContent = j.error || 'Failed to apply signature';
-      return;
-    }
+    const res = await postJson('/api/approve/apply-sig', parsed);
+    if (!res.ok) { $('offlineError').textContent = res.data.error || 'Failed to apply signature'; return; }
     closeOfflineModal();
     load(true);
   } catch (e) {
-    document.getElementById('offlineError').textContent = 'Network error: ' + (e && e.message ? e.message : String(e));
+    $('offlineError').textContent = 'Network error: ' + errMsg(e);
   } finally {
     IN_FLIGHT_APPROVAL = false;
     applyBtn.disabled = false;
@@ -1473,54 +1321,34 @@ async function submitOfflineSigned() {
   }
 }
 
+function reportDecisionError(msg) {
+  if (isModalOpen('passModal')) $('passError').textContent = msg;
+  else showBanner(msg);
+}
+
 async function decide(scope, decision, passphrase, btnEl) {
   if (IN_FLIGHT_APPROVAL) return;
-  if (DATA && DATA.human_key_mode === 'offline-external') {
-    await openOfflineModal(scope, decision);
-    return;
-  }
-  if (DATA && DATA.human_key_encrypted && passphrase === undefined) {
-    openPassModal(scope, decision, '');
-    return;
-  }
-  const bodyObj = { scope, decision };
-  if (passphrase !== undefined) bodyObj.passphrase = passphrase;
-
-  const confirmBtn = document.getElementById('passConfirm');
+  if (DATA && DATA.human_key_mode === 'offline-external') return openOfflineModal(scope, decision);
+  if (DATA && DATA.human_key_encrypted && passphrase === undefined) return openPassModal(scope, decision, '');
+  const bodyObj = passphrase !== undefined ? { scope, decision, passphrase } : { scope, decision };
+  const confirmBtn = $('passConfirm');
   IN_FLIGHT_APPROVAL = true;
   confirmBtn.disabled = true;
-  if (btnEl) {
-    btnEl.disabled = true;
-    btnEl.textContent = 'Submitting…';
-  }
+  if (btnEl) { btnEl.disabled = true; btnEl.textContent = 'Submitting…'; }
   try {
-    const r = await fetch('/api/approve', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-DDP-Token': TOKEN },
-      body: JSON.stringify(bodyObj)
-    });
-    const j = await parseJsonSafe(r);
-    if (!r.ok) {
-      if (j.passphrase_required || j.wrong_passphrase) {
-        openPassModal(scope, decision, j.error || 'Passphrase required');
+    const res = await postJson('/api/approve', bodyObj);
+    if (!res.ok) {
+      if (res.data.passphrase_required || res.data.wrong_passphrase) {
+        openPassModal(scope, decision, res.data.error || 'Passphrase required');
         return;
       }
-      if (!document.getElementById('passModal').classList.contains('hidden')) {
-        document.getElementById('passError').textContent = j.error || 'Approval failed';
-      } else {
-        showBanner(j.error || 'Approval failed');
-      }
+      reportDecisionError(res.data.error || 'Approval failed');
       return;
     }
     closePassModal();
     load(true);
   } catch (e) {
-    const msg = 'Network error submitting decision: ' + (e && e.message ? e.message : String(e));
-    if (!document.getElementById('passModal').classList.contains('hidden')) {
-      document.getElementById('passError').textContent = msg;
-    } else {
-      showBanner(msg);
-    }
+    reportDecisionError('Network error submitting decision: ' + errMsg(e));
   } finally {
     IN_FLIGHT_APPROVAL = false;
     confirmBtn.disabled = false;
@@ -1528,77 +1356,54 @@ async function decide(scope, decision, passphrase, btnEl) {
   }
 }
 
-document.getElementById('uiBannerClose').addEventListener('click', hideBanner);
-const chainBadge = document.getElementById('chainIdBadge');
-chainBadge.addEventListener('click', () => {
-  if (DATA && DATA.chain_id) copyText(DATA.chain_id, chainBadge, 'Copied!');
-});
-chainBadge.addEventListener('keydown', (e) => {
-  if ((e.key === 'Enter' || e.key === ' ') && DATA && DATA.chain_id) {
-    e.preventDefault();
-    copyText(DATA.chain_id, chainBadge, 'Copied!');
-  }
-});
-
-document.getElementById('btnHideLogs').addEventListener('click', () => {
-  HIDE_LOGS = !HIDE_LOGS;
-  render(false);
-});
-document.getElementById('btnDiffChangesOnly').addEventListener('click', () => {
-  DIFF_CHANGES_ONLY = !DIFF_CHANGES_ONLY;
-  renderDiff(true);
-});
-document.getElementById('tabInspector').addEventListener('click', () => setTab('inspector'));
-document.getElementById('tabDiff').addEventListener('click', () => setTab('diff'));
-document.getElementById('btnClearAB').addEventListener('click', () => {
+$('uiBannerClose').addEventListener('click', hideBanner);
+const chainBadge = $('chainIdBadge');
+onActivate(chainBadge, () => { if (DATA && DATA.chain_id) copyText(DATA.chain_id, chainBadge, 'Copied!'); });
+$('btnHideLogs').addEventListener('click', () => { HIDE_LOGS = !HIDE_LOGS; render(false); });
+$('btnToggleList').addEventListener('click', () => { LIST_COLLAPSED = !LIST_COLLAPSED; render(false); });
+for (const b of document.querySelectorAll('[data-filter]')) {
+  b.addEventListener('click', () => { LIST_FILTER = b.dataset.filter; render(false); });
+}
+$('btnDiffChangesOnly').addEventListener('click', () => { DIFF_CHANGES_ONLY = !DIFF_CHANGES_ONLY; renderDiff(true); });
+$('tabInspector').addEventListener('click', () => setTab('inspector'));
+$('tabDiff').addEventListener('click', () => setTab('diff'));
+$('btnClearAB').addEventListener('click', () => {
   DIFF_A = null;
   DIFF_B = null;
   updateABChips();
   render(false);
-  if (SELECTED_SEQ !== null) {
-    const cur = (DATA && DATA.nodes || []).find(x => x.seq === SELECTED_SEQ);
-    if (cur) showInspector(cur, true);
-  }
+  refreshSelectedInspector();
   if (ACTIVE_TAB === 'diff') renderDiff(true);
 });
 
-document.getElementById('passCancel').addEventListener('click', closePassModal);
-document.getElementById('offlineCancel').addEventListener('click', closeOfflineModal);
-document.getElementById('passModal').addEventListener('click', (e) => {
-  if (e.target === e.currentTarget) closePassModal();
-});
-document.getElementById('offlineModal').addEventListener('click', (e) => {
-  if (e.target === e.currentTarget) closeOfflineModal();
-});
-document.getElementById('offlineApply').addEventListener('click', submitOfflineSigned);
-const offlineCopyBtn = document.getElementById('offlineCopy');
+$('passCancel').addEventListener('click', closePassModal);
+$('offlineCancel').addEventListener('click', closeOfflineModal);
+$('passModal').addEventListener('click', (e) => { if (e.target === e.currentTarget) closePassModal(); });
+$('offlineModal').addEventListener('click', (e) => { if (e.target === e.currentTarget) closeOfflineModal(); });
+$('offlineApply').addEventListener('click', submitOfflineSigned);
+const offlineCopyBtn = $('offlineCopy');
 offlineCopyBtn.addEventListener('click', () => {
-  const el = document.getElementById('offlineReqJson');
-  if (el.value) copyText(el.value, offlineCopyBtn, 'Copied!');
+  const val = $('offlineReqJson').value;
+  if (val) copyText(val, offlineCopyBtn, 'Copied!');
 });
-document.getElementById('passConfirm').addEventListener('click', () => {
+
+const submitPass = () => {
   if (!PENDING_DECISION) return;
-  const inp = document.getElementById('passInput');
+  const inp = $('passInput');
   const pass = inp.value;
   inp.value = '';
   decide(PENDING_DECISION.scope, PENDING_DECISION.decision, pass);
-});
-document.getElementById('passInput').addEventListener('keydown', (e) => {
-  if (e.key === 'Enter' && PENDING_DECISION) {
-    const inp = document.getElementById('passInput');
-    const pass = inp.value;
-    inp.value = '';
-    decide(PENDING_DECISION.scope, PENDING_DECISION.decision, pass);
-  }
-});
+};
+$('passConfirm').addEventListener('click', submitPass);
+$('passInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') submitPass(); });
 
 document.addEventListener('keydown', (e) => {
-  const passOpen = !document.getElementById('passModal').classList.contains('hidden');
-  const offOpen = !document.getElementById('offlineModal').classList.contains('hidden');
+  const passOpen = isModalOpen('passModal');
+  const offOpen = isModalOpen('offlineModal');
   if (e.key === 'Escape') {
-    if (passOpen) { closePassModal(); return; }
-    if (offOpen) { closeOfflineModal(); return; }
-    if (CONFIRM_GATE_KEY) { CONFIRM_GATE_KEY = null; render(false); return; }
+    if (passOpen) return closePassModal();
+    if (offOpen) return closeOfflineModal();
+    if (CONFIRM_GATE_KEY) { CONFIRM_GATE_KEY = null; return render(false); }
   }
   if (passOpen || offOpen) return;
   const tag = (e.target && e.target.tagName) ? e.target.tagName.toUpperCase() : '';
@@ -1613,23 +1418,30 @@ document.addEventListener('keydown', (e) => {
       e.preventDefault();
       selectNode(list[nextIdx].seq);
     }
+  } else if (e.key === 'g') {
+    e.preventDefault();
+    jumpPendingGate();
+  } else if (e.key === '[') {
+    e.preventDefault();
+    jumpCausal('up');
+  } else if (e.key === ']') {
+    e.preventDefault();
+    jumpCausal('down');
+  } else if (e.key === 'c') {
+    LIST_COLLAPSED = !LIST_COLLAPSED;
+    render(false);
+  } else if (e.key === 'd') {
+    setTab(ACTIVE_TAB === 'diff' ? 'inspector' : 'diff');
+  } else if (e.key === 'l' && ((DATA && DATA.nodes) || []).some(isLogNode)) {
+    HIDE_LOGS = !HIDE_LOGS;
+    render(false);
   }
 });
 
 load(true);
 const es = new EventSource('/events');
-const liveDot = document.getElementById('liveDot');
-es.onopen = () => {
-  if (liveDot) {
-    liveDot.classList.remove('off');
-    liveDot.title = 'Live SSE connected';
-  }
-};
-es.onerror = () => {
-  if (liveDot) {
-    liveDot.classList.add('off');
-    liveDot.title = 'Live SSE reconnecting…';
-  }
-};
+const liveDot = $('liveDot');
+es.onopen = () => { if (liveDot) { liveDot.classList.remove('off'); liveDot.title = 'Live SSE connected'; } };
+es.onerror = () => { if (liveDot) { liveDot.classList.add('off'); liveDot.title = 'Live SSE reconnecting…'; } };
 es.onmessage = () => load(false);
 </script></body></html>
