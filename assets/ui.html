@@ -90,50 +90,126 @@ header h2{margin:0;font-size:14px;font-weight:600;letter-spacing:-0.01em;color:v
 }
 .banner-actions{display:flex;align-items:center;gap:6px;flex-shrink:0}
 
-#main{display:flex;flex:1;min-height:0}
-#left{width:58%;display:flex;flex-direction:column;border-right:1px solid var(--border);min-height:0;background:var(--surface)}
-#right{width:42%;display:flex;flex-direction:column;min-height:0;background:var(--surface)}
+/* Header logical grouping: identity/integrity on left, session/key context on right */
+.hdr-group{display:flex;align-items:center;gap:10px;min-width:0}
+.hdr-div{width:1px;height:14px;background:var(--border);flex-shrink:0}
+.hdr-badge-verified{
+  display:inline-flex;align-items:center;gap:5px;padding:1px 7px;border-radius:999px;
+  font-family:var(--mono);font-size:11px;font-weight:600;
+  background:var(--approved-bg);color:var(--approved-fg);
+}
+.hdr-badge-verified.unverified{background:var(--err-bg);color:var(--err-fg)}
 
-#gates{padding:0;flex-shrink:0;max-height:24%;overflow:auto;border-bottom:1px solid var(--border)}
+/* Global chain-level pending gate strip */
+#gates{padding:0;flex-shrink:0;max-height:22vh;overflow:auto;border-bottom:1px solid var(--border);background:var(--gate-bg)}
 #gates:empty{display:none;border-bottom:none}
-@media (max-height:760px){#gates{max-height:20%}}
 .gate-banner{
   display:flex;align-items:center;justify-content:space-between;gap:12px;
-  padding:10px 16px 10px 13px;background:var(--gate-bg);border-left:3px solid var(--accent-pending);
+  padding:8px 16px 8px 13px;background:var(--gate-bg);border-left:3px solid var(--accent-pending);
 }
 .gate-banner + .gate-banner{border-top:1px solid var(--gate-border)}
 .gate-info{
-  display:flex;flex-direction:column;align-items:flex-start;gap:4px;
-  min-width:0;flex:1;cursor:pointer;
+  display:flex;align-items:center;gap:10px;min-width:0;flex:1;cursor:pointer;flex-wrap:wrap;
 }
 .gate-info:hover .gate-title{text-decoration:underline}
-.gate-top{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.gate-top{display:flex;align-items:center;gap:6px;flex-shrink:0}
 .gate-title{font-family:var(--mono);font-size:12px;font-weight:700;color:var(--text);white-space:nowrap}
-.gate-inst{color:var(--text-muted);font-size:12.5px;line-height:1.4;word-break:break-word}
+.gate-inst{color:var(--text-muted);font-size:12.5px;line-height:1.35;min-width:0;word-break:break-word}
 .gate-btns{display:flex;gap:6px;flex-shrink:0}
 
+/* Mobile view switcher (hidden on desktop) */
+#mobileTabs{
+  display:none;background:var(--surface);border-bottom:1px solid var(--border);
+  padding:0 12px;flex-shrink:0;gap:16px;height:38px;
+}
+#mobileTabs button{
+  height:100%;padding:0 2px;border:none;border-bottom:2px solid transparent;border-radius:0;
+  background:transparent;color:var(--text-muted);font-size:12.5px;font-weight:500;
+}
+#mobileTabs button.active{color:var(--text);font-weight:600;border-bottom-color:var(--text)}
+
+/* 3-Column Workspace: Left Records Rail | Center Infinite Canvas | Right Inspector */
+#main{display:flex;flex:1;min-height:0;overflow:hidden;position:relative}
+#left{
+  width:288px;flex-shrink:0;display:flex;flex-direction:column;
+  border-right:1px solid var(--border);min-height:0;background:var(--surface);
+  transition:width 0.14s ease;
+}
+#left.list-collapsed{width:42px;overflow:hidden}
+#left.list-collapsed .list-head-full,#left.list-collapsed .list-filters,#left.list-collapsed #nodes{display:none}
+#left.list-collapsed .list-bar{flex-direction:column;align-items:center;padding:10px 4px;border-bottom:none;height:100%}
+#left.list-collapsed #btnToggleList{writing-mode:vertical-rl;transform:rotate(180deg);padding:8px 4px;min-height:auto}
+
+#canvasPane{
+  flex:1;min-width:0;min-height:0;position:relative;overflow:hidden;
+  background-color:var(--well);
+}
+#right{
+  width:380px;max-width:44vw;flex-shrink:0;display:flex;flex-direction:column;
+  border-left:1px solid var(--border);min-height:0;background:var(--surface);
+}
+
+/* Infinite borderless dot-grid canvas */
 .dag-panel{
-  flex:1 1 50%;display:flex;flex-direction:column;
-  margin:0;background:var(--well);
-  border-bottom:1px solid var(--border);min-height:150px;overflow:hidden;
+  width:100%;height:100%;display:flex;flex-direction:column;
+  position:relative;margin:0;background:transparent;border:none;overflow:hidden;
 }
-#left.list-collapsed .dag-panel{flex:1 1 auto;border-bottom:none}
-#left.list-collapsed #nodes{display:none}
-.dag-bar{
-  display:flex;align-items:center;justify-content:space-between;gap:6px 12px;flex-wrap:wrap;
-  padding:6px 16px;background:var(--surface);border-bottom:1px solid var(--border);
-  font-size:11.5px;color:var(--text-muted);flex-shrink:0;
+#dagWrap{
+  position:absolute;inset:0;overflow:hidden;cursor:grab;touch-action:none;
+  background-color:var(--well);
+  background-image:radial-gradient(circle, rgba(24,24,22,0.12) 1px, transparent 1px);
+  background-size:24px 24px;
+  background-position:0 0;
 }
-.dag-bar-left,.dag-bar-right{display:flex;align-items:center;gap:8px 12px;flex-wrap:wrap}
-.dag-bar-title{font-weight:600;color:var(--text);font-size:12px}
-.dag-axis-hint,.dag-kbd-hint{display:none}
-.dag-legend-bar{
-  display:flex;flex-wrap:wrap;align-items:center;gap:4px 14px;
-  padding:4px 16px;background:var(--surface);border-bottom:1px solid var(--border);
-  font-size:11px;color:var(--text-muted);flex-shrink:0;
+#dagWrap.panning{cursor:grabbing;user-select:none}
+#dagSvg{
+  position:absolute;top:0;left:0;display:block;overflow:visible;
+  transform-origin:0 0;will-change:transform;
 }
+
+/* Floating minimal canvas controls (top-right) */
+.canvas-hud-tr{
+  position:absolute;top:12px;right:12px;z-index:5;
+  display:flex;align-items:center;gap:2px;padding:3px;
+  background:rgba(255,255,255,0.88);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);
+  border:1px solid var(--border);border-radius:6px;
+  box-shadow:0 1px 4px rgba(0,0,0,0.05);
+}
+.canvas-hud-tr button.mini{border-color:transparent;background:transparent;padding:3px 7px;min-width:26px;height:24px}
+.canvas-hud-tr button.mini:hover:not(:disabled){background:var(--surface-2);border-color:transparent}
+.dag-zoom{display:inline-flex;align-items:center;gap:1px}
+
+/* Floating subtle title badge (top-left) */
+.canvas-hud-tl{
+  position:absolute;top:12px;left:14px;z-index:5;pointer-events:none;
+  font-size:11px;font-weight:600;letter-spacing:0.03em;color:var(--text-dim);
+  text-transform:uppercase;
+}
+
+/* Floating legend toggle + popover (bottom-left) */
+.canvas-hud-bl{
+  position:absolute;bottom:12px;left:12px;z-index:6;
+  display:flex;flex-direction:column;align-items:flex-start;gap:6px;
+}
+.canvas-legend-btn{
+  background:rgba(255,255,255,0.88);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);
+  border:1px solid var(--border);border-radius:6px;padding:3px 9px;
+  font-size:11px;color:var(--text-muted);height:26px;
+  box-shadow:0 1px 4px rgba(0,0,0,0.05);
+}
+.canvas-legend-btn:hover{color:var(--text);background:var(--surface)}
+.canvas-legend-pop{
+  background:rgba(255,255,255,0.96);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);
+  border:1px solid var(--border);border-radius:8px;padding:10px 12px;
+  box-shadow:0 6px 20px rgba(0,0,0,0.08);
+  display:flex;flex-direction:column;gap:8px;font-size:11px;color:var(--text-muted);
+  max-width:300px;
+}
+.canvas-legend-pop.hidden{display:none}
+.legend-row{display:flex;align-items:center;gap:8px 12px;flex-wrap:wrap}
+.legend-row-lbl{font-family:var(--mono);font-size:10px;text-transform:uppercase;color:var(--text-dim);width:36px;flex-shrink:0}
 .legend-group{display:inline-flex;flex-wrap:wrap;align-items:center;gap:8px}
-.legend span{display:inline-flex;align-items:center;gap:4px}
+.legend-group span{display:inline-flex;align-items:center;gap:4px}
 .dot{width:6px;height:6px;border-radius:50%;display:inline-block}
 .edge-key{display:inline-block;width:13px;height:0;border-top:1.5px solid var(--text-muted)}
 .edge-key.dash{border-top-style:dashed}
@@ -143,15 +219,13 @@ header h2{margin:0;font-size:14px;font-weight:600;letter-spacing:-0.01em;color:v
 .role-key.agent{box-shadow:inset 0 0 0 1px var(--role-agent-inner)}
 .role-key.reviewer{border-style:dashed}
 .role-key.executor{border-style:dotted;border-width:1.4px}
-.legend-sep{color:#c8c8c0}
 
-#dagWrap{
-  flex:1;overflow:auto;position:relative;cursor:grab;
-  display:flex;background-color:var(--well);
+/* Floating hint pill (bottom-right) */
+.canvas-hud-br{
+  position:absolute;bottom:14px;right:14px;z-index:4;pointer-events:none;
+  font-size:10.5px;color:var(--text-dim);opacity:0.8;
+  font-family:var(--mono);
 }
-#dagWrap.panning{cursor:grabbing;user-select:none}
-#dagSvg{display:block;margin:auto;flex-shrink:0;transform-origin:0 0}
-.dag-zoom{display:inline-flex;align-items:center;gap:2px}
 .dag-edge{fill:none;stroke:var(--edge);stroke-width:1.25;opacity:1;transition:opacity 0.15s,stroke 0.15s,stroke-width 0.15s}
 .dag-edge.e-gate{stroke-dasharray:5 4}
 .dag-edge.e-log{stroke-dasharray:2 3;opacity:0.78}
@@ -185,17 +259,22 @@ header h2{margin:0;font-size:14px;font-weight:600;letter-spacing:-0.01em;color:v
 .dag-node .ab-tag{font-family:var(--mono);font-size:10px;font-weight:700;fill:var(--accent-in)}
 
 .list-bar{
-  display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;
-  padding:6px 16px;font-size:11.5px;color:var(--text-muted);
+  display:flex;align-items:center;justify-content:space-between;gap:8px;
+  padding:8px 12px;font-size:11.5px;color:var(--text-muted);
   background:var(--surface);border-bottom:1px solid var(--border);flex-shrink:0;
 }
-.list-bar-left,.list-bar-right{display:flex;align-items:center;gap:10px}
-.list-bar-left > span{font-weight:600;color:var(--text);font-size:12px}
+.list-head-full{display:flex;align-items:center;gap:8px;min-width:0}
+.list-head-full > span:first-child{font-weight:600;color:var(--text);font-size:12.5px}
+.list-bar-right{display:flex;align-items:center;gap:4px;flex-shrink:0}
 .count-label{font-family:var(--mono);font-size:11px;color:var(--text-dim);font-variant-numeric:tabular-nums}
+.list-filters{
+  display:flex;align-items:center;justify-content:space-between;gap:6px;
+  padding:6px 12px;background:var(--well);border-bottom:1px solid var(--border);flex-shrink:0;
+}
 .filter-group{display:inline-flex;gap:2px}
-#nodes{flex:0 1 42%;min-height:120px;overflow:auto;padding:0;background:var(--surface)}
+#nodes{flex:1;min-height:0;overflow:auto;padding:0;background:var(--surface)}
 .node{
-  padding:8px 16px 8px 13.5px;margin:0;border-radius:0;
+  padding:8px 12px 8px 10px;margin:0;border-radius:0;
   background:var(--surface);cursor:pointer;
   border:none;border-bottom:1px solid var(--border);border-left:2.5px solid var(--node-accent,transparent);
   font-size:12.5px;transition:background 0.08s;
@@ -206,12 +285,13 @@ header h2{margin:0;font-size:14px;font-weight:600;letter-spacing:-0.01em;color:v
 .node.sel{background:var(--in-bg-sel);border-left-color:var(--accent-in)}
 .node.is-log{opacity:0.62}
 .node.is-log:hover,.node.is-log.sel,.node.is-log.hl,.node.is-log.hl-out{opacity:1}
-.node-row{display:flex;align-items:center;justify-content:space-between;gap:10px;min-width:0}
-.node-main{display:flex;align-items:center;gap:10px;min-width:0;flex:1}
-.node-seq{font-family:var(--mono);font-variant-numeric:tabular-nums;font-size:11.5px;color:var(--text-dim);width:38px;min-width:38px;text-align:right;flex-shrink:0}
-.node-op{font-family:var(--mono);font-size:11.5px;color:var(--text-muted);width:60px;flex-shrink:0}
-.node-lbl{color:var(--text);font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:0}
-.node-actions{display:flex;gap:4px;flex-shrink:0}
+.node-row{display:flex;align-items:center;justify-content:space-between;gap:6px;min-width:0}
+.node-main{display:flex;align-items:center;gap:7px;min-width:0;flex:1}
+.node-seq{font-family:var(--mono);font-variant-numeric:tabular-nums;font-size:11px;color:var(--text-dim);width:30px;min-width:30px;text-align:right;flex-shrink:0}
+.node-op{font-family:var(--mono);font-size:10.5px;color:var(--text-muted);width:54px;flex-shrink:0}
+.node-lbl{color:var(--text);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:0}
+.node-actions{display:flex;gap:3px;flex-shrink:0}
+.node .badge.role-human,.node .badge.role-agent,.node .badge.role-coordinator,.node .badge.role-reviewer,.node .badge.role-executor,.node .badge.role-unknown{font-size:10px;padding:0 2px}
 
 /* Quiet role text with secondary shape mark (no box soup). */
 .badge{
@@ -365,33 +445,38 @@ tr.diff-same td{color:var(--text-muted)}
 .modal-err:empty{display:none}
 .modal-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:6px}
 
-@media (max-width:860px){
-  body{height:auto;min-height:100%;overflow-y:auto}
-  #main{flex-direction:column;flex:none}
-  #left{width:100%;border-right:none;border-bottom:1px solid var(--border);flex:none}
-  #gates{max-height:none}
-  .gate-banner{flex-wrap:wrap;align-items:flex-start}
+@media (max-width:960px){
+  #mobileTabs{display:flex}
+  #left{width:100%;border-right:none}
+  #canvasPane{width:100%}
+  #right{width:100%;max-width:100%;border-left:none}
+  #main[data-mobile-view="graph"] #left,#main[data-mobile-view="graph"] #right{display:none}
+  #main[data-mobile-view="records"] #canvasPane,#main[data-mobile-view="records"] #right{display:none}
+  #main[data-mobile-view="inspector"] #left,#main[data-mobile-view="inspector"] #canvasPane{display:none}
+  #btnToggleList{display:none}
+  .gate-banner{flex-wrap:wrap;align-items:flex-start;gap:8px}
   .gate-btns{width:100%;justify-content:flex-end}
-  .dag-panel{height:clamp(200px,38vh,300px);min-height:180px;flex:none}
-  #nodes{max-height:clamp(180px,32vh,260px);flex:none}
+  .canvas-hud-br{display:none}
   .tabs{height:auto;min-height:40px;flex-wrap:wrap;padding-top:4px;padding-bottom:4px}
-  .tab-group button{min-height:32px}
-  #right{width:100%;flex:none;min-height:220px}
-  #inspectorPane,#diffPane{overflow:visible}
+  .tab-group button{min-height:34px}
   button.mini,.btn-secondary{min-height:32px;padding:4px 10px}
 }
 </style></head>
 <body>
 <header>
-  <div class="brand">
-    <span class="brand-tag">DDP</span>
-    <h2>Decision Graph</h2>
-    <span id="liveDot" class="live-dot" role="img" aria-label="Live SSE connected" title="Live SSE connected"></span>
+  <div class="hdr-group">
+    <div class="brand">
+      <span class="brand-tag">DDP</span>
+      <h2>Decision Graph</h2>
+      <span id="liveDot" class="live-dot" role="img" aria-label="Live SSE connected" title="Live SSE connected"></span>
+    </div>
+    <span class="hdr-div" aria-hidden="true"></span>
+    <span id="verifyBadge" class="hdr-badge-verified hidden" title="L1/L2/L3 verified">verified</span>
+    <span id="sliceBadge" class="pill hidden">slice</span>
   </div>
   <div class="hdr-meta">
-    <span id="verifyBadge" class="pill rw hidden" title="L1/L2/L3 verified">verified</span>
-    <span id="sliceBadge" class="pill hidden">slice</span>
     <span id="chainIdBadge" class="pill clickable" tabindex="0" role="button" title="Click to copy full chain_id">chain: loading</span>
+    <span class="hdr-div" aria-hidden="true"></span>
     <span id="modeBadge" class="pill">loading…</span>
     <span id="encBadge" class="pill enc hidden">encrypted key</span>
     <span id="offlineBadge" class="pill enc hidden">offline key</span>
@@ -404,63 +489,81 @@ tr.diff-same td{color:var(--text-muted)}
     <button id="uiBannerClose" class="mini">Dismiss</button>
   </div>
 </div>
-<div id="main">
-  <div id="left">
-    <div id="gates"></div>
+<div id="gates" role="region" aria-label="Pending human gates"></div>
+<nav id="mobileTabs" aria-label="Workspace views">
+  <button id="mTabGraph" class="active" data-mview="graph" type="button">Graph</button>
+  <button id="mTabRecords" data-mview="records" type="button">Records</button>
+  <button id="mTabInspector" data-mview="inspector" type="button">Inspector</button>
+</nav>
+<div id="main" data-mobile-view="graph">
+  <aside id="left" aria-label="Records timeline">
+    <div class="list-bar">
+      <div class="list-head-full">
+        <span>Records</span>
+        <span id="nodeCountLabel" class="count-label"></span>
+      </div>
+      <div class="list-bar-right">
+        <button id="btnToggleList" class="mini" title="Collapse or expand records rail (c)">‹</button>
+      </div>
+    </div>
+    <div class="list-filters">
+      <div class="filter-group" role="group" aria-label="Filter records">
+        <button id="fltAll" class="mini active" data-filter="all" aria-pressed="true">All</button>
+        <button id="fltArtifacts" class="mini" data-filter="artifacts" aria-pressed="false">Artifacts</button>
+        <button id="fltGates" class="mini" data-filter="gates" aria-pressed="false">Gates</button>
+      </div>
+      <button id="btnHideLogs" class="mini hidden" title="Toggle .ddp_logs/* visibility (l)">Hide logs</button>
+    </div>
+    <div id="nodes" role="listbox" aria-label="Records"></div>
+  </aside>
+  <main id="canvasPane" aria-label="Causal DAG canvas">
     <div class="dag-panel">
-      <div class="dag-bar">
-        <div class="dag-bar-left">
-          <span class="dag-bar-title">Causal DAG</span>
-        </div>
-        <div class="dag-bar-right">
-          <span class="dag-zoom" role="group" aria-label="DAG zoom">
-            <button id="dagZoomOut" class="mini" title="Zoom out (-)" aria-label="Zoom out">−</button>
-            <button id="dagZoomReset" class="mini" title="Reset zoom to 100% (0)">100%</button>
-            <button id="dagZoomIn" class="mini" title="Zoom in (+)" aria-label="Zoom in">+</button>
-            <button id="dagFit" class="mini" title="Fit DAG to viewport">Fit</button>
-          </span>
-        </div>
-      </div>
-      <div class="dag-legend-bar" aria-label="DAG legend">
-        <span class="legend-group">
-          <span><i class="dot" style="background:var(--accent-submit)"></i>submit</span>
-          <span><i class="dot" style="background:var(--accent-register)"></i>register</span>
-          <span><i class="dot" style="background:var(--accent-deliver)"></i>deliver</span>
-          <span><i class="dot" style="background:var(--accent-pending)"></i>gate</span>
-        </span>
-        <span class="legend-group" title="Solid = causal ref, Dashed = gate decision, Dotted = log">
-          <span><i class="edge-key"></i>ref</span>
-          <span><i class="edge-key dash"></i>gate</span>
-          <span><i class="edge-key dotl"></i>log</span>
-        </span>
-        <span class="legend-group" title="Node border shape indicates writer_role">
-          <span><i class="role-key human"></i>human</span>
-          <span><i class="role-key agent"></i>agent</span>
-          <span><i class="role-key reviewer"></i>reviewer</span>
-          <span><i class="role-key executor"></i>executor</span>
-        </span>
-      </div>
       <div id="dagWrap">
         <svg id="dagSvg" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Causal Decision DAG"></svg>
       </div>
-    </div>
-    <div class="list-bar">
-      <div class="list-bar-left">
-        <span>Records</span>
-        <span id="nodeCountLabel" class="count-label"></span>
-        <div class="filter-group" role="group" aria-label="Filter records">
-          <button id="fltAll" class="mini active" data-filter="all" aria-pressed="true">All</button>
-          <button id="fltArtifacts" class="mini" data-filter="artifacts" aria-pressed="false">Artifacts</button>
-          <button id="fltGates" class="mini" data-filter="gates" aria-pressed="false">Gates</button>
+      <div class="canvas-hud-tl">Causal DAG</div>
+      <div class="canvas-hud-tr">
+        <span class="dag-zoom" role="group" aria-label="Canvas zoom">
+          <button id="dagZoomOut" class="mini" title="Zoom out (-)" aria-label="Zoom out">−</button>
+          <button id="dagZoomReset" class="mini" title="Reset zoom to 100% (0)">100%</button>
+          <button id="dagZoomIn" class="mini" title="Zoom in (+)" aria-label="Zoom in">+</button>
+          <button id="dagFit" class="mini" title="Fit graph to canvas">Fit</button>
+        </span>
+      </div>
+      <div class="canvas-hud-bl">
+        <div id="legendPopover" class="canvas-legend-pop hidden" role="dialog" aria-label="Graph legend">
+          <div class="legend-row">
+            <span class="legend-row-lbl">Node</span>
+            <span class="legend-group">
+              <span><i class="dot" style="background:var(--accent-submit)"></i>submit</span>
+              <span><i class="dot" style="background:var(--accent-register)"></i>register</span>
+              <span><i class="dot" style="background:var(--accent-deliver)"></i>deliver</span>
+              <span><i class="dot" style="background:var(--accent-pending)"></i>gate</span>
+            </span>
+          </div>
+          <div class="legend-row">
+            <span class="legend-row-lbl">Edge</span>
+            <span class="legend-group">
+              <span><i class="edge-key"></i>ref</span>
+              <span><i class="edge-key dash"></i>gate</span>
+              <span><i class="edge-key dotl"></i>log</span>
+            </span>
+          </div>
+          <div class="legend-row">
+            <span class="legend-row-lbl">Role</span>
+            <span class="legend-group">
+              <span><i class="role-key human"></i>human</span>
+              <span><i class="role-key agent"></i>agent</span>
+              <span><i class="role-key reviewer"></i>reviewer</span>
+              <span><i class="role-key executor"></i>executor</span>
+            </span>
+          </div>
         </div>
+        <button id="btnLegend" class="canvas-legend-btn" type="button" aria-expanded="false" aria-controls="legendPopover">Legend</button>
       </div>
-      <div class="list-bar-right">
-        <button id="btnHideLogs" class="mini hidden" title="Toggle .ddp_logs/* visibility (l)">Hide logs</button>
-        <button id="btnToggleList" class="mini" title="Collapse or expand record list (c)">Collapse</button>
-      </div>
+      <div class="canvas-hud-br">drag to pan · scroll to zoom · dbl-click to fit</div>
     </div>
-    <div id="nodes" role="listbox" aria-label="Records"></div>
-  </div>
+  </main>
   <div id="right">
     <div class="tabs">
       <div class="tab-group" role="tablist">
@@ -559,6 +662,8 @@ let LAST_GRAPH_SIG = null;
 let LAST_DIFF_SIG = null;
 let CONFIRM_GATE_KEY = null;
 let DAG_ZOOM = 1;
+let DAG_CAM = { x: 24, y: 24, k: 1 };
+let DAG_CAM_READY = false;
 let DAG_BASE_W = 440;
 let DAG_BASE_H = 160;
 let ACTIVE_BLOB_URL = null;
@@ -855,23 +960,54 @@ function computeAncestorsAndDescendants(seq) {
   return { incoming, outgoing };
 }
 
-function applyDagZoom(z) {
-  DAG_ZOOM = Math.max(0.25, Math.min(2.0, z));
+function applyDagCamera() {
+  DAG_CAM.k = Math.max(0.25, Math.min(2.5, DAG_CAM.k));
+  DAG_ZOOM = DAG_CAM.k;
   const svg = $('dagSvg');
-  svg.setAttribute('width', String(Math.round(DAG_BASE_W * DAG_ZOOM)));
-  svg.setAttribute('height', String(Math.round(DAG_BASE_H * DAG_ZOOM)));
+  svg.setAttribute('width', String(DAG_BASE_W));
+  svg.setAttribute('height', String(DAG_BASE_H));
+  svg.style.transform = `translate(${DAG_CAM.x.toFixed(1)}px, ${DAG_CAM.y.toFixed(1)}px) scale(${DAG_CAM.k.toFixed(4)})`;
+  const wrap = $('dagWrap');
+  if (wrap) {
+    const step = Math.max(12, Math.round(24 * DAG_CAM.k));
+    wrap.style.backgroundSize = `${step}px ${step}px`;
+    wrap.style.backgroundPosition = `${Math.round(DAG_CAM.x)}px ${Math.round(DAG_CAM.y)}px`;
+  }
   const zr = $('dagZoomReset');
-  if (zr) zr.textContent = `${Math.round(DAG_ZOOM * 100)}%`;
+  if (zr) zr.textContent = `${Math.round(DAG_CAM.k * 100)}%`;
   const zOut = $('dagZoomOut'), zIn = $('dagZoomIn');
-  if (zOut) zOut.disabled = DAG_ZOOM <= 0.25 + 1e-6;
-  if (zIn) zIn.disabled = DAG_ZOOM >= 2.0 - 1e-6;
+  if (zOut) zOut.disabled = DAG_CAM.k <= 0.25 + 1e-6;
+  if (zIn) zIn.disabled = DAG_CAM.k >= 2.5 - 1e-6;
+}
+
+function applyDagZoom(z, pivotX, pivotY) {
+  const wrap = $('dagWrap');
+  const nextK = Math.max(0.25, Math.min(2.5, z));
+  const prevK = DAG_CAM.k || 1;
+  if (wrap) {
+    const px = pivotX !== undefined ? pivotX : wrap.clientWidth / 2;
+    const py = pivotY !== undefined ? pivotY : wrap.clientHeight / 2;
+    const wx = (px - DAG_CAM.x) / prevK;
+    const wy = (py - DAG_CAM.y) / prevK;
+    DAG_CAM.x = px - wx * nextK;
+    DAG_CAM.y = py - wy * nextK;
+  }
+  DAG_CAM.k = nextK;
+  applyDagCamera();
 }
 
 function fitDagZoom() {
   const wrap = $('dagWrap');
   if (!wrap || !DAG_BASE_W || !DAG_BASE_H) return;
-  const z = Math.min(1, (wrap.clientWidth - 16) / DAG_BASE_W, (wrap.clientHeight - 16) / DAG_BASE_H);
-  applyDagZoom(z);
+  const cw = wrap.clientWidth || 640;
+  const ch = wrap.clientHeight || 400;
+  const pad = 40;
+  const k = Math.max(0.25, Math.min(1.25, (cw - pad * 2) / DAG_BASE_W, (ch - pad * 2) / DAG_BASE_H));
+  DAG_CAM.k = k;
+  DAG_CAM.x = Math.round((cw - DAG_BASE_W * k) / 2);
+  DAG_CAM.y = Math.round((ch - DAG_BASE_H * k) / 2);
+  DAG_CAM_READY = true;
+  applyDagCamera();
 }
 
 function renderDagSvg(hlInfo, scrollToSelected) {
@@ -937,7 +1073,7 @@ function renderDagSvg(hlInfo, scrollToSelected) {
   DAG_BASE_W = width;
   DAG_BASE_H = height;
   svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
-  applyDagZoom(DAG_ZOOM);
+  if (!DAG_CAM_READY) { fitDagZoom(); } else { applyDagCamera(); }
 
   const defs = svgEl('defs');
   for (const [id, color] of [['arrow-def', cssVar('--edge', '#7b7b72')], ['arrow-in', cssVar('--accent-in', '#1d5bbf')], ['arrow-out', cssVar('--accent-out', '#6b5280')]]) {
@@ -1098,21 +1234,26 @@ function renderDagSvg(hlInfo, scrollToSelected) {
 
   if (scrollToSelected && SELECTED_SEQ !== null && pos.has(SELECTED_SEQ)) {
     const p = pos.get(SELECTED_SEQ);
-    const applyScroll = () => {
+    const applyPan = () => {
       const wrap = $('dagWrap');
-      if (!wrap) return;
-      const m = 24;
-      const sx = p.x * DAG_ZOOM, sy = p.y * DAG_ZOOM;
-      const sw = nodeW * DAG_ZOOM, sh = nodeH * DAG_ZOOM;
-      if (sx - m < wrap.scrollLeft || sx + sw + m > wrap.scrollLeft + wrap.clientWidth) {
-        wrap.scrollLeft = Math.max(0, sx - wrap.clientWidth / 2 + sw / 2);
+      if (!wrap || !wrap.clientWidth || !wrap.clientHeight) return;
+      const m = 36;
+      const sx = p.x * DAG_CAM.k + DAG_CAM.x;
+      const sy = p.y * DAG_CAM.k + DAG_CAM.y;
+      const sw = nodeW * DAG_CAM.k;
+      const sh = nodeH * DAG_CAM.k;
+      let changed = false;
+      if (sx - m < 0 || sx + sw + m > wrap.clientWidth) {
+        DAG_CAM.x = wrap.clientWidth / 2 - (p.x + nodeW / 2) * DAG_CAM.k;
+        changed = true;
       }
-      if (sy - m < wrap.scrollTop || sy + sh + m > wrap.scrollTop + wrap.clientHeight) {
-        wrap.scrollTop = Math.max(0, sy - wrap.clientHeight / 2 + sh / 2);
+      if (sy - m < 0 || sy + sh + m > wrap.clientHeight) {
+        DAG_CAM.y = wrap.clientHeight / 2 - (p.y + nodeH / 2) * DAG_CAM.k;
+        changed = true;
       }
+      if (changed) applyDagCamera();
     };
-    applyScroll();
-    requestAnimationFrame(applyScroll);
+    requestAnimationFrame(applyPan);
   }
 }
 
@@ -1658,7 +1799,7 @@ function render(scrollToSelected = false) {
   hideBtn.setAttribute('aria-pressed', String(HIDE_LOGS));
   hideBtn.textContent = HIDE_LOGS ? 'Show logs' : 'Hide logs';
   $('left').classList.toggle('list-collapsed', LIST_COLLAPSED);
-  $('btnToggleList').textContent = LIST_COLLAPSED ? 'Expand' : 'Collapse';
+  $('btnToggleList').textContent = LIST_COLLAPSED ? '›' : '‹';
   for (const b of document.querySelectorAll('[data-filter]')) {
     const isActive = b.dataset.filter === LIST_FILTER;
     b.classList.toggle('active', isActive);
@@ -1876,43 +2017,88 @@ async function decide(scope, decision, passphrase, btnEl) {
 
 $('uiBannerClose').addEventListener('click', hideBanner);
 $('uiBannerRetry').addEventListener('click', () => { hideBanner(); load(true); });
-$('dagZoomOut').addEventListener('click', () => applyDagZoom(DAG_ZOOM / 1.25));
-$('dagZoomIn').addEventListener('click', () => applyDagZoom(DAG_ZOOM * 1.25));
-$('dagZoomReset').addEventListener('click', () => { applyDagZoom(1); const w = $('dagWrap'); if (w) { w.scrollLeft = 0; w.scrollTop = 0; } });
+$('dagZoomOut').addEventListener('click', () => applyDagZoom(DAG_CAM.k / 1.25));
+$('dagZoomIn').addEventListener('click', () => applyDagZoom(DAG_CAM.k * 1.25));
+$('dagZoomReset').addEventListener('click', () => {
+  const w = $('dagWrap');
+  DAG_CAM.k = 1;
+  if (w) {
+    DAG_CAM.x = Math.round((w.clientWidth - DAG_BASE_W) / 2);
+    DAG_CAM.y = Math.round((w.clientHeight - DAG_BASE_H) / 2);
+  }
+  applyDagCamera();
+});
 $('dagFit').addEventListener('click', fitDagZoom);
 
 (function setupDagPan() {
   const wrap = $('dagWrap');
-  let dragging = false, sx = 0, sy = 0, sl = 0, st = 0;
+  let dragging = false, activeId = null, sx = 0, sy = 0, cx0 = 0, cy0 = 0;
   wrap.addEventListener('pointerdown', (e) => {
     if (e.button !== 0 || (e.target && e.target.closest && e.target.closest('.dag-node'))) return;
-    dragging = true; sx = e.clientX; sy = e.clientY; sl = wrap.scrollLeft; st = wrap.scrollTop;
+    dragging = true; activeId = e.pointerId;
+    sx = e.clientX; sy = e.clientY; cx0 = DAG_CAM.x; cy0 = DAG_CAM.y;
     wrap.classList.add('panning');
+    if (wrap.setPointerCapture) { try { wrap.setPointerCapture(e.pointerId); } catch (_) {} }
   });
   window.addEventListener('pointermove', (e) => {
-    if (!dragging) return;
-    wrap.scrollLeft = sl - (e.clientX - sx);
-    wrap.scrollTop = st - (e.clientY - sy);
+    if (!dragging || (activeId !== null && e.pointerId !== activeId)) return;
+    DAG_CAM.x = cx0 + (e.clientX - sx);
+    DAG_CAM.y = cy0 + (e.clientY - sy);
+    applyDagCamera();
   });
-  window.addEventListener('pointerup', () => {
+  const endDrag = () => {
     if (!dragging) return;
-    dragging = false;
+    dragging = false; activeId = null;
     wrap.classList.remove('panning');
+  };
+  window.addEventListener('pointerup', endDrag);
+  window.addEventListener('pointercancel', endDrag);
+  wrap.addEventListener('dblclick', (e) => {
+    if (e.target && e.target.closest && e.target.closest('.dag-node')) return;
+    fitDagZoom();
   });
   wrap.addEventListener('wheel', (e) => {
-    if (!(e.ctrlKey || e.metaKey)) return;
     e.preventDefault();
+    if (e.shiftKey || (Math.abs(e.deltaX) > Math.abs(e.deltaY) && !e.ctrlKey && !e.metaKey)) {
+      DAG_CAM.x -= e.deltaX || e.deltaY;
+      DAG_CAM.y -= e.shiftKey ? 0 : e.deltaY;
+      applyDagCamera();
+      return;
+    }
     const rect = wrap.getBoundingClientRect();
-    const cx = e.clientX - rect.left + wrap.scrollLeft;
-    const cy = e.clientY - rect.top + wrap.scrollTop;
-    const prevZ = DAG_ZOOM;
-    const nextZ = Math.max(0.25, Math.min(2.0, prevZ * (e.deltaY < 0 ? 1.15 : 1 / 1.15)));
-    if (nextZ === prevZ) return;
-    applyDagZoom(nextZ);
-    const ratio = nextZ / prevZ;
-    wrap.scrollLeft = Math.max(0, cx * ratio - (e.clientX - rect.left));
-    wrap.scrollTop = Math.max(0, cy * ratio - (e.clientY - rect.top));
+    const px = e.clientX - rect.left;
+    const py = e.clientY - rect.top;
+    const factor = e.deltaY < 0 ? 1.12 : 1 / 1.12;
+    applyDagZoom(DAG_CAM.k * factor, px, py);
   }, { passive: false });
+})();
+
+(function setupLegendAndMobile() {
+  const btn = $('btnLegend'), pop = $('legendPopover');
+  if (btn && pop) {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const open = pop.classList.toggle('hidden') === false;
+      btn.setAttribute('aria-expanded', String(open));
+    });
+    document.addEventListener('click', (e) => {
+      if (!pop.classList.contains('hidden') && !pop.contains(e.target) && e.target !== btn) {
+        pop.classList.add('hidden');
+        btn.setAttribute('aria-expanded', 'false');
+      }
+    });
+  }
+  const mainEl = $('main');
+  for (const b of document.querySelectorAll('#mobileTabs [data-mview]')) {
+    b.addEventListener('click', () => {
+      const view = b.dataset.mview;
+      mainEl.dataset.mobileView = view;
+      for (const x of document.querySelectorAll('#mobileTabs [data-mview]')) {
+        x.classList.toggle('active', x === b);
+      }
+      if (view === 'graph') requestAnimationFrame(() => { if (!DAG_CAM_READY) fitDagZoom(); else applyDagCamera(); });
+    });
+  }
 })();
 const chainBadge = $('chainIdBadge');
 onActivate(chainBadge, () => { if (DATA && DATA.chain_id) copyText(DATA.chain_id, chainBadge, 'Copied!'); });
