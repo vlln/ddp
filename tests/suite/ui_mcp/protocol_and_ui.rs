@@ -219,7 +219,8 @@ fn obs_r3_2_mcp_exec_idempotency_replay_vs_mismatch_and_sandbox_escape() {
         env_profile: None,
         env_vars: BTreeMap::new(),
         timeout_sec: 15,
-        idempotency_key: Some("r3-exec-k1".into()),
+        net_isolated: false,
+                idempotency_key: Some("r3-exec-k1".into()),
     };
     let r1 = execute_controlled(root, req.clone()).unwrap();
     assert!(!r1.idempotent_hit);
@@ -264,7 +265,8 @@ fn obs_r3_2_mcp_exec_idempotency_replay_vs_mismatch_and_sandbox_escape() {
             env_profile: None,
             env_vars: BTreeMap::new(),
             timeout_sec: 5,
-            idempotency_key: Some(format!("r3-bad-{bad_path}")),
+            net_isolated: false,
+                idempotency_key: Some(format!("r3-bad-{bad_path}")),
         };
         assert!(
             execute_controlled(root, bad_req).is_err(),
@@ -286,7 +288,8 @@ fn obs_r3_2_mcp_exec_idempotency_replay_vs_mismatch_and_sandbox_escape() {
         env_profile: None,
         env_vars: BTreeMap::new(),
         timeout_sec: 10,
-        idempotency_key: Some("r3-sym-escape".into()),
+        net_isolated: false,
+                idempotency_key: Some("r3-sym-escape".into()),
     };
     let sym_err = execute_controlled(root, sym_req).unwrap_err();
     assert!(
@@ -304,7 +307,8 @@ fn obs_r3_2_mcp_exec_idempotency_replay_vs_mismatch_and_sandbox_escape() {
         env_profile: None,
         env_vars: BTreeMap::new(),
         timeout_sec: 10,
-        idempotency_key: Some("r3-hardlink-escape".into()),
+        net_isolated: false,
+                idempotency_key: Some("r3-hardlink-escape".into()),
     };
     let hl_err = execute_controlled(root, hl_req).unwrap_err();
     assert!(

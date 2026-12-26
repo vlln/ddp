@@ -798,6 +798,10 @@ fn handle_exec(project_root: &Path, args: &Value) -> Result<Vec<Value>> {
         .get("idempotency_key")
         .and_then(|v| v.as_str())
         .map(|s| s.to_string());
+    let net_isolated = args
+        .get("net_isolated")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
 
     let res = execute_controlled(
         project_root,
@@ -811,6 +815,7 @@ fn handle_exec(project_root: &Path, args: &Value) -> Result<Vec<Value>> {
             env_vars,
             timeout_sec,
             idempotency_key,
+            net_isolated,
         },
     )?;
 

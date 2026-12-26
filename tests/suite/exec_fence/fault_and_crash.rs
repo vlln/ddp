@@ -194,6 +194,7 @@ fn obs_b2_executor_timeout_killpg_pre_spawn_resolve_and_post_spawn_uncertain() {
                 env_profile: None,
                 env_vars: Default::default(),
                 timeout_sec: 10,
+                net_isolated: false,
                 idempotency_key: Some("concurrent-same-key".into()),
             },
         )
@@ -212,7 +213,8 @@ fn obs_b2_executor_timeout_killpg_pre_spawn_resolve_and_post_spawn_uncertain() {
             env_profile: None,
             env_vars: Default::default(),
             timeout_sec: 10,
-            idempotency_key: Some("concurrent-same-key".into()),
+            net_isolated: false,
+                idempotency_key: Some("concurrent-same-key".into()),
         },
     );
     assert!(racing.is_err(), "concurrent same idempotency_key must fail");
@@ -401,4 +403,83 @@ fn obs_b4_local_cas_blob_materialization_and_external_tamper_prespawn() {
     assert_eq!(summary.skipped_external.len(), 1);
     let unpacked_big = fs::read(out_dir.join("seq-2/big.bin")).unwrap();
     assert_eq!(hex_encode(&sha256(&unpacked_big)), big_hash);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn obs_linux_netns_isolation_blocks_host_loopback_and_records_witness() {
+    if !ddp::executor::probe_linux_netns_isolation() {
+        eprintln!("SKIP: host kernel disallows unprivileged CLONE_NEWUSER|CLONE_NEWNET");
+        return;
+    }
+
+    // Bind a real TCP listener on host loopback (127.0.0.1:ephemeral)
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let host_port = listener.local_addr().unwrap().port();
+    let accept_handle = std::thread::spawn(move || {
+        // Accept at most one connection from the non-isolated control run
+        let _ = listener.accept();
+    });
+
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let summary = start_project(root, &[], &[], "default", Some("netns test"), None).unwrap();
+    let scope = ddp::crypto::decode_hex32(&summary.task_scope_hash).unwrap();
+
+    let py_probe = format!(
+        "import socket, sys; s = socket.create_connection(('127.0.0.1', {host_port}), timeout=1.0); s.close(); print('CONNECTED')"
+    );
+
+    // 1. With net_isolated = true: child runs in an empty network namespace and MUST NOT reach host loopback
+    let isolated_res = execute_controlled(
+        root,
+        ExecRequest {
+            scope,
+            predecessors: vec![],
+            argv: vec!["python3".into(), "-c".into(), py_probe.clone()],
+            inputs: vec![],
+            outputs: OutputPolicy::ObservedDiff,
+            env_profile: None,
+            env_vars: std::collections::BTreeMap::new(),
+            timeout_sec: 10,
+            idempotency_key: Some("netns-isolated-1".into()),
+            net_isolated: true,
+        },
+    )
+    .expect("isolated execution should record witness cleanly");
+    assert_ne!(
+        isolated_res.witness.exit_code, 0,
+        "net_isolated child MUST fail to reach host loopback port {host_port}; stdout={}",
+        isolated_res.stdout_preview
+    );
+    assert!(isolated_res.witness.net_isolated, "witness must record net_isolated=true");
+    assert_eq!(isolated_res.witness.tcb_claim, "dev-same-uid");
+
+    // 2. Control run with net_isolated = false: reaches host loopback cleanly (proves test is non-vacuous!)
+    let unisolated_res = execute_controlled(
+        root,
+        ExecRequest {
+            scope,
+            predecessors: vec![],
+            argv: vec!["python3".into(), "-c".into(), py_probe],
+            inputs: vec![],
+            outputs: OutputPolicy::ObservedDiff,
+            env_profile: None,
+            env_vars: std::collections::BTreeMap::new(),
+            timeout_sec: 10,
+            idempotency_key: Some("netns-control-2".into()),
+            net_isolated: false,
+        },
+    )
+    .expect("control execution should succeed");
+    assert_eq!(
+        unisolated_res.witness.exit_code, 0,
+        "unisolated control run must reach host loopback; stderr={}",
+        unisolated_res.stderr_preview
+    );
+    assert!(!unisolated_res.witness.net_isolated);
+    let _ = accept_handle.join();
+
+    // 3. Full offline chain verification still passes
+    verify_target_path(root, None, None).expect("chain with net_isolated witness must verify");
 }

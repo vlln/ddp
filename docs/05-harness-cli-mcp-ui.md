@@ -12,14 +12,14 @@
 | `ddp start [--input <path>...] [--checker <id>...] [--env <profile>] [--instructions <text>] [--passphrase <pw>]` | `host` + `human` | 显式初始化 `.ddp/chain.ddp`：以 `host` 私钥签发 `#1`（在 `meta.bootstrap.environments` 中预置 `environment` 公钥及 `{profile, tcb_claim}`），以 `human` 私钥在 `#1` 内逐项 `register` 初始外部材料并向主 `agent` 发起根任务 `submit` |
 | `ddp hook [claude\|gemini\|deny-gate]`（顶层 `--help` 隐藏） | 宿主 Hook | 由 Claude Code（`PreToolUse`）或 Gemini CLI（`BeforeTool`）自动调用的零依赖原生二进制 Deny Gate（`0` 放行，`2` 拦截：硬禁 `.ddp/keys` 访问并在存在未闭人工 Gate 或 DB 损坏时 fail-closed） |
 | `ddp mcp serve [--project-root <dir>]` | **`agent` only** | 手写零依赖 JSON-RPC 2.0 stdio MCP Server（仅暴露 6 个原子工具，冷启动 < 2ms，**严禁静默建链**） |
-| `ddp exec [--scope <#seq>] [--predecessors <coord...>] [--decision <#seq>] [--env-profile <name>] [--inputs <spec>] [--outputs <spec>] [--env-var <K=V>]... [--timeout <sec>] [--idempotency-key <k>] -- <cmd...>` | `environment` | 受控执行入口（`--decision` 为 `--predecessors` 语法糖别名，参数语义与 MCP `ddp_exec` 1:1 对齐） |
+| `ddp exec [--scope <#seq>] [--predecessors <coord...>] [--decision <#seq>] [--env-profile <name>] [--inputs <spec>] [--outputs <spec>] [--env-var <K=V>]... [--timeout <sec>] [--idempotency-key <k>] [--net-isolated] -- <cmd...>` | `environment` | 受控执行入口（`--decision` 为 `--predecessors` 语法糖别名，参数语义与 MCP `ddp_exec` 1:1 对齐） |
 | `ddp approve [root] [--scope <coord>] [--decision approved\|rejected] [--passphrase-stdin] [--note <text>] [--prepare \| --sign <path> --key <key> \| --apply-sig <path>]` | **`human` only** | 本地或离机审批待确认人类委托（Gate）：计算节点可仅保留 `human.pub`，通过 `--prepare` → 人类可信机 `--sign` → 计算节点 `--apply-sig` 完成零私钥留存的离机签名入链 |
 | `ddp fence list\|resolve <intent_id>` | `host` / 运维 | 查看或人工核销处于 `uncertain` 状态的崩溃围栏记录（推进至 `resolved`） |
 | `ddp ui [root\|bundle.ddp] [--port 4321\|0] [--read-only] [--rules-dir <dir>]` | 只读观测 (+ 独立 `human` 写通道) | 启动本地实时决策图服务（仅绑 `127.0.0.1` / `::1`，`--port 0` 自动分配空闲端口），顶栏展示 L1/L2/L3 验签与切片徽章，支持本地口令解锁与离机签名弹窗 |
 | `ddp verify <bundle.ddp\|root> [--expect-head <hex>] [--expect-target <hex>] [--rules-dir <dir>]` | 纯离线只读 | 完整校验全链连续性（含切片 `spine` 骨架表）并重放 Layer 1 → Layer 2 → Layer 3（仅用本地受信任 Checker） |
 | `ddp export [root] [--full \| --targets <#seq...>] -o <bundle.ddp>` | 只读导出 | 导出自包含单文件离线交付包（全链 `--full` 或因果切片 `--targets`，剔除 `fence`、物化所需 `local` Blob、转 `DELETE` 模式） |
 | `ddp unpack <bundle.ddp> -o ./out [--target <#seq\|hash> \| --all-records] [--force] [--rules-dir <dir>]` | 只读验签落盘 | 在私有临时副本上先完整 `verify`，再按安全落盘不变式提取交付文件（省略范围时：切片包默认解包 `meta.targets`，全链包默认解包最新 `deliver`） |
-| `ddp doctor [root]` | 只读诊断 | 校验密钥权限、TCB 后端可用性、托管文件漂移、宿主拦截能力与外部 Checker 沙盒状态 |
+| `ddp doctor [root]` | 只读诊断 | 校验密钥权限、TCB 后端与 Linux `userns_netns_supported` 可用性、托管文件漂移、宿主拦截能力与外部 Checker 沙盒状态 |
 | `ddp gc [root] [--dry-run]` | 离线维护 | 清理 `.ddp/blobs/` 中不被链上任何记录引用的孤儿 CAS Blob（存在活跃围栏时拒绝执行） |
 
 ---
@@ -63,7 +63,7 @@ v1 收敛自动配置写入到具备标准 JSON 配置与硬拦截 Hook 的主�
    - 支持可选 `idempotency_key`（按 Spec 02 幂等去重）；`validate_only: true` 时仅跑 Layer 2/3 校验并返回 `Ok` 或 `Refusal(code, hint)`，**不上链**。
 4. **`ddp_submit(parent_scope?, to, to_role?, refs, rule?, rule_pins?, contract?, instructions?, idempotency_key?)`**
    - 与 Spec 02 `submit` 1:1 对齐，统一覆盖向人类发起审批门禁（`to="human"`，推荐 `rule: []`）以及向子 Agent（Worker/Reviewer）发起委托；**仅当 `to ∉ I_{k-1}` 且未传 `to_role` 时**由宿主默认填入 `meta.to_role = "agent"`（当 `to ∈ I_{k-1}` 时省略 `meta.to_role` 或按 `I[to]` 填入；在 `agent` 通道下对新公钥传入 `"environment"` 按 Spec 02 拒绝）；`instructions` 存入 `meta.instructions`；返回新委托坐标 `#seq` 与状态（对 `human` 返回 `pending`）。
-5. **`ddp_exec(scope, predecessors, argv, inputs, outputs?, env_profile?, env_vars?, timeout?, idempotency_key?)`**
+5. **`ddp_exec(scope, predecessors, argv, inputs, outputs?, env_profile?, env_vars?, timeout?, idempotency_key?, net_isolated?)`**
    - 按 Spec 04 §1 标准三步序列自动完成子委托 `submit` → 沙盒执行 → `register` → `deliver` 原子落链；拒绝空 `argv` 及重名/大小写冲突的 `inputs` 路径；提供 `idempotency_key = k` 时按 `ddp:exec:<k>:submit`、`ddp:exec:<k>:reg:<i>`、`ddp:exec:<k>:deliver` 确定性派生，按 Spec 04 §5 #1 执行三态冲突处理；
    - `env_profile` 解析为已注册的 `environment` 公钥身份（省略时：若无已注册环境直接报错；仅 1 个时取该环境；多个时取 `#1` `bootstrap.environments` 首个，若 `#1` 未预置则要求显式指定）；`env_vars` 为显式允许的环境变量字典（自动过滤敏感密钥变量）；
    - `inputs` 为 `{coord -> sandbox_relpath}` 映射，其键 MUST 为 `predecessors` 的子集，拒绝路径穿越、软链与访问 `.ddp/keys`；省略 `outputs` 时按 TCB 策略走 `ObservedDiff`；超时以进程组（`killpg`）彻底回收并返回退出码、截断日志与 `tcb_claim`。

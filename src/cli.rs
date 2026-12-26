@@ -117,6 +117,9 @@ pub enum Commands {
         /// Execution timeout in seconds before process-group termination.
         #[arg(long = "timeout", default_value_t = DEFAULT_EXEC_TIMEOUT_SEC)]
         timeout: u32,
+        /// Isolate child process inside an empty Linux network namespace (CLONE_NEWUSER|CLONE_NEWNET, fail-closed).
+        #[arg(long = "net-isolated")]
+        net_isolated: bool,
         /// Optional idempotency key for safe crash/retry deduplication.
         #[arg(long = "idempotency-key")]
         idempotency_key: Option<String>,
@@ -343,6 +346,7 @@ pub fn run_cli() -> Result<()> {
             outputs,
             env_vars,
             timeout,
+            net_isolated,
             idempotency_key,
             cmd,
         } => {
@@ -411,6 +415,7 @@ pub fn run_cli() -> Result<()> {
                     env_vars: ev_map,
                     timeout_sec: timeout,
                     idempotency_key,
+                    net_isolated,
                 },
             )?;
             println!("{}", serde_json::to_string_pretty(&res).unwrap());
@@ -701,6 +706,7 @@ pub fn run_cli() -> Result<()> {
             let (sandbox_info, _legacy_sandbox) = probe_linux_sandbox();
             let checker_sandbox = crate::layer3::probe_checker_sandbox_level();
             let human_key_mode = crate::ops::detect_human_key_mode(&root);
+            let userns_netns_supported = crate::executor::probe_linux_netns_isolation();
             let report = json!({
                 "ok": ddp_ok && keys_ok && manifest_status != "drifted",
                 "ddp_dir_safe": ddp_ok,
@@ -709,6 +715,7 @@ pub fn run_cli() -> Result<()> {
                 "human_key_mode": human_key_mode,
                 "chain_started": chain_present,
                 "ficlone_supported": ficlone_supported,
+                "userns_netns_supported": userns_netns_supported,
                 "manifest_status": manifest_status,
                 "drifted_paths": drifted_paths,
                 "tcb_backend": "wrapper-cow",

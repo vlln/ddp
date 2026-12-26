@@ -61,6 +61,8 @@ pub struct ExecWitness {
     pub read_set: Vec<ObservedFile>,
     pub write_set: Vec<ObservedFile>,
     pub tcb_claim: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub net_isolated: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -74,6 +76,7 @@ pub struct ExecRequest {
     pub env_vars: BTreeMap<String, String>,
     pub timeout_sec: u32,
     pub idempotency_key: Option<String>,
+    pub net_isolated: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -149,6 +152,7 @@ fn compute_request_hash(req: &ExecRequest, writer: &PubKey32, resolved_profile: 
         .collect();
     norm_inputs.sort();
     let canonical = json!({
+        "net_isolated": req.net_isolated,
         "scope": hex_encode(&req.scope),
         "writer": hex_encode(writer),
         "predecessors": req.predecessors.iter().map(|h| hex_encode(h)).collect::<Vec<_>>(),
@@ -171,6 +175,57 @@ fn is_sensitive_env_key(k: &str) -> bool {
         || up.contains("PRIVATE_KEY")
         || up.contains("API_KEY")
         || up == "AWS_ACCESS_KEY_ID"
+}
+
+
+/// Probe whether the host kernel permits unprivileged Linux user+network namespace isolation
+/// (`CLONE_NEWUSER | CLONE_NEWNET`) without root privileges.
+#[cfg(target_os = "linux")]
+pub fn probe_linux_netns_isolation() -> bool {
+    unsafe {
+        let pid = libc::fork();
+        if pid < 0 {
+            return false;
+        }
+        if pid == 0 {
+            let rc = libc::unshare(libc::CLONE_NEWUSER | libc::CLONE_NEWNET);
+            libc::_exit(if rc == 0 { 0 } else { 1 });
+        }
+        let mut status: libc::c_int = 0;
+        if libc::waitpid(pid, &mut status, 0) < 0 {
+            return false;
+        }
+        libc::WIFEXITED(status) && libc::WEXITSTATUS(status) == 0
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn probe_linux_netns_isolation() -> bool {
+    false
+}
+
+#[cfg(target_os = "linux")]
+unsafe fn write_proc_raw(path: &[u8], data: &[u8]) -> std::io::Result<()> {
+    let fd = libc::open(path.as_ptr() as *const libc::c_char, libc::O_WRONLY);
+    if fd < 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    let written = libc::write(fd, data.as_ptr() as *const libc::c_void, data.len());
+    let err = if written < 0 {
+        Some(std::io::Error::last_os_error())
+    } else if (written as usize) != data.len() {
+        Some(std::io::Error::new(
+            std::io::ErrorKind::WriteZero,
+            "short write to procfs",
+        ))
+    } else {
+        None
+    };
+    libc::close(fd);
+    match err {
+        Some(e) => Err(e),
+        None => Ok(()),
+    }
 }
 
 /// Execute a command in the `wrapper-cow` sandbox with full 3-step atomic recording and flock+fence protection (Spec 04).
@@ -246,6 +301,10 @@ pub fn execute_controlled(project_root: &Path, mut req: ExecRequest) -> Result<E
         )));
     }
 
+    if matches!(std::env::var("DDP_EXEC_NET_ISOLATED").as_deref(), Ok("1") | Ok("true")) {
+        req.net_isolated = true;
+    }
+    let effective_net_isolated = req.net_isolated;
     let intent_id = compute_intent_id(&req.scope, &agent_pk, req.idempotency_key.as_deref());
     let request_hash = compute_request_hash(&req, &agent_pk, &env_entry.profile);
 
@@ -301,6 +360,7 @@ pub fn execute_controlled(project_root: &Path, mut req: ExecRequest) -> Result<E
                         read_set: vec![],
                         write_set: vec![],
                         tcb_claim: env_entry.tcb_claim.clone(),
+                        net_isolated: effective_net_isolated,
                     });
                     return Ok(ExecResult {
                         submit_seq: 0,
@@ -472,8 +532,37 @@ pub fn execute_controlled(project_root: &Path, mut req: ExecRequest) -> Result<E
             cmd.env(k, v);
         }
     }
+    #[cfg(target_os = "linux")]
+    let (uid_map_buf, gid_map_buf) = if effective_net_isolated {
+        let uid = unsafe { libc::getuid() };
+        let gid = unsafe { libc::getgid() };
+        (
+            format!("{uid} {uid} 1\n").into_bytes(),
+            format!("{gid} {gid} 1\n").into_bytes(),
+        )
+    } else {
+        (Vec::new(), Vec::new())
+    };
     unsafe {
-        cmd.pre_exec(|| {
+        cmd.pre_exec(move || {
+            if effective_net_isolated {
+                #[cfg(target_os = "linux")]
+                {
+                    if libc::unshare(libc::CLONE_NEWUSER | libc::CLONE_NEWNET) != 0 {
+                        return Err(std::io::Error::last_os_error());
+                    }
+                    let _ = write_proc_raw(b"/proc/self/setgroups\0", b"deny");
+                    write_proc_raw(b"/proc/self/uid_map\0", &uid_map_buf)?;
+                    write_proc_raw(b"/proc/self/gid_map\0", &gid_map_buf)?;
+                }
+                #[cfg(not(target_os = "linux"))]
+                {
+                    return Err(std::io::Error::new(
+                        std::io::ErrorKind::Unsupported,
+                        "net_isolated execution requires Linux user+net namespaces",
+                    ));
+                }
+            }
             libc::setsid();
             Ok(())
         });
@@ -645,6 +734,7 @@ pub fn execute_controlled(project_root: &Path, mut req: ExecRequest) -> Result<E
         read_set,
         write_set,
         tcb_claim: env_entry.tcb_claim.clone(),
+        net_isolated: effective_net_isolated,
     };
 
     // Step E: Acquire `.ddp/commit.lock` and atomically validate + sign + commit all 3 steps + fence='committed'
