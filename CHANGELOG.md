@@ -4,6 +4,18 @@ All notable changes to DDP are documented in this file. Format follows [Keep a C
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-26
+
+### Added
+- **Separate-UID TCB Signer & Executor Daemon (`ddp daemon`, `DDP_DAEMON_SOCK`)**: Added a zero-new-dependency Unix domain socket daemon (`src/daemon.rs`) that isolates `env_<profile>.key` (`0600`) and `.ddp/chain.ddp` writes (`0644` read/write separation) from the Agent process while keeping local direct mode unchanged when `DDP_DAEMON_SOCK` is unset.
+- **Bidirectional Non-Repudiation 2-Phase Handshake (No Blind Signing Oracle)**: Daemon exposes only 3 controlled verbs (`ping`, `append_record`, `exec_and_attest`) with 16 MiB frame caps, 10s handshake timeouts, and bounded concurrency (`MAX_DAEMON_CONCURRENT_CLIENTS = 32`). Agent never touches `env.key`; daemon never touches `agent.key`; clients verify `body_hash`, `op == "submit"`, `parent_scope`, and `argv` before signing to block confused-deputy attacks.
+- **Kernel Peer-Credential Auth & Honest 4-Proof `tcb_claim: "isolated-uid"` Gate**: Enforces `SO_PEERCRED` (Linux) / `getpeereid` (macOS) against explicit `--allow-uid` allowlists (fail-closed) and only reports `tcb_claim: "isolated-uid"` when all 4 runtime isolation proofs hold (`peer_uid != daemon_uid`, `env.key` owned by daemon with `mode & 0o077 == 0`, `chain.ddp` owned by daemon with `mode & 0o022 == 0`, and `--exec-uid != daemon_uid`); otherwise degrades honestly to `"dev-same-uid"`.
+- **`ddp doctor` Daemon Probing & Production Deployment Docs**: `ddp doctor` probes `DDP_DAEMON_SOCK` via `client_ping` and reports effective `tcb_claim`; synced Specs `04` and `05` with the 3-UID permission matrix (`ddp-tcb` / `ddp-agent` / `ddp-exec`) and `systemd` + `tmpfiles.d` deployment recipe.
+- **Daemon Integration, Adversarial & Concurrency Observers**: Added `obs_daemon_e2e_ping_doctor_append_and_exec_attest`, `obs_daemon_adversarial_peercred_frame_dos_and_tcb_claim_gates`, and `obs_daemon_concurrent_clients_occ_and_slowloris_isolation` (98/98 tests passing).
+
+### Fixed
+- Propagated `override_tcb_claim` on the normal execution path in `src/executor.rs` so daemon-evaluated `tcb_claim` is accurately recorded in persisted `deliver.meta.exec_witness`.
+
 ## [0.2.4] - 2026-12-25
 
 ### Performance
