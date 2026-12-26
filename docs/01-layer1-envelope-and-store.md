@@ -94,7 +94,7 @@ CREATE TABLE fence (
 
 -- 4. 元信息表
 -- 必备键：schema_version, chain_id, head_seq, head_hash
--- 离线交付包额外包含：export_mode = 'full'
+-- 离线交付包额外包含：export_mode IN ('full', 'slice')（切片模式另含 spine 表与 targets 列表）
 CREATE TABLE meta (
     key   TEXT PRIMARY KEY,
     value TEXT NOT NULL
@@ -108,10 +108,10 @@ CREATE TABLE meta (
 ### 3.2 离线交付包导出与校验（`delivery.ddp`）
 - **导出机制**：禁止直接复制运行态 `.ddp/chain.ddp` 文件（会丢失未 checkpoint 的 WAL 帧）。导出 MUST 在一致性只读快照事务内读取源库并构建独立目标库（可用 `VACUUM INTO` 或按表复制）：
   1. **剔除运行态表**：对目标库执行 `DROP TABLE IF EXISTS fence`（严禁将本地运行态围栏数据带入交付包）；
-  2. **物化 `local` Blob**：将目标库内所有 `storage = 'local'` 的 Blob 强制物化转为 `storage = 'inline'`，写入 `meta.export_mode = 'full'`；
+  2. **物化 `local` Blob**：将目标库内被引用且非外部的 `storage = 'local'` Blob 强制物化转为 `storage = 'inline'`，写入 `meta.export_mode = 'full'`（全链）或 `'slice'`（因果切片，非闭包记录写入 `spine` 表）；
   3. **静态封装**：对目标文件执行 `PRAGMA journal_mode = DELETE`、`VACUUM` 与 `PRAGMA integrity_check`。
 - **离线与运行态校验（`ddp verify`）**：区分两种输入模式：
-  - **离线交付包模式（传入 `.ddp` 文件，默认）**：MUST 严格断言：(1) SQLite `journal_mode == 'delete'` 且同目录**不得附带 `-wal` / `-shm` 旁路文件**；(2) `meta.export_mode == 'full'` 且不存在 `fence` 表；(3) `SELECT COUNT(*) FROM blobs WHERE storage = 'local'` 等于 `0`（严禁离线包残留本机外置指针）；
+  - **离线交付包模式（传入 `.ddp` 文件，默认）**：MUST 严格断言：(1) SQLite `journal_mode == 'delete'` 且同目录**不得附带 `-wal` / `-shm` 旁路文件**；(2) `meta.export_mode IN ('full', 'slice')` 且不存在 `fence` 表（`full` 模式下 `spine` 表为空或不存在，`slice` 模式下 `records ∪ spine == {1..head_seq}` 且互不相交、创世 `#1 ∈ records`）；(3) `SELECT COUNT(*) FROM blobs WHERE storage = 'local'` 等于 `0`（严禁离线包残留本机外置指针）；
   - **运行态目录模式（传入项目根目录）**：以只读快照打开 `.ddp/chain.ddp`（允许 `WAL`、`local` Blob 与 `fence` 表）；
   - **通用全链断言（两种模式均执行）**：断言 `head_seq >= 1`、`meta.chain_id == #1.meta.chain_id`、`meta.head_seq == MAX(seq)` 且 `meta.head_hash == record_hash(head_seq)`；断言 `records.seq` 精确覆盖 `{1, 2, ..., head_seq}` 无空洞，按 `seq = 1..head_seq` 逐条校验 `prev` 连续性（支持 `--expect-head` / `--expect-target` 带外锚定）、Ed25519 严格验签、`refs` 闭合性与完整 Layer 2/3 重放。
 
@@ -119,4 +119,4 @@ CREATE TABLE meta (
 
 ## 4. v2 预留扩展
 
-v1 交付包一律导出完整 `records` 链（元数据通常仅数 KB，完整保留天然抗隐瞒）；若未来超大长链需要按目标裁剪非目标 Blob 字节或支持因果切片骨架，作为向后兼容的 `export_mode` 扩展在 v2 引入。
+全链模式（`export_mode = 'full'`）保留完整 `records` 链以提供强抗隐瞒保证；因果切片模式（`export_mode = 'slice'`）仅导出目标闭包 $C(T)$ 的完整 `records` 并将跳过记录写入 `spine` 骨架表（信任边界见 Spec 06 §1.2）。

@@ -240,7 +240,8 @@ pub fn tool_definitions() -> Value {
                     "env_profile": { "type": "string" },
                     "env_vars": { "type": "object" },
                     "timeout": { "type": "integer" },
-                    "idempotency_key": { "type": "string" }
+                    "idempotency_key": { "type": "string" },
+                    "net_isolated": { "type": "boolean", "description": "Optional Linux user+net namespace isolation for sandboxed execution." }
                 }
             }
         },
@@ -433,12 +434,22 @@ fn handle_read(project_root: &Path, args: &Value) -> Result<Vec<Value>> {
     let offset = parse_opt_usize(args, "offset", 0, 0)?;
     let limit = parse_opt_usize(args, "limit", 16384, 1)?;
 
+    let agent_pk = crate::ops::load_role_pubkey(project_root, "agent")?;
     with_cached_runtime_state(project_root, |state| {
     let coord = state.resolve_coord(ref_str)?;
     let entry = state
-        .entries_by_coord
-        .get(&coord)
-        .ok_or_else(|| DdpError::InvalidInput(format!("coord {ref_str} is not a registered item")))?;
+        .spaces
+        .get(&agent_pk)
+        .and_then(|sp| sp.get(&coord))
+        .ok_or_else(|| {
+            if state.entries_by_coord.contains_key(&coord) {
+                DdpError::Layer2(format!(
+                    "coord {ref_str} is not visible in agent space"
+                ))
+            } else {
+                DdpError::InvalidInput(format!("coord {ref_str} is not a registered item"))
+            }
+        })?;
 
     if mode == "meta" || entry.item.external.is_some() {
         let meta = json!({
@@ -540,6 +551,16 @@ fn handle_register(project_root: &Path, args: &Value) -> Result<Vec<Value>> {
         .get("mime")
         .and_then(|v| v.as_str())
         .unwrap_or_else(|| guess_mime(name));
+
+    let has_utf8 = item_obj.get("content_utf8").is_some_and(|v| !v.is_null());
+    let has_src = item_obj.get("source_path").is_some_and(|v| !v.is_null());
+    let has_ext = item_obj.get("external").is_some_and(|v| !v.is_null());
+    let payload_kinds = usize::from(has_utf8) + usize::from(has_src) + usize::from(has_ext);
+    if payload_kinds != 1 {
+        return Err(DdpError::InvalidInput(
+            "item must specify exactly one of 'content_utf8', 'source_path', or 'external'".into(),
+        ));
+    }
 
     let blobs_dir = blobs_dir_path(project_root);
     let mut extra_blobs = Vec::new();

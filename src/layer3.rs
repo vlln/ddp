@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ffi::CString;
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, OpenOptions};
 use std::io::{Read, Write};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
@@ -532,18 +532,50 @@ fn verify_plugin_dir_permissions(exe_path: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Apply best-effort Landlock filesystem restrictions inside `pre_exec` on Linux.
-/// Gracefully returns Ok(()) if the kernel does not support Landlock (ENOSYS/EOPNOTSUPP).
+/// Canonicalize existing system paths (resolving distro symlinks like `/bin -> /usr/bin`)
+/// and deduplicate them into `CString` entries suitable for `O_NOFOLLOW` Landlock rules.
 #[cfg(target_os = "linux")]
-pub(crate) unsafe fn apply_linux_landlock_rules(ro_paths: &[CString], rw_paths: &[CString]) -> bool {
+pub(crate) fn canonical_landlock_paths(paths: &[&Path]) -> Vec<CString> {
+    let mut seen = HashSet::new();
+    let mut out = Vec::new();
+    for p in paths {
+        if let Ok(canon) = std::fs::canonicalize(p) {
+            if seen.insert(canon.clone()) {
+                if let Ok(cs) = CString::new(canon.as_os_str().as_bytes()) {
+                    out.push(cs);
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Apply strict fail-closed Landlock filesystem restrictions inside `pre_exec` on Linux.
+/// Returns:
+/// - `Ok(false)` ONLY when the kernel does not support Landlock (`ENOSYS`/`EOPNOTSUPP`).
+/// - `Ok(true)` when ruleset creation, every rule addition, `PR_SET_NO_NEW_PRIVS`, and
+///   `landlock_restrict_self` all succeeded.
+/// - `Err(io::Error)` on any real failure (including symlink targets via `O_NOFOLLOW` + `fstat`).
+#[cfg(target_os = "linux")]
+pub(crate) unsafe fn apply_linux_landlock_rules(
+    ro_paths: &[CString],
+    rw_paths: &[CString],
+) -> std::io::Result<bool> {
     let abi = libc::syscall(
         SYS_LANDLOCK_CREATE_RULESET,
         std::ptr::null::<LandlockRulesetAttr>(),
         0usize,
         LANDLOCK_CREATE_RULESET_VERSION,
     );
-    if abi < 1 {
-        return false;
+    if abi < 0 {
+        let err = std::io::Error::last_os_error();
+        if matches!(err.raw_os_error(), Some(libc::ENOSYS) | Some(libc::EOPNOTSUPP)) {
+            return Ok(false);
+        }
+        return Err(err);
+    }
+    if abi == 0 {
+        return Ok(false);
     }
     let attr = LandlockRulesetAttr {
         handled_access_fs: LANDLOCK_ACCESS_FS_ALL_V1,
@@ -555,10 +587,13 @@ pub(crate) unsafe fn apply_linux_landlock_rules(ro_paths: &[CString], rw_paths: 
         0u32,
     ) as i32;
     if ruleset_fd < 0 {
-        return false;
+        return Err(std::io::Error::last_os_error());
     }
 
-    let ro_access = LANDLOCK_ACCESS_FS_READ_FILE | LANDLOCK_ACCESS_FS_READ_DIR | LANDLOCK_ACCESS_FS_EXECUTE;
+    let file_only_mask =
+        LANDLOCK_ACCESS_FS_EXECUTE | LANDLOCK_ACCESS_FS_WRITE_FILE | LANDLOCK_ACCESS_FS_READ_FILE;
+    let ro_access =
+        LANDLOCK_ACCESS_FS_READ_FILE | LANDLOCK_ACCESS_FS_READ_DIR | LANDLOCK_ACCESS_FS_EXECUTE;
     let rw_access = ro_access
         | LANDLOCK_ACCESS_FS_WRITE_FILE
         | LANDLOCK_ACCESS_FS_MAKE_REG
@@ -568,34 +603,77 @@ pub(crate) unsafe fn apply_linux_landlock_rules(ro_paths: &[CString], rw_paths: 
         | (1u64 << 11) // LANDLOCK_ACCESS_FS_MAKE_SOCK
         | (1u64 << 12); // LANDLOCK_ACCESS_FS_MAKE_SYM
 
-    let add_paths = |paths: &[CString], access: u64| {
+    let add_paths = |paths: &[CString], access: u64| -> std::io::Result<()> {
         for p in paths {
-            let fd = libc::open(p.as_ptr(), libc::O_PATH | libc::O_CLOEXEC);
+            let fd = libc::open(p.as_ptr(), libc::O_PATH | libc::O_CLOEXEC | libc::O_NOFOLLOW);
             if fd < 0 {
-                continue;
+                let err = std::io::Error::last_os_error();
+                if err.raw_os_error() == Some(libc::ENOENT) {
+                    continue;
+                }
+                return Err(err);
             }
-            let rule = LandlockPathBeneathAttr {
-                allowed_access: access,
-                parent_fd: fd,
+            let mut st: libc::stat = std::mem::zeroed();
+            if libc::fstat(fd, &mut st) != 0 {
+                let err = std::io::Error::last_os_error();
+                libc::close(fd);
+                return Err(err);
+            }
+            let ftype = st.st_mode & libc::S_IFMT;
+            if ftype == libc::S_IFLNK {
+                libc::close(fd);
+                return Err(std::io::Error::from_raw_os_error(libc::ELOOP));
+            }
+            // Linux Landlock rejects directory-only access flags on non-directory inodes with EINVAL.
+            let effective_access = if ftype == libc::S_IFDIR {
+                access
+            } else {
+                access & file_only_mask
             };
-            let _ = libc::syscall(
-                SYS_LANDLOCK_ADD_RULE,
-                ruleset_fd,
-                LANDLOCK_RULE_PATH_BENEATH,
-                &rule as *const LandlockPathBeneathAttr,
-                0u32,
-            );
+            if effective_access != 0 {
+                let rule = LandlockPathBeneathAttr {
+                    allowed_access: effective_access,
+                    parent_fd: fd,
+                };
+                let rc = libc::syscall(
+                    SYS_LANDLOCK_ADD_RULE,
+                    ruleset_fd,
+                    LANDLOCK_RULE_PATH_BENEATH,
+                    &rule as *const LandlockPathBeneathAttr,
+                    0u32,
+                );
+                if rc != 0 {
+                    let err = std::io::Error::last_os_error();
+                    libc::close(fd);
+                    return Err(err);
+                }
+            }
             libc::close(fd);
         }
+        Ok(())
     };
 
-    add_paths(ro_paths, ro_access);
-    add_paths(rw_paths, rw_access);
+    if let Err(e) = add_paths(ro_paths, ro_access).and_then(|_| add_paths(rw_paths, rw_access)) {
+        libc::close(ruleset_fd);
+        return Err(e);
+    }
 
-    let _ = libc::prctl(libc::PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0);
+    if libc::prctl(libc::PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0 {
+        let err = std::io::Error::last_os_error();
+        libc::close(ruleset_fd);
+        return Err(err);
+    }
     let rc = libc::syscall(SYS_LANDLOCK_RESTRICT_SELF, ruleset_fd, 0u32);
+    let err = if rc != 0 {
+        Some(std::io::Error::last_os_error())
+    } else {
+        None
+    };
     libc::close(ruleset_fd);
-    rc == 0
+    if let Some(e) = err {
+        return Err(e);
+    }
+    Ok(true)
 }
 
 /// Execute the full conjunctive Layer 3 check stack with optional exact raw `body_bytes`
@@ -857,8 +935,21 @@ fn check_layer3b(
     #[cfg(unix)]
     verify_plugin_dir_permissions(exe_path)?;
 
-    // Re-verify executable hash right before spawn (Fail-Closed)
-    let mut exe_file = File::open(exe_path)?;
+    // Re-verify executable hash right before spawn (Fail-Closed, refuse symlinks via O_NOFOLLOW)
+    let mut exe_file = {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            std::fs::OpenOptions::new()
+                .read(true)
+                .custom_flags(libc::O_NOFOLLOW)
+                .open(exe_path)?
+        }
+        #[cfg(not(unix))]
+        {
+            File::open(exe_path)?
+        }
+    };
     let mut exe_bytes = Vec::new();
     exe_file.read_to_end(&mut exe_bytes)?;
     if hex_encode(&sha256(&exe_bytes)) != pin_hash {
@@ -1025,17 +1116,17 @@ fn check_layer3b(
 
         #[cfg(target_os = "linux")]
         let (ll_ro_paths, ll_rw_paths, nofile_limit) = {
-            let mut ro: Vec<CString> = Vec::new();
-            let mut push_ro = |p: &Path| {
-                if let Ok(cs) = CString::new(p.as_os_str().as_bytes()) {
-                    ro.push(cs);
-                }
-            };
-            push_ro(&tmp_blob_dir);
-            for sys_p in ["/usr", "/lib", "/lib64", "/bin", "/etc/ld.so.cache", "/proc/self"] {
-                push_ro(Path::new(sys_p));
-            }
-            let rw = CString::new("/tmp").map(|c| vec![c]).unwrap_or_default();
+            let ro_in: Vec<&Path> = vec![
+                tmp_blob_dir.as_path(),
+                Path::new("/usr"),
+                Path::new("/lib"),
+                Path::new("/lib64"),
+                Path::new("/bin"),
+                Path::new("/etc/ld.so.cache"),
+                Path::new("/proc/self"),
+            ];
+            let ro = canonical_landlock_paths(&ro_in);
+            let rw = canonical_landlock_paths(&[Path::new("/tmp")]);
             let limit = 64u64.max((exec_fd_guard.0 as u64).saturating_add(8));
             (ro, rw, limit)
         };
@@ -1062,7 +1153,7 @@ fn check_layer3b(
                         rlim_max: nofile_limit,
                     };
                     let _ = libc::setrlimit(libc::RLIMIT_NOFILE, &rlim_nofile);
-                    apply_linux_landlock_rules(&ll_ro_paths, &ll_rw_paths);
+                    apply_linux_landlock_rules(&ll_ro_paths, &ll_rw_paths)?;
                 }
                 Ok(())
             });
@@ -1098,10 +1189,14 @@ fn check_layer3b(
             })
         });
 
-        if let Some(mut stdin) = child.stdin.take() {
+        // Write stdin on a dedicated thread so a hanging checker that ignores >64 KiB
+        // of input cannot deadlock the parent before the timeout loop runs.
+        let stdin_handle = child.stdin.take().map(|mut stdin| {
             let input_bytes = serde_json::to_vec(&payload).unwrap();
-            let _ = stdin.write_all(&input_bytes);
-        }
+            std::thread::spawn(move || {
+                let _ = stdin.write_all(&input_bytes);
+            })
+        });
 
         let deadline = Instant::now() + Duration::from_secs(CHECKER_TIMEOUT_SECS);
         let status = loop {
@@ -1113,6 +1208,9 @@ fn check_layer3b(
                     libc::killpg(pid, libc::SIGKILL);
                 }
                 let _ = child.wait();
+                if let Some(h) = stdin_handle {
+                    let _ = h.join();
+                }
                 if let Some(h) = stdout_handle {
                     let _ = h.join();
                 }
@@ -1125,6 +1223,9 @@ fn check_layer3b(
             }
             std::thread::sleep(Duration::from_millis(10));
         };
+        if let Some(h) = stdin_handle {
+            let _ = h.join();
+        }
 
         let stdout_buf = stdout_handle
             .and_then(|h| h.join().ok())

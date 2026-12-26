@@ -451,8 +451,44 @@ where
         None => (1, [0u8; 32]),
         Some((s, h)) => (s + 1, h),
     };
-    let sig = sign_fn(next_seq, &prev_hash, &body_bytes)?;
     let frame = build_sign_frame(&prev_hash, &writer, &body_hash, &refs)?;
+
+    // Open write transaction so extra_blobs are visible during L2/L3 validation BEFORE requesting
+    // a signature from `sign_fn` (prevents asking remote/IPC clients to sign invalid records).
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    upsert_extra_blobs(&tx, &extra_blobs)?;
+
+    let dry_sig = [0u8; 64];
+    let dry_rec = crate::layer1::RecordRow {
+        seq: next_seq,
+        record_hash: compute_record_hash(&frame, &dry_sig),
+        prev: prev_hash,
+        writer,
+        body: body_hash,
+        refs: refs.clone(),
+        sig: dry_sig,
+    };
+    let mut dry_state = pre_state.clone();
+    validate_and_apply_l2_l3_in_tx(
+        &tx,
+        &mut dry_state,
+        &dry_rec,
+        &parsed_val,
+        &body_bytes,
+        &parsed_op,
+        &reg,
+        Some(&blobs_dir),
+    )?;
+
+    if validate_only {
+        tx.rollback()?;
+        if let Some((hseq, hhash)) = pre_head {
+            put_runtime_state(project_root, chain_id, hseq, hhash, pre_state);
+        }
+        return Ok((dry_rec.seq, dry_rec.record_hash, false));
+    }
+
+    let sig = sign_fn(next_seq, &prev_hash, &body_bytes)?;
     verify_sig_strict(&writer, &frame, &sig)?;
     let record_hash = compute_record_hash(&frame, &sig);
     let rec = crate::layer1::RecordRow {
@@ -464,11 +500,6 @@ where
         refs,
         sig,
     };
-
-    // Use a transaction so extra_blobs are visible during validation, and roll back if validate_only
-    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    upsert_extra_blobs(&tx, &extra_blobs)?;
-
     let mut state = pre_state;
     validate_and_apply_l2_l3_in_tx(
         &tx,
@@ -480,11 +511,6 @@ where
         &reg,
         Some(&blobs_dir),
     )?;
-
-    if validate_only {
-        tx.rollback()?;
-        return Ok((rec.seq, rec.record_hash, false));
-    }
 
     let cid_opt = if rec.seq == 1 {
         body_val
@@ -806,13 +832,12 @@ pub fn gc_orphan_blobs(repo_root: &Path, dry_run: bool) -> Result<GcReport> {
     }
     let conn = open_readonly(&db)?;
     // Fail-closed if any active or unresolved execution fence exists (Spec 04 §5 #6).
-    let active_fences: i64 = conn
-        .query_row(
-            "SELECT COUNT(*) FROM fence WHERE state IN ('started', 'uncertain')",
-            [],
-            |r| r.get(0),
-        )
-        .unwrap_or(0);
+    // Propagate any SQLite/schema error rather than defaulting to 0.
+    let active_fences: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM fence WHERE state NOT IN ('committed', 'resolved')",
+        [],
+        |r| r.get(0),
+    )?;
     if active_fences > 0 {
         return Err(DdpError::FenceUncertain(format!(
             "cannot run gc while {active_fences} active/uncertain fence record(s) exist; resolve fences first"
@@ -832,11 +857,14 @@ pub fn gc_orphan_blobs(repo_root: &Path, dry_run: bool) -> Result<GcReport> {
     }
     for rec in &records {
         reachable.insert(hex_encode(&rec.body));
-        if let Ok(body_bytes) = read_blob_verified(&conn, Some(&blobs_dir), &rec.body) {
-            if let Ok(val) = serde_json::from_slice::<Value>(&body_bytes) {
-                collect_hex64_refs(&val, &mut reachable);
-            }
-        }
+        let body_bytes = read_blob_verified(&conn, Some(&blobs_dir), &rec.body)?;
+        let val: Value = serde_json::from_slice(&body_bytes).map_err(|e| {
+            DdpError::Layer1(format!(
+                "corrupt record #{} body JSON during gc: {e}",
+                rec.seq
+            ))
+        })?;
+        collect_hex64_refs(&val, &mut reachable);
     }
 
     let mut scanned = 0usize;

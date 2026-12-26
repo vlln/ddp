@@ -85,13 +85,13 @@ $$F(S) = S \cup E_{\text{refs}}(S) \cup E_{\text{scope}}(S) \cup E_{\text{intro}
 
 ### 4.2 定理 3b（执行围栏至多一次提交与无静默副作用丢失）
 **命题**：在公理 A2 与任意 `SIGKILL`/重启/幂等重试交错下，对任意由 `(scope, writer, idempotency_key)` 派生的 `intent_id`：
-1. **终态不可逆（Monotone Lattice）**：`fence.state` 沿偏序 $\texttt{none} \prec \texttt{started} \prec \{\texttt{committed},\; \texttt{uncertain} \prec \texttt{resolved}\}$ 单调推进，`committed` 与 `resolved` 为吸收终态；
+1. **终态不可逆（Monotone Lattice）**：`fence.state` 沿偏序 $\texttt{none} \prec \texttt{uncertain} \prec \{\texttt{committed},\; \texttt{resolved}\}$ 单调推进（写前即落 `uncertain` 作为崩溃默认态），`committed` 与 `resolved` 为吸收终态；
 2. **至多一次提交（At-Most-Once Commit）**：同一 `intent_id` 在链上至多产生 1 条闭合 `deliver` 记录；
 3. **无静默副作用丢失（No Silent Loss）**：只要受控子进程曾经被启动（`SpawnChild`），即使在 SQLite 提交前任意时刻发生 `SIGKILL`，重启恢复后该 `intent_id` 必处于 `uncertain`（直至运维人工 `resolve`），绝不会被静默丢弃或自动重放。
 
 **证明**：
-- 由 Spec 04 §5 #1，启动子进程之前必先在 `WAL FULL` 耐久事务中完成 `INSERT INTO fence (..., state='started') ON CONFLICT DO NOTHING`（公理 A2 保证落盘后才可能执行 `SpawnChild`）。因此一旦子进程启动后崩溃，重启时磁盘上必然存在 `state = 'started'` 行；恢复逻辑检测到租约过期或原进程死亡后原子推进为 `'uncertain'`，满足（3）。
-- 由 Spec 04 §5 #2，上链记录与 `UPDATE fence SET state = 'committed', record_hash = ? WHERE intent_id = ? AND state = 'started'` 在同一 `BEGIN IMMEDIATE` 事务中执行（公理 A2 保证全局串行化）。若更新行数为 0，事务回滚；若更新行数为 1，状态进入吸收态 `committed`，后续所有同 `intent_id` 重试在入口即命中 `committed`（参数一致返回既有 `#seq`，不一致返回 `IDEMPOTENCY_CONFLICT`），不可能二次落链，满足（1）与（2）。$\blacksquare$
+- 由 Spec 04 §5 #1，启动子进程之前必先在 `WAL FULL` 耐久事务中完成 `INSERT INTO fence (..., state='uncertain') ON CONFLICT DO NOTHING`（公理 A2 保证落盘后才可能执行 `SpawnChild`）。因此一旦子进程启动后发生 `SIGKILL`/断电崩溃，重启时磁盘上必然已处于 `state = 'uncertain'`，无需依赖额外后台清理或易受 PID 复用干扰的存活探测即满足（3）。
+- 由 Spec 04 §5 #2，上链记录与 `UPDATE fence SET state = 'committed', record_hash = ? WHERE intent_id = ? AND state = 'uncertain'` 在同一 `BEGIN IMMEDIATE` 事务中执行（公理 A2 保证全局串行化）。若更新行数为 0（已被人工 `resolved`），事务回滚；若更新行数为 1，状态进入吸收态 `committed`，后续所有同 `intent_id` 重试在入口即命中 `committed`（参数一致返回既有 `#seq`，不一致返回 `IDEMPOTENCY_CONFLICT`），不可能二次落链，满足（1）与（2）。$\blacksquare$
 
 ---
 

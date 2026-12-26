@@ -403,15 +403,48 @@ fn handle_client(mut stream: UnixStream, cfg: &DaemonConfig, daemon_uid: u32) ->
     Ok(())
 }
 
+/// Resolve the active default environment profile name from `.ddp/keys/env_*.pub`
+/// (preferring `"default"` if present, otherwise the sole registered profile).
+fn resolve_default_env_profile(project_root: &Path) -> String {
+    let keys_dir = project_root.join(".ddp").join("keys");
+    if keys_dir.join("env_default.pub").is_file() || keys_dir.join("env_default.key").is_file() {
+        return "default".to_string();
+    }
+    let mut profiles: Vec<String> = Vec::new();
+    if let Ok(rd) = std::fs::read_dir(&keys_dir) {
+        for entry in rd.flatten() {
+            let fname = entry.file_name();
+            let Some(name) = fname.to_str() else { continue };
+            let prof = name
+                .strip_prefix("env_")
+                .and_then(|rest| rest.strip_suffix(".pub").or_else(|| rest.strip_suffix(".key")));
+            if let Some(pr) = prof {
+                if !pr.is_empty() && !profiles.iter().any(|x| x == pr) {
+                    profiles.push(pr.to_string());
+                }
+            }
+        }
+    }
+    profiles.sort();
+    profiles.into_iter().next().unwrap_or_else(|| "default".to_string())
+}
+
 fn handle_ping(cfg: &DaemonConfig, daemon_uid: u32, peer_uid: u32) -> Result<DaemonPing> {
     let conn = open_readonly(&chain_db_path(&cfg.project_root))?;
     let chain_id = get_meta(&conn, "chain_id")?.unwrap_or_default();
     let head_seq = get_head(&conn)?.map(|(s, _)| s).unwrap_or(0);
-    let env_pk = load_role_pubkey(&cfg.project_root, "env_default")
+    let default_profile = resolve_default_env_profile(&cfg.project_root);
+    let env_pk = load_role_pubkey(&cfg.project_root, &format!("env_{default_profile}"))
         .map(|pk| hex_encode(&pk))
         .unwrap_or_default();
-    let (tcb_claim, isolated_uid_ready) =
-        evaluate_daemon_tcb_claim_with_wrap(&cfg.project_root, "default", daemon_uid, peer_uid, cfg.exec_uid, cfg.wrapped_landlock);
+    let (tcb_claim, isolated_uid_ready) = evaluate_daemon_tcb_claim_with_wrap(
+        &cfg.project_root,
+        &default_profile,
+        daemon_uid,
+        peer_uid,
+        cfg.exec_uid,
+        cfg.wrapped_landlock,
+    );
     Ok(DaemonPing {
         daemon_uid,
         peer_uid,
@@ -455,10 +488,15 @@ fn handle_append_record(
         .get("validate_only")
         .and_then(|v| v.as_bool())
         .unwrap_or(false);
-    let allow_reserved = req
+    if req
         .get("allow_reserved_idemp_prefix")
         .and_then(|v| v.as_bool())
-        .unwrap_or(false);
+        == Some(true)
+    {
+        return Err(DdpError::InvalidInput(
+            "allow_reserved_idemp_prefix is forbidden over daemon IPC".into(),
+        ));
+    }
 
     let (seq, rh, idemp_hit) = append_record_with_signer(
         &cfg.project_root,
@@ -467,7 +505,7 @@ fn handle_append_record(
         raw_refs,
         extra_blobs,
         validate_only,
-        allow_reserved,
+        false,
         |next_seq, prev, body_bytes| {
             let body_hash = sha256(body_bytes);
             write_frame(
@@ -599,7 +637,8 @@ fn handle_exec_and_attest(
         .and_then(|v| v.as_bool())
         .unwrap_or(false);
 
-    let profile_name = env_profile.as_deref().unwrap_or("default");
+    let resolved_default = resolve_default_env_profile(&cfg.project_root);
+    let profile_name = env_profile.as_deref().unwrap_or(resolved_default.as_str());
     let (honest_tcb_claim, _) = evaluate_daemon_tcb_claim_with_wrap(
         &cfg.project_root,
         profile_name,
@@ -850,24 +889,54 @@ pub fn client_exec_and_attest(
                         "daemon submit body_hash mismatch".into(),
                     ));
                 }
-                // Verify the daemon's proposed submit body actually matches our request (anti-confused-deputy!)
+                // Verify EVERY security-critical field of the daemon's proposed submit body (anti-confused-deputy!)
                 let parsed_body = parse_strict_json_object(body_utf8.as_bytes())?;
                 let ok_op = parsed_body.get("op").and_then(|v| v.as_str()) == Some("submit");
                 let ok_parent = parsed_body.get("parent_scope").and_then(|v| v.as_str())
                     == Some(hex_encode(&req.scope).as_str());
-                let ok_argv = parsed_body
-                    .get("meta")
+                let ok_to = parsed_body
+                    .get("to")
+                    .and_then(|v| v.as_str())
+                    .and_then(|h| decode_hex32(h).ok())
+                    .map(|pk| pk != agent_pk)
+                    .unwrap_or(false);
+                let ok_rule = parsed_body.get("rule") == Some(&json!(["execution"]));
+                let ok_contract = parsed_body.get("contract")
+                    == Some(&json!({
+                        "outputs": ["**"],
+                        "required": [".ddp_logs/stdout.log", ".ddp_logs/stderr.log"],
+                        "allow_passthrough": false
+                    }));
+                let meta_obj = parsed_body.get("meta");
+                let ok_argv = meta_obj
                     .and_then(|m| m.get("argv"))
                     .and_then(|v| v.as_array())
                     .map(|a| {
-                        a.iter()
-                            .filter_map(|x| x.as_str())
-                            .map(|s| s.to_string())
-                            .collect::<Vec<_>>()
-                            == req.argv
+                        a.len() == req.argv.len()
+                            && a.iter()
+                                .zip(req.argv.iter())
+                                .all(|(x, exp)| x.as_str() == Some(exp.as_str()))
                     })
                     .unwrap_or(false);
-                if !(ok_op && ok_parent && ok_argv) {
+                let ok_env_profile = match req.env_profile.as_deref() {
+                    Some(exp) => meta_obj.and_then(|m| m.get("env_profile")).and_then(|v| v.as_str()) == Some(exp),
+                    None => meta_obj
+                        .and_then(|m| m.get("env_profile"))
+                        .and_then(|v| v.as_str())
+                        .map(|s| !s.is_empty())
+                        .unwrap_or(false),
+                };
+                let ok_idemp = match req.idempotency_key.as_deref() {
+                    Some(k) => {
+                        let exp = format!("ddp:exec:{k}:submit");
+                        meta_obj
+                            .and_then(|m| m.get("idempotency_key"))
+                            .and_then(|v| v.as_str())
+                            == Some(exp.as_str())
+                    }
+                    None => meta_obj.and_then(|m| m.get("idempotency_key")).is_none(),
+                };
+                if !(ok_op && ok_parent && ok_to && ok_rule && ok_contract && ok_argv && ok_env_profile && ok_idemp) {
                     return Err(DdpError::ExecError(
                         "daemon proposed mismatched submit body; refusing to sign".into(),
                     ));
@@ -981,12 +1050,16 @@ pub fn run_wrap(project_root: &Path, require_landlock: bool, cmd_args: &[String]
     let (ll_ro_paths, ll_rw_paths) = if landlock_abi.is_some() {
         use std::ffi::CString;
         let to_c = |p: &Path| CString::new(p.as_os_str().as_encoded_bytes()).ok();
-        let mut ro: Vec<CString> = [
-            "/usr", "/lib", "/lib64", "/bin", "/sbin", "/etc", "/proc", "/dev",
-        ]
-        .iter()
-        .filter_map(|s| CString::new(*s).ok())
-        .collect();
+        let mut ro = crate::layer3::canonical_landlock_paths(&[
+            Path::new("/usr"),
+            Path::new("/lib"),
+            Path::new("/lib64"),
+            Path::new("/bin"),
+            Path::new("/sbin"),
+            Path::new("/etc"),
+            Path::new("/proc"),
+            Path::new("/dev"),
+        ]);
         // Allow read-only access to chain, blobs, rules, and non-env keys (explicitly EXCLUDING env_*.key & human.key)
         for rel in [
             ".ddp/chain.ddp",
@@ -998,26 +1071,33 @@ pub fn run_wrap(project_root: &Path, require_landlock: bool, cmd_args: &[String]
             ".ddp/keys/env_default.pub",
         ] {
             let full = project_root.join(rel);
-            if full.exists() {
-                if let Some(cs) = to_c(&full) {
-                    ro.push(cs);
+            if let Ok(md) = std::fs::symlink_metadata(&full) {
+                if !md.file_type().is_symlink() {
+                    if let Some(cs) = to_c(&full) {
+                        ro.push(cs);
+                    }
                 }
             }
         }
-        let mut rw: Vec<CString> = Vec::new();
-        for p in [Path::new("/tmp"), sock_dir.as_path()] {
-            if let Some(cs) = to_c(p) {
-                rw.push(cs);
-            }
-        }
-        // Grant RW to top-level workspace entries except `.ddp` (never grant RW to project_root itself so `.ddp` stays sealed)
+        let mut rw = crate::layer3::canonical_landlock_paths(&[
+            Path::new("/tmp"),
+            sock_dir.as_path(),
+        ]);
+        // Grant RW to top-level workspace entries except `.ddp` and any symlinks
+        // (never grant RW to project_root itself or follow top-level symlinks that could target `.ddp/`).
         if let Ok(rd) = std::fs::read_dir(&project_root) {
             for entry in rd.flatten() {
                 if entry.file_name() == ".ddp" {
                     continue;
                 }
-                if let Some(cs) = to_c(&entry.path()) {
-                    rw.push(cs);
+                let entry_path = entry.path();
+                if let Ok(md) = std::fs::symlink_metadata(&entry_path) {
+                    if md.file_type().is_symlink() {
+                        continue;
+                    }
+                    if let Some(cs) = to_c(&entry_path) {
+                        rw.push(cs);
+                    }
                 }
             }
         }
@@ -1037,7 +1117,15 @@ pub fn run_wrap(project_root: &Path, require_landlock: bool, cmd_args: &[String]
         use std::os::unix::process::CommandExt;
         unsafe {
             child_cmd.pre_exec(move || {
-                crate::layer3::apply_linux_landlock_rules(&ll_ro_paths, &ll_rw_paths);
+                // Fail-closed: if kernel advertised Landlock ABI, enforcement MUST succeed
+                // before exec; otherwise abort spawn so wrapped_landlock is never falsely claimed.
+                let applied = crate::layer3::apply_linux_landlock_rules(&ll_ro_paths, &ll_rw_paths)?;
+                if !applied {
+                    return Err(std::io::Error::new(
+                        std::io::ErrorKind::PermissionDenied,
+                        "Landlock enforcement did not activate in child pre_exec",
+                    ));
+                }
                 Ok(())
             });
         }

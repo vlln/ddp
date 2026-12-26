@@ -229,6 +229,8 @@ pub(crate) fn run_init(
                 println!("Uninstalled DDP config, SKILL.md, hooks, and managed block from {} and {}", settings_path.display(), md_path.display());
             } else {
                 let md_backup = FileSnapshot::capture(&md_path);
+                let md_bak_path = PathBuf::from(format!("{}.bak", md_path.display()));
+                let md_bak_backup = FileSnapshot::capture(&md_bak_path);
                 let manifest_backup = FileSnapshot::capture(&manifest_path(&base_dir));
                 upsert_managed_block(&base_dir, &md_path, &managed_md, force)?;
                 let step_res: Result<()> = (|| {
@@ -244,6 +246,7 @@ pub(crate) fn run_init(
                 })();
                 if let Err(e) = step_res {
                     let _ = md_backup.restore(&md_path);
+                    let _ = md_bak_backup.restore(&md_bak_path);
                     let _ = manifest_backup.restore(&manifest_path(&base_dir));
                     return Err(e);
                 }
@@ -339,6 +342,31 @@ fn manifest_key(base_dir: &Path, path: &Path) -> String {
         .into_owned()
 }
 
+/// Safely locate a unique, properly ordered `<!-- DDP:BEGIN --> ... <!-- DDP:END -->` span.
+/// Returns `Err` on reversed, unpaired, or duplicate markers (never panics on slicing).
+fn find_managed_block_span(text: &str, path: &Path) -> Result<Option<(usize, usize)>> {
+    let begins: Vec<usize> = text.match_indices(MANAGED_BEGIN).map(|(i, _)| i).collect();
+    let ends: Vec<usize> = text.match_indices(MANAGED_END).map(|(i, _)| i).collect();
+    match (begins.len(), ends.len()) {
+        (0, 0) => Ok(None),
+        (1, 1) => {
+            let s = begins[0];
+            let e = ends[0];
+            if e < s + MANAGED_BEGIN.len() {
+                return Err(DdpError::InvalidInput(format!(
+                    "malformed DDP managed block in {}: END marker appears before BEGIN marker",
+                    path.display()
+                )));
+            }
+            Ok(Some((s, e + MANAGED_END.len())))
+        }
+        _ => Err(DdpError::InvalidInput(format!(
+            "malformed DDP managed block in {}: unpaired or duplicate DDP markers",
+            path.display()
+        ))),
+    }
+}
+
 fn upsert_managed_block(base_dir: &Path, path: &Path, block: &str, force: bool) -> Result<()> {
     if let Some(p) = path.parent() {
         fs::create_dir_all(p)?;
@@ -354,8 +382,8 @@ fn upsert_managed_block(base_dir: &Path, path: &Path, block: &str, force: bool) 
         String::new()
     };
 
-    if let (Some(s), Some(e)) = (existing.find(MANAGED_BEGIN), existing.find(MANAGED_END)) {
-        let end_idx = e + MANAGED_END.len();
+    let span = find_managed_block_span(&existing, path)?;
+    if let Some((s, end_idx)) = span {
         let existing_block = &existing[s..end_idx];
         if existing_block == desired_trimmed {
             if manifest["blocks"][&key].as_str() != Some(desired_hash.as_str()) {
@@ -378,10 +406,7 @@ fn upsert_managed_block(base_dir: &Path, path: &Path, block: &str, force: bool) 
         let bak = PathBuf::from(format!("{}.bak", path.display()));
         fs::copy(path, &bak)?;
     }
-    let updated = if let (Some(s), Some(e)) =
-        (existing.find(MANAGED_BEGIN), existing.find(MANAGED_END))
-    {
-        let end_idx = e + MANAGED_END.len();
+    let updated = if let Some((s, end_idx)) = span {
         format!("{}{}{}", &existing[..s], desired_trimmed, &existing[end_idx..])
     } else if existing.is_empty() {
         block.to_string()
@@ -397,8 +422,7 @@ fn upsert_managed_block(base_dir: &Path, path: &Path, block: &str, force: bool) 
 fn remove_managed_block(base_dir: &Path, path: &Path) -> Result<()> {
     if path.is_file() {
         let existing = fs::read_to_string(path)?;
-        if let (Some(s), Some(e)) = (existing.find(MANAGED_BEGIN), existing.find(MANAGED_END)) {
-            let end_idx = e + MANAGED_END.len();
+        if let Some((s, end_idx)) = find_managed_block_span(&existing, path)? {
             let updated = format!("{}{}", existing[..s].trim_end(), existing[end_idx..].trim_start());
             atomic_write(path, updated.as_bytes())?;
         }
@@ -539,47 +563,42 @@ fn render_skill_md(
     )
 }
 
-/// Zero-regex detector matching `.ddp/+(\./+)*keys([^[:alnum:]_-]|$)`.
+/// Zero-regex detector matching any reference to `.ddp/keys` (including JSON-escaped `\/`
+/// and parent-directory traversals such as `.ddp/blobs/../keys/`).
 pub(crate) fn contains_ddp_keys_access(input: &str) -> bool {
-    let bytes = input.as_bytes();
-    let needle = b".ddp";
-    let mut i = 0;
-    while i + needle.len() < bytes.len() {
-        if &bytes[i..i + needle.len()] == needle {
-            let mut j = i + needle.len();
-            // Require at least one '/'
-            let mut slash_count = 0usize;
-            while j < bytes.len() && bytes[j] == b'/' {
-                slash_count += 1;
-                j += 1;
-            }
-            if slash_count > 0 {
-                // Consume any number of "./+" segments
-                loop {
-                    if j + 1 < bytes.len() && bytes[j] == b'.' && bytes[j + 1] == b'/' {
-                        j += 2;
-                        while j < bytes.len() && bytes[j] == b'/' {
-                            j += 1;
-                        }
+    // Normalize JSON-escaped slashes (`\/`) and backslashes (`\`) to `/`.
+    let normalized = input.replace("\\/", "/").replace('\\', "/");
+
+    // Tokenize on whitespace, quotes, and shell/JSON delimiters, then normalize `.` / `..` segments.
+    for token in normalized.split(|c: char| {
+        c.is_whitespace()
+            || matches!(
+                c,
+                '"' | '\'' | '`' | '|' | '&' | ';' | '(' | ')' | '<' | '>' | ',' | '{' | '}' | '[' | ']' | '=' | ':'
+            )
+    }) {
+        if !token.contains(".ddp") {
+            continue;
+        }
+        let mut stack: Vec<&str> = Vec::new();
+        for seg in token.split('/') {
+            match seg {
+                "" | "." => {}
+                ".." => {
+                    if stack.last().is_some_and(|&s| s != "..") {
+                        stack.pop();
                     } else {
-                        break;
+                        stack.push("..");
                     }
                 }
-                // Match "keys" followed by EOF or non-[alnum_-]
-                if j + 4 <= bytes.len() && &bytes[j..j + 4] == b"keys" {
-                    let after = j + 4;
-                    let boundary_ok = after == bytes.len()
-                        || !matches!(
-                            bytes[after],
-                            b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'_' | b'-'
-                        );
-                    if boundary_ok {
-                        return true;
-                    }
-                }
+                other => stack.push(other),
             }
         }
-        i += 1;
+        for w in stack.windows(2) {
+            if w[0] == ".ddp" && w[1] == "keys" {
+                return true;
+            }
+        }
     }
     false
 }
@@ -774,11 +793,8 @@ pub(crate) fn probe_manifest_drift(root: &Path) -> (&'static str, Vec<String>) {
                 drifted.push(rel.clone());
                 continue;
             };
-            let actual = match (content.find(MANAGED_BEGIN), content.find(MANAGED_END)) {
-                (Some(s), Some(e)) => {
-                    let end_idx = e + MANAGED_END.len();
-                    hex_encode(&sha256(content[s..end_idx].as_bytes()))
-                }
+            let actual = match find_managed_block_span(&content, &full) {
+                Ok(Some((s, end_idx))) => hex_encode(&sha256(content[s..end_idx].as_bytes())),
                 _ => {
                     drifted.push(rel.clone());
                     continue;

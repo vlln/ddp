@@ -499,6 +499,10 @@ pub fn ingest_open_file_to_cas(blobs_dir: &Path, src: &mut File) -> Result<Inges
     let tmp_path = tmp_dir.join(format!("ingest-{}", random_hex16()));
     let macos_cloned = try_macos_fclonefileat(src, &tmp_path);
     let mut dst = if macos_cloned {
+        #[cfg(unix)]
+        {
+            let _ = fs::set_permissions(&tmp_path, fs::Permissions::from_mode(0o600));
+        }
         OpenOptions::new().read(true).write(true).open(&tmp_path)?
     } else {
         OpenOptions::new()

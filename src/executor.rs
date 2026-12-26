@@ -252,10 +252,10 @@ pub(crate) fn execute_controlled_with_signer<F>(
     agent_pk: PubKey32,
     override_tcb_claim: Option<String>,
     exec_uid_gid: Option<(u32, u32)>,
-    sign_agent_submit: F,
+    mut sign_agent_submit: F,
 ) -> Result<ExecResult>
 where
-    F: FnOnce(i64, &Hash32, &[u8], &[Hash32]) -> Result<Sig64>,
+    F: FnMut(i64, &Hash32, &[u8], &[Hash32]) -> Result<Sig64>,
 {
     verify_ddp_dir_no_symlinks(project_root)?;
     if req.argv.is_empty() || req.argv[0].is_empty() {
@@ -572,31 +572,40 @@ where
     };
     #[cfg(target_os = "linux")]
     let (ll_ro_paths, ll_rw_paths) = {
-        use std::ffi::CString;
-        let ro: Vec<CString> = [
-            "/usr", "/lib", "/lib64", "/bin", "/sbin", "/etc", "/dev", "/proc",
-        ]
-        .iter()
-        .filter_map(|s| CString::new(*s).ok())
-        .collect();
-        let mut rw: Vec<CString> = Vec::new();
-        if let Ok(cs) = CString::new(sandbox_dir.as_os_str().as_encoded_bytes()) {
-            rw.push(cs);
-        }
-        if let Ok(cs) = CString::new("/tmp") {
-            rw.push(cs);
-        }
+        let ro = crate::layer3::canonical_landlock_paths(&[
+            Path::new("/usr"),
+            Path::new("/lib"),
+            Path::new("/lib64"),
+            Path::new("/bin"),
+            Path::new("/sbin"),
+            Path::new("/etc"),
+            Path::new("/dev"),
+            Path::new("/proc"),
+        ]);
+        let rw = crate::layer3::canonical_landlock_paths(&[
+            sandbox_dir.as_path(),
+            Path::new("/tmp"),
+        ]);
         (ro, rw)
     };
     let drop_uid_gid = exec_uid_gid.filter(|&(u, _)| u != unsafe { libc::geteuid() });
     if let Some((uid, gid)) = drop_uid_gid {
-        let s_c = std::ffi::CString::new(sandbox_dir.as_os_str().as_encoded_bytes())
-            .map_err(|_| DdpError::ExecError("invalid sandbox path".into()))?;
+        let s_c = match std::ffi::CString::new(sandbox_dir.as_os_str().as_encoded_bytes()) {
+            Ok(c) => c,
+            Err(_) => {
+                resolve_pre_spawn(&conn);
+                cleanup_tmp();
+                return Err(DdpError::ExecError("invalid sandbox path".into()));
+            }
+        };
         let _ = unsafe { libc::chown(s_c.as_ptr(), uid, gid) };
     }
     unsafe {
         cmd.pre_exec(move || {
             if let Some((uid, gid)) = drop_uid_gid {
+                if libc::setgroups(0 as _, std::ptr::null()) != 0 {
+                    return Err(std::io::Error::last_os_error());
+                }
                 if libc::setgid(gid) != 0 {
                     return Err(std::io::Error::last_os_error());
                 }
@@ -624,7 +633,7 @@ where
             }
             #[cfg(target_os = "linux")]
             {
-                crate::layer3::apply_linux_landlock_rules(&ll_ro_paths, &ll_rw_paths);
+                crate::layer3::apply_linux_landlock_rules(&ll_ro_paths, &ll_rw_paths)?;
             }
             libc::setsid();
             Ok(())
@@ -787,23 +796,8 @@ where
         net_isolated: effective_net_isolated,
     };
 
-    // Step E: Acquire `.ddp/commit.lock` and atomically validate + sign + commit all 3 steps + fence='committed'
-    let _commit_lock = CommitLock::acquire(project_root)?;
-    let mut conn = open_runtime_rw(project_root)?;
-    let (mut cur_state, _latest_head, latest_cid) =
-        take_or_load_runtime_state(&conn, project_root, &blobs_dir, &reg)?;
-
-    let (mut cur_seq, mut cur_prev) = get_head(&conn)?.ok_or_else(|| {
-        DdpError::NotStarted("missing chain head during exec commit".into())
-    })?;
-
-    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    for (_, _, _, eb) in &outputs_ingested {
-        upsert_extra_blobs(&tx, std::slice::from_ref(eb))?;
-    }
-    upsert_extra_blobs(&tx, &[stdout_eb, stderr_eb])?;
-
-    // 1. Sub-delegation submit (agent -> environment)
+    // Step E: Sign submit outside CommitLock/SQLite write tx (OCC loop, Spec 01 §3.1 / Spec 04 §6)
+    // so a slow or stalled IPC signer never blocks concurrent writers.
     let mut submit_meta = serde_json::Map::new();
     submit_meta.insert("argv".into(), json!(req.argv));
     submit_meta.insert("env_profile".into(), json!(env_entry.profile));
@@ -824,144 +818,182 @@ where
     });
     let submit_bytes = serde_json::to_vec(&submit_body).unwrap();
     let (submit_val, submit_op) = parse_body_op(&submit_bytes)?;
-    cur_seq += 1;
     let submit_bh = sha256(&submit_bytes);
-    let submit_sig = sign_agent_submit(cur_seq, &cur_prev, &submit_bytes, &req.predecessors)?;
-    let submit_frame = build_sign_frame(&cur_prev, &agent_pk, &submit_bh, &req.predecessors)?;
-    verify_sig_strict(&agent_pk, &submit_frame, &submit_sig)?;
-    let submit_rh = compute_record_hash(&submit_frame, &submit_sig);
-    let submit_rec = crate::layer1::RecordRow {
-        seq: cur_seq,
-        record_hash: submit_rh,
-        prev: cur_prev,
-        writer: agent_pk,
-        body: submit_bh,
-        refs: req.predecessors.clone(),
-        sig: submit_sig,
-    };
-    validate_and_apply_l2_l3_in_tx(
-        &tx,
-        &mut cur_state,
-        &submit_rec,
-        &submit_val,
-        &submit_bytes,
-        &submit_op,
-        &reg,
-        Some(&blobs_dir),
-    )?;
-    insert_record_in_tx(&tx, &submit_rec, &submit_bytes, None)?;
-    cur_prev = submit_rec.record_hash;
-    let exec_scope = submit_rec.record_hash;
-    let submit_seq = submit_rec.seq;
 
-    // 2. Register outputs (sorted asc) + stdout + stderr as environment
     let mut all_reg_items: Vec<(String, Hash32, u64, &'static str)> = outputs_ingested
         .iter()
         .map(|(p, h, sz, _)| (p.clone(), *h, *sz, guess_mime(p)))
         .collect();
     all_reg_items.push((LOG_STDOUT_PATH.to_string(), stdout_hash, stdout_size, "text/plain"));
     all_reg_items.push((LOG_STDERR_PATH.to_string(), stderr_hash, stderr_size, "text/plain"));
+    let log_blobs = [stdout_eb, stderr_eb];
 
-    let mut reg_coords = Vec::with_capacity(all_reg_items.len());
-    let mut registered_seqs = Vec::with_capacity(all_reg_items.len());
+    const MAX_EXEC_OCC_RETRIES: usize = 5;
+    for _attempt in 0..MAX_EXEC_OCC_RETRIES {
+        // 1. Read head snapshot and obtain agent submit signature WITHOUT holding CommitLock or write tx.
+        let (snap_seq, snap_prev) = {
+            let ro_conn = crate::layer1::open_readonly(&crate::layer1::chain_db_path(project_root))?;
+            get_head(&ro_conn)?.ok_or_else(|| {
+                DdpError::NotStarted("missing chain head during exec commit".into())
+            })?
+        };
+        let submit_seq = snap_seq + 1;
+        let submit_sig = sign_agent_submit(submit_seq, &snap_prev, &submit_bytes, &req.predecessors)?;
+        let submit_frame = build_sign_frame(&snap_prev, &agent_pk, &submit_bh, &req.predecessors)?;
+        verify_sig_strict(&agent_pk, &submit_frame, &submit_sig)?;
+        let submit_rh = compute_record_hash(&submit_frame, &submit_sig);
 
-    for (idx, (name, h, sz, mime)) in all_reg_items.into_iter().enumerate() {
-        let mut rmeta = serde_json::Map::new();
-        if let Some(ref k) = req.idempotency_key {
-            rmeta.insert("idempotency_key".into(), json!(format!("ddp:exec:{k}:reg:{idx}")));
+        // 2. Acquire CommitLock + SQLite IMMEDIATE tx, verify head unchanged (OCC), and commit atomically.
+        let _commit_lock = CommitLock::acquire(project_root)?;
+        let mut conn = open_runtime_rw(project_root)?;
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let (live_seq, live_prev) = get_head(&tx)?.ok_or_else(|| {
+            DdpError::NotStarted("missing chain head during exec commit".into())
+        })?;
+        if live_seq != snap_seq || live_prev != snap_prev {
+            drop(tx);
+            drop(conn);
+            drop(_commit_lock);
+            continue;
         }
-        let rbody = json!({
-            "op": "register",
-            "scope": hex_encode(&exec_scope),
-            "kind": "file",
-            "item": {
-                "name": name,
-                "hash": hex_encode(&h),
-                "size": sz,
-                "mime": mime,
-                "external": null
-            },
-            "meta": rmeta
-        });
-        let rbytes = serde_json::to_vec(&rbody).unwrap();
-        let (rval, rop) = parse_body_op(&rbytes)?;
-        cur_seq += 1;
-        let rrec = sign_new_record(
-            cur_seq,
-            cur_prev,
-            &env_sk,
-            sha256(&rbytes),
-            req.predecessors.clone(),
-        )?;
+
+        let (mut cur_state, _latest_head, latest_cid) =
+            take_or_load_runtime_state(&tx, project_root, &blobs_dir, &reg)?;
+
+        for (_, _, _, eb) in &outputs_ingested {
+            upsert_extra_blobs(&tx, std::slice::from_ref(eb))?;
+        }
+        upsert_extra_blobs(&tx, &log_blobs)?;
+
+        let submit_rec = crate::layer1::RecordRow {
+            seq: submit_seq,
+            record_hash: submit_rh,
+            prev: snap_prev,
+            writer: agent_pk,
+            body: submit_bh,
+            refs: req.predecessors.clone(),
+            sig: submit_sig,
+        };
         validate_and_apply_l2_l3_in_tx(
             &tx,
             &mut cur_state,
-            &rrec,
-            &rval,
-            &rbytes,
-            &rop,
+            &submit_rec,
+            &submit_val,
+            &submit_bytes,
+            &submit_op,
             &reg,
             Some(&blobs_dir),
         )?;
-        insert_record_in_tx(&tx, &rrec, &rbytes, None)?;
-        cur_prev = rrec.record_hash;
-        reg_coords.push(rrec.record_hash);
-        registered_seqs.push((rrec.seq, name));
+        insert_record_in_tx(&tx, &submit_rec, &submit_bytes, None)?;
+        let mut cur_seq = submit_seq;
+        let mut cur_prev = submit_rec.record_hash;
+        let exec_scope = submit_rec.record_hash;
+
+        let mut reg_coords = Vec::with_capacity(all_reg_items.len());
+        let mut registered_seqs = Vec::with_capacity(all_reg_items.len());
+
+        for (idx, (name, h, sz, mime)) in all_reg_items.iter().enumerate() {
+            let mut rmeta = serde_json::Map::new();
+            if let Some(ref k) = req.idempotency_key {
+                rmeta.insert("idempotency_key".into(), json!(format!("ddp:exec:{k}:reg:{idx}")));
+            }
+            let rbody = json!({
+                "op": "register",
+                "scope": hex_encode(&exec_scope),
+                "kind": "file",
+                "item": {
+                    "name": name,
+                    "hash": hex_encode(h),
+                    "size": sz,
+                    "mime": mime,
+                    "external": null
+                },
+                "meta": rmeta
+            });
+            let rbytes = serde_json::to_vec(&rbody).unwrap();
+            let (rval, rop) = parse_body_op(&rbytes)?;
+            cur_seq += 1;
+            let rrec = sign_new_record(
+                cur_seq,
+                cur_prev,
+                &env_sk,
+                sha256(&rbytes),
+                req.predecessors.clone(),
+            )?;
+            validate_and_apply_l2_l3_in_tx(
+                &tx,
+                &mut cur_state,
+                &rrec,
+                &rval,
+                &rbytes,
+                &rop,
+                &reg,
+                Some(&blobs_dir),
+            )?;
+            insert_record_in_tx(&tx, &rrec, &rbytes, None)?;
+            cur_prev = rrec.record_hash;
+            reg_coords.push(rrec.record_hash);
+            registered_seqs.push((rrec.seq, name.clone()));
+        }
+
+        // 3. Deliver (environment -> agent) with ExecWitness
+        let mut dmeta = serde_json::Map::new();
+        dmeta.insert("exec_witness".into(), serde_json::to_value(&witness).unwrap());
+        if let Some(ref k) = req.idempotency_key {
+            dmeta.insert("idempotency_key".into(), json!(format!("ddp:exec:{k}:deliver")));
+        }
+        let dbody = json!({
+            "op": "deliver",
+            "scope": hex_encode(&exec_scope),
+            "meta": dmeta
+        });
+        let dbytes = serde_json::to_vec(&dbody).unwrap();
+        let (dval, dop) = parse_body_op(&dbytes)?;
+        let norm_deliver_refs = normalize_refs(reg_coords)?;
+        cur_seq += 1;
+        let drec = sign_new_record(cur_seq, cur_prev, &env_sk, sha256(&dbytes), norm_deliver_refs)?;
+        validate_and_apply_l2_l3_in_tx(
+            &tx,
+            &mut cur_state,
+            &drec,
+            &dval,
+            &dbytes,
+            &dop,
+            &reg,
+            Some(&blobs_dir),
+        )?;
+        insert_record_in_tx(&tx, &drec, &dbytes, None)?;
+
+        // Atomic CAS guard on fence (Spec 04 §5 #3)
+        let updated = tx.execute(
+            "UPDATE fence SET state = 'committed', record_hash = ?1, updated_at = ?2
+             WHERE intent_id = ?3 AND state = 'uncertain'",
+            params![drec.record_hash.as_slice(), now_unix_secs(), intent_id],
+        )?;
+        if updated != 1 {
+            tx.rollback()?;
+            return Err(DdpError::FenceUncertain(format!(
+                "fence CAS guard failed for intent '{intent_id}'"
+            )));
+        }
+        tx.commit()?;
+        put_runtime_state(project_root, latest_cid, drec.seq, drec.record_hash, cur_state);
+
+        return Ok(ExecResult {
+            submit_seq,
+            deliver_seq: drec.seq,
+            deliver_hash: hex_encode(&drec.record_hash),
+            registered_seqs,
+            witness,
+            stdout_preview,
+            stderr_preview,
+            idempotent_hit: false,
+        });
     }
 
-    // 3. Deliver (environment -> agent) with ExecWitness
-    let mut dmeta = serde_json::Map::new();
-    dmeta.insert("exec_witness".into(), serde_json::to_value(&witness).unwrap());
-    if let Some(ref k) = req.idempotency_key {
-        dmeta.insert("idempotency_key".into(), json!(format!("ddp:exec:{k}:deliver")));
-    }
-    let dbody = json!({
-        "op": "deliver",
-        "scope": hex_encode(&exec_scope),
-        "meta": dmeta
-    });
-    let dbytes = serde_json::to_vec(&dbody).unwrap();
-    let (dval, dop) = parse_body_op(&dbytes)?;
-    let norm_deliver_refs = normalize_refs(reg_coords)?;
-    cur_seq += 1;
-    let drec = sign_new_record(cur_seq, cur_prev, &env_sk, sha256(&dbytes), norm_deliver_refs)?;
-    validate_and_apply_l2_l3_in_tx(
-        &tx,
-        &mut cur_state,
-        &drec,
-        &dval,
-        &dbytes,
-        &dop,
-        &reg,
-        Some(&blobs_dir),
-    )?;
-    insert_record_in_tx(&tx, &drec, &dbytes, None)?;
-
-    // Atomic CAS guard on fence (Spec 04 §5 #3)
-    let updated = tx.execute(
-        "UPDATE fence SET state = 'committed', record_hash = ?1, updated_at = ?2
-         WHERE intent_id = ?3 AND state = 'uncertain'",
-        params![drec.record_hash.as_slice(), now_unix_secs(), intent_id],
-    )?;
-    if updated != 1 {
-        tx.rollback()?;
-        return Err(DdpError::FenceUncertain(format!(
-            "fence CAS guard failed for intent '{intent_id}'"
-        )));
-    }
-    tx.commit()?;
-    put_runtime_state(project_root, latest_cid, drec.seq, drec.record_hash, cur_state);
-
-    Ok(ExecResult {
-        submit_seq,
-        deliver_seq: drec.seq,
-        deliver_hash: hex_encode(&drec.record_hash),
-        registered_seqs,
-        witness,
-        stdout_preview,
-        stderr_preview,
-        idempotent_hit: false,
-    })
+    Err(DdpError::DbBusy(format!(
+        "OCC conflict exceeded {MAX_EXEC_OCC_RETRIES} retries during exec commit; fence '{intent_id}' remains uncertain"
+    )))
 }
 
 pub fn list_fences(project_root: &Path) -> Result<Vec<FenceEntry>> {
