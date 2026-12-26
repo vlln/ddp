@@ -29,6 +29,22 @@ const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
 /// Max concurrent client worker threads (bounds thread-exhaustion DoS while preventing slowloris head-of-line blocking).
 pub const MAX_DAEMON_CONCURRENT_CLIENTS: usize = 32;
 
+/// Zero-privilege sandbox backend active for an embedded `ddp wrap` daemon.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum WrappedBackend {
+    Landlock,
+    Seatbelt,
+}
+
+impl WrappedBackend {
+    pub fn claim(self) -> &'static str {
+        match self {
+            WrappedBackend::Landlock => "landlock-wrapped",
+            WrappedBackend::Seatbelt => "seatbelt-wrapped",
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct DaemonConfig {
     pub project_root: PathBuf,
@@ -36,7 +52,20 @@ pub struct DaemonConfig {
     pub allow_uids: Vec<u32>,
     pub exec_uid: Option<u32>,
     pub exec_gid: Option<u32>,
-    pub wrapped_landlock: bool,
+    pub wrapped_backend: Option<WrappedBackend>,
+}
+
+/// Sandbox enforcement policy for `ddp wrap`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WrapSandboxMode {
+    /// Use the strongest available zero-privilege backend, or degrade honestly.
+    Auto,
+    /// Require Linux Landlock; fail closed otherwise.
+    RequireLandlock,
+    /// Require macOS Seatbelt; fail closed otherwise.
+    RequireSeatbelt,
+    /// Require any OS zero-privilege sandbox backend; fail closed otherwise.
+    RequireSandbox,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -121,10 +150,7 @@ pub fn evaluate_daemon_tcb_claim(
     )
 }
 
-/// Evaluate honest `tcb_claim` including zero-privilege `ddp wrap` Landlock mode:
-/// - Returns `("isolated-uid", true)` ONLY when all 4 separate-UID proofs hold.
-/// - Else returns `("landlock-wrapped", false)` ONLY when launched via `ddp wrap` with active Linux Landlock LSM.
-/// - Else honestly degrades to `("dev-same-uid", false)`.
+/// Evaluate honest `tcb_claim` including zero-privilege `ddp wrap` Landlock mode.
 pub fn evaluate_daemon_tcb_claim_with_wrap(
     project_root: &Path,
     env_profile: &str,
@@ -133,12 +159,32 @@ pub fn evaluate_daemon_tcb_claim_with_wrap(
     exec_uid: Option<u32>,
     wrapped_landlock: bool,
 ) -> (String, bool) {
-    let fallback = || {
-        if wrapped_landlock {
-            ("landlock-wrapped".into(), false)
-        } else {
-            ("dev-same-uid".into(), false)
-        }
+    evaluate_daemon_tcb_claim_with_backend(
+        project_root,
+        env_profile,
+        daemon_uid,
+        peer_uid,
+        exec_uid,
+        wrapped_landlock.then_some(WrappedBackend::Landlock),
+    )
+}
+
+/// Evaluate honest `tcb_claim` including any active OS zero-privilege wrap backend:
+/// - Returns `("isolated-uid", true)` ONLY when all 4 separate-UID proofs hold.
+/// - Else returns `("<backend>-wrapped", false)` ONLY when launched via `ddp wrap` with
+///   an enforced backend (Linux Landlock / macOS Seatbelt).
+/// - Else honestly degrades to `("dev-same-uid", false)`.
+pub fn evaluate_daemon_tcb_claim_with_backend(
+    project_root: &Path,
+    env_profile: &str,
+    daemon_uid: u32,
+    peer_uid: u32,
+    exec_uid: Option<u32>,
+    wrapped_backend: Option<WrappedBackend>,
+) -> (String, bool) {
+    let fallback = || match wrapped_backend {
+        Some(backend) => (backend.claim().into(), false),
+        None => ("dev-same-uid".into(), false),
     };
     if peer_uid == daemon_uid {
         return fallback();
@@ -446,13 +492,13 @@ fn handle_ping(cfg: &DaemonConfig, daemon_uid: u32, peer_uid: u32) -> Result<Dae
     let env_pk = load_role_pubkey(&cfg.project_root, &format!("env_{default_profile}"))
         .map(|pk| hex_encode(&pk))
         .unwrap_or_default();
-    let (tcb_claim, isolated_uid_ready) = evaluate_daemon_tcb_claim_with_wrap(
+    let (tcb_claim, isolated_uid_ready) = evaluate_daemon_tcb_claim_with_backend(
         &cfg.project_root,
         &default_profile,
         daemon_uid,
         peer_uid,
         cfg.exec_uid,
-        cfg.wrapped_landlock,
+        cfg.wrapped_backend,
     );
     Ok(DaemonPing {
         daemon_uid,
@@ -643,13 +689,13 @@ fn handle_exec_and_attest(
 
     let resolved_default = resolve_default_env_profile(&cfg.project_root);
     let profile_name = env_profile.as_deref().unwrap_or(resolved_default.as_str());
-    let (honest_tcb_claim, _) = evaluate_daemon_tcb_claim_with_wrap(
+    let (honest_tcb_claim, _) = evaluate_daemon_tcb_claim_with_backend(
         &cfg.project_root,
         profile_name,
         daemon_uid,
         peer_uid,
         cfg.exec_uid,
-        cfg.wrapped_landlock,
+        cfg.wrapped_backend,
     );
     let exec_uid_gid = cfg.exec_uid.map(|u| (u, cfg.exec_gid.unwrap_or(u)));
 
@@ -977,10 +1023,30 @@ pub fn client_exec_and_attest(
     }
 }
 
-/// Launch a wrapped command behind an embedded TCB daemon with zero-privilege Landlock isolation (Linux 5.13+).
-/// Sets `PR_SET_DUMPABLE(0)` on Linux, binds a private `0700` Unix socket, applies Landlock to the child
-/// (when supported) to block `.ddp/keys/env_*.key` reads and `.ddp/chain.ddp` writes, and forwards exit code.
+/// Launch a wrapped command behind an embedded TCB daemon with zero-privilege OS isolation.
+/// Backwards-compatible entry point defaulting to `--require-landlock` behavior on Linux
+/// (auto-degrade elsewhere); use `run_wrap_with_mode` for explicit backend selection.
 pub fn run_wrap(project_root: &Path, require_landlock: bool, cmd_args: &[String]) -> Result<i32> {
+    run_wrap_with_mode(
+        project_root,
+        if require_landlock {
+            WrapSandboxMode::RequireLandlock
+        } else {
+            WrapSandboxMode::Auto
+        },
+        cmd_args,
+    )
+}
+
+/// Launch a wrapped command behind an embedded TCB daemon with zero-privilege OS isolation:
+/// Linux Landlock (>= 5.13) or macOS Seatbelt (`sandbox-exec`). Binds a private `0700` Unix
+/// socket, restricts the child to block `.ddp/keys/env_*.key` reads and `.ddp/chain.ddp`
+/// writes, and forwards the exit code. Never claims `isolated-uid` from a same-UID wrap.
+pub fn run_wrap_with_mode(
+    project_root: &Path,
+    mode: WrapSandboxMode,
+    cmd_args: &[String],
+) -> Result<i32> {
     if cmd_args.is_empty() {
         return Err(DdpError::InvalidInput(
             "ddp wrap requires a command after `--`".into(),
@@ -989,17 +1055,45 @@ pub fn run_wrap(project_root: &Path, require_landlock: bool, cmd_args: &[String]
     let project_root = std::fs::canonicalize(project_root)?;
     verify_ddp_dir_no_symlinks(&project_root)?;
 
-    let landlock_abi = crate::layer3::probe_landlock_abi();
-    if require_landlock && landlock_abi.is_none() {
-        return Err(DdpError::InvalidInput(
-            "Landlock LSM is unavailable on this kernel; refusing to start with --require-landlock"
-                .into(),
-        ));
-    }
-
     #[cfg(target_os = "linux")]
-    unsafe {
-        let _ = libc::prctl(libc::PR_SET_DUMPABLE, 0, 0, 0, 0);
+    let landlock_abi = crate::layer3::probe_landlock_abi();
+    let backend: Option<WrappedBackend> = {
+        #[cfg(target_os = "linux")]
+        {
+            landlock_abi.map(|_| WrappedBackend::Landlock)
+        }
+        #[cfg(target_os = "macos")]
+        {
+            crate::layer3::probe_macos_seatbelt().then_some(WrappedBackend::Seatbelt)
+        }
+        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+        {
+            None
+        }
+    };
+    match (mode, backend) {
+        (WrapSandboxMode::RequireLandlock, Some(WrappedBackend::Landlock))
+        | (WrapSandboxMode::RequireSeatbelt, Some(WrappedBackend::Seatbelt))
+        | (WrapSandboxMode::RequireSandbox, Some(_))
+        | (WrapSandboxMode::Auto, _) => {}
+        (WrapSandboxMode::RequireLandlock, _) => {
+            return Err(DdpError::InvalidInput(
+                "Landlock LSM is unavailable on this kernel; refusing to start with --require-landlock"
+                    .into(),
+            ));
+        }
+        (WrapSandboxMode::RequireSeatbelt, _) => {
+            return Err(DdpError::InvalidInput(
+                "macOS Seatbelt (sandbox-exec) is unavailable; refusing to start with --require-seatbelt"
+                    .into(),
+            ));
+        }
+        (WrapSandboxMode::RequireSandbox, None) => {
+            return Err(DdpError::InvalidInput(
+                "no zero-privilege OS sandbox backend is available; refusing to start with --require-sandbox"
+                    .into(),
+            ));
+        }
     }
 
     let nanos = std::time::SystemTime::now()
@@ -1007,6 +1101,28 @@ pub fn run_wrap(project_root: &Path, require_landlock: bool, cmd_args: &[String]
         .map(|d| d.as_nanos())
         .unwrap_or(0);
     let sock_dir = std::env::temp_dir().join(format!("ddp-wrap-{}-{nanos}", std::process::id()));
+
+    // Build the Seatbelt profile before creating the socket daemon so a profile error
+    // fails closed without leaking temporary files or threads.
+    #[cfg(target_os = "macos")]
+    let seatbelt_profile = if backend == Some(WrappedBackend::Seatbelt) {
+        let exe = std::fs::canonicalize(&cmd_args[0])?;
+        Some(crate::layer3::build_macos_seatbelt_profile(
+            &project_root,
+            &sock_dir,
+            &exe,
+        )?)
+    } else {
+        None
+    };
+    #[cfg(not(target_os = "macos"))]
+    let seatbelt_profile: Option<String> = None;
+
+    #[cfg(target_os = "linux")]
+    unsafe {
+        let _ = libc::prctl(libc::PR_SET_DUMPABLE, 0, 0, 0, 0);
+    }
+
     std::fs::create_dir_all(&sock_dir)?;
     std::fs::set_permissions(&sock_dir, std::fs::Permissions::from_mode(0o700))?;
     let sock_path = sock_dir.join("tcb.sock");
@@ -1022,7 +1138,7 @@ pub fn run_wrap(project_root: &Path, require_landlock: bool, cmd_args: &[String]
         allow_uids: vec![d_uid],
         exec_uid: None,
         exec_gid: None,
-        wrapped_landlock: landlock_abi.is_some(),
+        wrapped_backend: backend,
     });
     let stop = Arc::new(AtomicBool::new(false));
     let stop_bg = Arc::clone(&stop);
@@ -1065,7 +1181,7 @@ pub fn run_wrap(project_root: &Path, require_landlock: bool, cmd_args: &[String]
     });
 
     #[cfg(target_os = "linux")]
-    let (ll_ro_paths, ll_rw_paths) = if landlock_abi.is_some() {
+    let (ll_ro_paths, ll_rw_paths) = if backend == Some(WrappedBackend::Landlock) {
         use std::ffi::CString;
         let to_c = |p: &Path| CString::new(p.as_os_str().as_encoded_bytes()).ok();
         let mut ro = crate::layer3::canonical_landlock_paths(&[
@@ -1158,14 +1274,21 @@ pub fn run_wrap(project_root: &Path, require_landlock: bool, cmd_args: &[String]
         (Vec::new(), Vec::new())
     };
 
-    let mut child_cmd = std::process::Command::new(&cmd_args[0]);
+    let mut child_cmd = if let Some(ref profile) = seatbelt_profile {
+        let mut c = std::process::Command::new("/usr/bin/sandbox-exec");
+        c.arg("-p").arg(profile).arg("--").args(cmd_args);
+        c
+    } else {
+        let mut c = std::process::Command::new(&cmd_args[0]);
+        c.args(&cmd_args[1..]);
+        c
+    };
     child_cmd
-        .args(&cmd_args[1..])
         .current_dir(&project_root)
         .env(DAEMON_SOCK_ENV, &sock_path);
 
     #[cfg(target_os = "linux")]
-    if landlock_abi.is_some() {
+    if backend == Some(WrappedBackend::Landlock) {
         use std::os::unix::process::CommandExt;
         unsafe {
             child_cmd.pre_exec(move || {

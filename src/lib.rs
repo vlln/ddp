@@ -4,6 +4,7 @@ pub mod daemon;
 pub mod error;
 pub mod executor;
 pub mod harness;
+pub mod keychain;
 pub mod layer1;
 pub mod layer2;
 pub mod layer3;

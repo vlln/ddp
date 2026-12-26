@@ -240,6 +240,14 @@ pub fn load_role_key(
 ) -> Result<SigningKey> {
     verify_ddp_dir_no_symlinks(project_root)?;
     let p = keys_dir(project_root).join(format!("{name}.key"));
+    if p.exists() {
+        return load_key_file(&p, passphrase);
+    }
+    if name == "human" {
+        if let Some(sk) = crate::keychain::load_human_key(project_root)? {
+            return Ok(sk);
+        }
+    }
     load_key_file(&p, passphrase)
 }
 
@@ -258,7 +266,7 @@ pub fn load_role_pubkey(project_root: &Path, name: &str) -> Result<PubKey32> {
 }
 
 /// Report the human key custody mode for a project root.
-pub(crate) fn detect_human_key_mode(project_root: &Path) -> &'static str {
+pub fn detect_human_key_mode(project_root: &Path) -> &'static str {
     let kdir = keys_dir(project_root);
     let key_path = kdir.join("human.key");
     if key_path.is_file() {
@@ -273,6 +281,9 @@ pub(crate) fn detect_human_key_mode(project_root: &Path) -> &'static str {
             }
         }
         return "local-plaintext";
+    }
+    if kdir.join("human.pub").is_file() && crate::keychain::contains_human_key(project_root) {
+        return "keychain";
     }
     if kdir.join("human.pub").is_file() || chain_db_path(project_root).is_file() {
         "offline-external"
@@ -552,6 +563,7 @@ pub struct StartSummary {
     pub task_scope_seq: i64,
     pub task_scope_hash: String,
     pub registered_inputs: Vec<(i64, String)>,
+    pub human_key_mode: String,
 }
 
 /// Implement `ddp start` (Spec 05 §1):
@@ -567,6 +579,28 @@ pub fn start_project(
     instructions: Option<&str>,
     human_passphrase: Option<&str>,
 ) -> Result<StartSummary> {
+    start_project_with_keychain(
+        project_root,
+        inputs,
+        checkers,
+        env_profile,
+        instructions,
+        human_passphrase,
+        false,
+    )
+}
+
+/// Like `start_project`, with opt-in macOS OS Keychain custody for the `human` key.
+/// Host/agent/env keys remain `0600` files so the four-proof `isolated-uid` claim is unchanged.
+pub fn start_project_with_keychain(
+    project_root: &Path,
+    inputs: &[String],
+    checkers: &[String],
+    env_profile: &str,
+    instructions: Option<&str>,
+    human_passphrase: Option<&str>,
+    keychain_human: bool,
+) -> Result<StartSummary> {
     fs::create_dir_all(project_root.join(".ddp"))?;
     verify_ddp_dir_no_symlinks(project_root)?;
     if chain_db_path(project_root).is_file() {
@@ -577,7 +611,28 @@ pub fn start_project(
 
     let kdir = keys_dir(project_root);
     let host_sk = get_or_create_key(&kdir.join("host.key"), None)?;
-    let human_sk = get_or_create_key(&kdir.join("human.key"), human_passphrase)?;
+    let human_sk = if keychain_human {
+        if !crate::keychain::available() {
+            return Err(DdpError::InvalidInput(
+                "--keychain requires macOS OS Keychain".into(),
+            ));
+        }
+        if kdir.join("human.key").exists() {
+            return Err(DdpError::InvalidInput(
+                "--keychain refuses to mix with an existing .ddp/keys/human.key; migrate via `ddp keychain import` first".into(),
+            ));
+        }
+        match crate::keychain::load_human_key(project_root)? {
+            Some(existing) => existing,
+            None => {
+                let generated = generate_keypair();
+                crate::keychain::save_human_key(project_root, &generated)?;
+                generated
+            }
+        }
+    } else {
+        get_or_create_key(&kdir.join("human.key"), human_passphrase)?
+    };
     let agent_sk = get_or_create_key(&kdir.join("agent.key"), None)?;
     let env_sk = get_or_create_key(&kdir.join(format!("env_{env_profile}.key")), None)?;
 
@@ -708,6 +763,7 @@ pub fn start_project(
         task_scope_seq: task_seq,
         task_scope_hash: hex_encode(&task_hash),
         registered_inputs,
+        human_key_mode: detect_human_key_mode(project_root).to_string(),
     })
 }
 

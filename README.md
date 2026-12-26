@@ -22,11 +22,11 @@ ddp init --strict
 # 初始化账本并导入初始输入材料（可选 --passphrase 加密 human.key）
 ddp start --input README.md --checker ooda
 
-# 零特权隔离运行（Linux 5.13+：内嵌私有 daemon + Landlock 阻断 Agent 直读私钥与账本）
+# 零特权隔离运行（Linux 5.13+ Landlock / macOS Seatbelt：内嵌私有 daemon 阻断 Agent 直读私钥与账本）
 ddp wrap -- claude
 ```
 
-随时运行 `ddp doctor` 可检查密钥权限、CoW（`FICLONE` / APFS `fclonefileat`）、Landlock ABI、User/Net Namespace 能力与托管 `SKILL.md` 漂移。
+随时运行 `ddp doctor` 可检查密钥权限、OS Keychain 托管状态、CoW（`FICLONE` / APFS `fclonefileat`）、Landlock ABI / Seatbelt 可用性、User/Net Namespace 能力与托管 `SKILL.md` 漂移。
 
 ### 2. 在你的 Agent 里正常对话干活与改稿（日常 95% 时间）
 
@@ -61,6 +61,7 @@ ddp unpack slice.ddp -o ./verified-out
 | :--- | :--- | :--- | :--- |
 | **`dev-same-uid`** | 直接运行 Agent / `ddp exec` | 防误操作与全链密码学溯源；同 UID 下不防恶意进程直读同目录文件 | 日常单机开发与快速验证 |
 | **`landlock-wrapped`** | `ddp wrap [--require-landlock] -- <cmd>` | **零特权**：内嵌私有 daemon 隔离签名，Linux Landlock LSM（`O_PATH \| O_NOFOLLOW` + `fstat`）fail-closed 阻断 Agent 直读 `.ddp/keys` 与 `.ddp/chain.ddp` | 无 root / 无多账号权限的 Linux 开发机 |
+| **`seatbelt-wrapped`** | `ddp wrap [--require-seatbelt] -- <cmd>` | **零特权**：内嵌私有 daemon + macOS Seatbelt（`sandbox-exec` fail-closed SBPL 白名单）阻断 `.ddp/keys/env_*.key` / `human.key` 读取与 `.ddp` 写入；`sandbox-exec` 不可用时诚实降级 | 无 root / 无多账号权限的 macOS 开发机 |
 | **`isolated-uid`** | `ddp daemon --socket ... --allow-uid ... --exec-uid ...` | **4 重运行时证明**（`SO_PEERCRED`/`getpeereid` 跨 UID + 密钥/账本权限分离 + 独立执行 UID + `setgroups` 清空），双向两阶段握手杜绝盲签 | 共享服务器 / 生产主机（`systemd` 部署） |
 | **`offline-external`**（人审） | `ddp approve --prepare \| --sign \| --apply-sig` 或 UI 离机弹窗 | 计算节点仅存 `human.pub`，人类私钥零字节离开可信设备；支持 Argon2id + ChaCha20-Poly1305 加密存储与内存 `ZeroizeGuard` 清零 | 高敏决策审批与零信任计算节点 |
 
@@ -98,13 +99,13 @@ ddp start --input README.md --checker ooda --checker code-audit
 3. **在线与离线校验等价**：所有检查器均为无副作用纯函数，离线 `ddp verify` 对全链包或因果切片包（`spine`）的冷启动全链重放与在线写入判定完全等价。
 
 - **TLA+ / TLC 穷举检验与 Trace Checking**：[`formal/`](formal/README.md) 包含 `DDPLayer2Slice`（30,609 状态）、`DDPFenceCrash`（1,918 状态）、防伪绿色变异校准与 Rust → TLC 轨迹校验（`scripts/trace-check.py`）。
-- **自动化回归与压测**：107 项集成、安全对抗、随机属性与轨迹测试（Release 模式 `DDP_PROP_CHAINS=100` 压测覆盖 2,629 条记录 / 600 次切片验证）+ `scripts/release-check.py` 正向架构不变量与兼容日落门禁（活跃兼容垫片：`0`）。
+- **自动化回归与压测**：110 项集成、安全对抗、随机属性与轨迹测试（macOS / Linux 双端）（Release 模式 `DDP_PROP_CHAINS=100` 压测覆盖 2,629 条记录 / 600 次切片验证）+ `scripts/release-check.py` 正向架构不变量与兼容日落门禁（活跃兼容垫片：`0`）。
 
 ## 后续路线图（v0.5+）
 
 以下能力按规格延后至后续版本，当前 `v0.4.0` 不宣称支持：
 - **更强隔离 TCB 后端**：`overlayfs-ns`（Mount/PID/Net Namespace + `fanotify`）、`oci-isolated`（OCI 容器 / VM 级隔离 `isolated-vm`）与 Strict Mode Transparent Proxy；
-- **跨平台专项优化**：OS Keychain 密钥集成、Windows 保留设备名/NTFS ADS 与 Unicode NFC/NFD 冲突检测。
+- **跨平台专项优化**：Windows 保留设备名/NTFS ADS 与 Unicode NFC/NFD 冲突检测。
 
 ## 文档索引
 

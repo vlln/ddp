@@ -682,8 +682,13 @@ fn obs_wrap_embedded_daemon_honest_tcb_claim_and_require_landlock_gate() {
     assert_eq!(doc_json["daemon"]["configured"], true);
     assert_eq!(doc_json["daemon"]["connected"], true);
     let has_landlock = !doc_json["sandbox"]["landlock_abi"].is_null();
+    let has_seatbelt = doc_json["seatbelt_wrapped_ready"]
+        .as_bool()
+        .unwrap_or(false);
     let expected_claim = if has_landlock {
         "landlock-wrapped"
+    } else if has_seatbelt {
+        "seatbelt-wrapped"
     } else {
         "dev-same-uid"
     };
@@ -825,4 +830,79 @@ fn obs_wrap_landlock_denies_env_key_and_chain_write_for_tmp_projects() {
         !write_chain.status.success(),
         "Landlock must deny chain write for /tmp projects"
     );
+}
+
+/// `--require-sandbox` must fail closed whenever no OS zero-privilege backend is active,
+/// and succeed when at least one backend is available.
+#[test]
+fn obs_wrap_require_sandbox_matches_backend_availability() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    assert!(Command::new(ddp_bin())
+        .current_dir(root)
+        .args(["start", "--instructions", "require-sandbox"])
+        .output()
+        .unwrap()
+        .status
+        .success());
+    let doc: Value = serde_json::from_slice(
+        &Command::new(ddp_bin())
+            .current_dir(root)
+            .args(["doctor"])
+            .output()
+            .unwrap()
+            .stdout,
+    )
+    .unwrap();
+    let has_backend = !doc["sandbox"]["landlock_abi"].is_null()
+        || doc["seatbelt_wrapped_ready"].as_bool().unwrap_or(false);
+    let res = Command::new(ddp_bin())
+        .current_dir(root)
+        .args([
+            "wrap",
+            "--project",
+            root.to_str().unwrap(),
+            "--require-sandbox",
+            "--",
+            "/bin/true",
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(res.status.success(), has_backend);
+    if !has_backend {
+        let stderr = String::from_utf8_lossy(&res.stderr).to_lowercase();
+        assert!(
+            stderr.contains("no zero-privilege os sandbox backend"),
+            "expected fail-closed sandbox error, got: {stderr}"
+        );
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn obs_macos_seatbelt_profile_is_fail_closed() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let sock_dir = root.join("sock");
+    fs::create_dir_all(&sock_dir).unwrap();
+    let exe = PathBuf::from("/bin/sh");
+    let profile = ddp::layer3::build_macos_seatbelt_profile(root, &sock_dir, &exe).unwrap();
+
+    assert!(profile.starts_with("(version 1)\n(deny default)\n"));
+    assert!(profile.contains("(allow process-exec"));
+    assert!(profile.contains("(subpath \""));
+    let write_line = profile
+        .lines()
+        .find(|l| l.starts_with("(allow file-write*"))
+        .expect("write rule");
+    assert!(
+        !write_line.contains(".ddp"),
+        "write rule must not cover .ddp: {write_line}"
+    );
+    assert!(!profile.contains("env_default.key"));
+    assert!(!profile.contains("human.key"));
+
+    // Reject unsafe characters in path literals instead of emitting an injectable profile.
+    fs::write(root.join("bad\"quote.txt"), b"x").unwrap();
+    assert!(ddp::layer3::build_macos_seatbelt_profile(root, &sock_dir, &exe).is_err());
 }

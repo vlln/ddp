@@ -496,6 +496,147 @@ pub(crate) fn probe_landlock_abi() -> Option<i64> {
     }
 }
 
+/// Probe whether macOS Seatbelt (`sandbox-exec`) can actually apply a profile.
+/// Returns `false` (fail-closed) when unavailable, e.g. inside another sandbox that forbids
+/// nested `sandbox_apply`. Result is cached for the process lifetime.
+#[cfg(target_os = "macos")]
+pub fn probe_macos_seatbelt() -> bool {
+    static CACHED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *CACHED.get_or_init(|| {
+        std::process::Command::new("/usr/bin/sandbox-exec")
+            .args(["-p", "(version 1)(allow default)", "--", "/usr/bin/true"])
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success())
+    })
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn probe_macos_seatbelt() -> bool {
+    false
+}
+
+/// Build a fail-closed Seatbelt (SBPL) profile for `ddp wrap` on macOS.
+///
+/// Denies by default; allows executing `cmd_exe`, system runtime reads, read-only `.ddp`
+/// chain/blobs/rules and non-secret keys, and writes only to `sock_dir` plus non-`.ddp`
+/// top-level workspace entries. Secret keys (`human.key`, `env_*.key`) and `.ddp` writes
+/// are never granted. When `project_root` lives under the system temp dir, the temp root
+/// itself is NOT granted write access (which would cover `<project>/.ddp`).
+#[cfg(target_os = "macos")]
+pub fn build_macos_seatbelt_profile(
+    project_root: &Path,
+    sock_dir: &Path,
+    cmd_exe: &Path,
+) -> Result<String> {
+    use crate::error::DdpError;
+
+    let lit = |p: &Path| -> Result<String> {
+        let s = p.to_string_lossy();
+        if s.contains('"') || s.contains('\\') || s.chars().any(|c| c.is_control()) {
+            return Err(DdpError::InvalidInput(format!(
+                "unsafe character in Seatbelt path: {}",
+                p.display()
+            )));
+        }
+        Ok(format!("\"{s}\""))
+    };
+
+    let mut lines = vec![
+        "(version 1)".to_string(),
+        "(deny default)".to_string(),
+        "(allow process-fork)".to_string(),
+        "(allow sysctl-read)".to_string(),
+        format!(
+            "(allow process-exec (subpath \"/usr/bin\") (subpath \"/bin\") (subpath \"/sbin\") (literal {}))",
+            lit(cmd_exe)?
+        ),
+        // System runtime / libraries / device nodes (read-only).
+        "(allow file-read* (subpath \"/usr\") (subpath \"/System\") (subpath \"/Library\") (subpath \"/dev\"))".to_string(),
+        // DDP read-only chain state and non-secret public keys.
+        format!(
+            "(allow file-read* {})",
+            [
+                ".ddp/chain.ddp",
+                ".ddp/blobs",
+                ".ddp/rules",
+                ".ddp/keys/agent.key",
+                ".ddp/keys/agent.pub",
+                ".ddp/keys/human.pub",
+                ".ddp/keys/env_default.pub",
+            ]
+            .iter()
+            .filter_map(|rel| {
+                let full = project_root.join(rel);
+                fs::symlink_metadata(&full)
+                    .ok()
+                    .filter(|m| !m.file_type().is_symlink())
+                    .and_then(|_| lit(&full).ok())
+            })
+            .map(|l| format!("(literal {l})"))
+            .collect::<Vec<_>>()
+            .join(" ")
+        ),
+    ];
+
+    // Reads of top-level non-.ddp workspace entries and the private socket dir.
+    let mut read_targets = Vec::new();
+    let mut write_targets = vec![format!("(subpath {})", lit(sock_dir)?)];
+    if let Ok(rd) = fs::read_dir(project_root) {
+        for entry in rd.flatten() {
+            if entry.file_name() == ".ddp" {
+                continue;
+            }
+            let p = entry.path();
+            if let Ok(md) = fs::symlink_metadata(&p) {
+                if !md.file_type().is_symlink() {
+                    let l = lit(&p)?;
+                    read_targets.push(format!("(literal {l})"));
+                    if md.is_dir() {
+                        read_targets.push(format!("(subpath {l})"));
+                        write_targets.push(format!("(subpath {l})"));
+                    } else {
+                        write_targets.push(format!("(literal {l})"));
+                    }
+                }
+            }
+        }
+    }
+    if !read_targets.is_empty() {
+        lines.push(format!("(allow file-read* {})", read_targets.join(" ")));
+    }
+
+    // Scratch space in /private/tmp, but never a blanket write rule covering project_root.
+    let canonical_tmp = std::env::temp_dir()
+        .canonicalize()
+        .unwrap_or_else(|_| std::env::temp_dir());
+    if !project_root.starts_with(&canonical_tmp) {
+        write_targets.push(format!("(subpath {})", lit(&canonical_tmp)?));
+    } else if let Ok(rd) = fs::read_dir(&canonical_tmp) {
+        for entry in rd.flatten() {
+            let p = entry.path();
+            if project_root.starts_with(&p) {
+                continue;
+            }
+            if let Ok(md) = fs::symlink_metadata(&p) {
+                if !md.file_type().is_symlink() {
+                    let l = lit(&p)?;
+                    if md.is_dir() {
+                        write_targets.push(format!("(subpath {l})"));
+                    } else {
+                        write_targets.push(format!("(literal {l})"));
+                    }
+                }
+            }
+        }
+    }
+
+    lines.push(format!("(allow file-write* {})", write_targets.join(" ")));
+    Ok(lines.join("\n") + "\n")
+}
+
 /// Probe the running kernel for external checker sandbox capabilities.
 pub fn probe_checker_sandbox_level() -> &'static str {
     #[cfg(target_os = "linux")]

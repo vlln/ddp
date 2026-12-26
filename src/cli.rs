@@ -15,8 +15,9 @@ use crate::executor::{
 };
 use crate::layer1::{chain_db_path, export_delivery_bundle, VerifyMode};
 use crate::ops::{
-    append_record_locked, export_causal_slice, find_project_root, load_role_key,
-    load_verified_runtime_state, start_project, verify_target_path_with_rules,
+    append_record_locked, detect_human_key_mode, export_causal_slice, find_project_root,
+    load_role_key, load_verified_runtime_state, start_project_with_keychain,
+    verify_target_path_with_rules,
 };
 use crate::path_safety::{try_ficlone, try_macos_fclonefileat, verify_ddp_dir_no_symlinks};
 use crate::unpack::{unpack_bundle_with_rules, UnpackScope};
@@ -81,6 +82,9 @@ pub(crate) enum Commands {
         /// Optional passphrase to encrypt human.key with Argon2id + ChaCha20-Poly1305.
         #[arg(long = "passphrase")]
         passphrase: Option<String>,
+        /// [macOS] Custody the human signing key in OS Keychain instead of a .ddp/keys file.
+        #[arg(long = "keychain", conflicts_with = "passphrase")]
+        keychain: bool,
     },
     /// Native pre-tool Deny Gate hook invoked by host agents (Claude Code / Gemini CLI).
     #[command(hide = true)]
@@ -265,17 +269,56 @@ pub(crate) enum Commands {
         #[arg(long = "exec-gid")]
         exec_gid: Option<u32>,
     },
+    /// [macOS] Inspect or migrate the human signing key to/from OS Keychain.
+    Keychain {
+        #[command(subcommand)]
+        action: KeychainCmd,
+    },
     /// Launch a command wrapped behind an embedded TCB daemon with zero-privilege Landlock isolation (Linux 5.13+)
     Wrap {
         /// Project root directory (defaults to current directory)
         #[arg(long = "project", default_value = ".")]
         project: PathBuf,
         /// Fail closed if Linux Landlock LSM is unavailable on this kernel
-        #[arg(long = "require-landlock")]
+        #[arg(long = "require-landlock", conflicts_with_all = ["require_seatbelt", "require_sandbox"])]
         require_landlock: bool,
+        /// Fail closed if macOS Seatbelt (sandbox-exec) is unavailable
+        #[arg(long = "require-seatbelt", conflicts_with_all = ["require_landlock", "require_sandbox"])]
+        require_seatbelt: bool,
+        /// Fail closed if no zero-privilege OS sandbox backend is available
+        #[arg(long = "require-sandbox", conflicts_with_all = ["require_landlock", "require_seatbelt"])]
+        require_sandbox: bool,
         /// Command and arguments to run under the wrapped TCB boundary
         #[arg(last = true, required = true)]
         cmd: Vec<String>,
+    },
+}
+
+#[derive(Subcommand)]
+pub(crate) enum KeychainCmd {
+    /// Report Keychain availability, item presence, and consistency with human.pub.
+    Status {
+        #[arg(long = "project", default_value = ".")]
+        project: PathBuf,
+    },
+    /// Move an existing file-backed human key into OS Keychain (removes human.key by default).
+    Import {
+        #[arg(long = "project", default_value = ".")]
+        project: PathBuf,
+        /// Passphrase for an Argon2id-encrypted human.key.
+        #[arg(long = "passphrase")]
+        passphrase: Option<String>,
+        /// Read the passphrase from stdin.
+        #[arg(long = "passphrase-stdin")]
+        passphrase_stdin: bool,
+        /// Keep .ddp/keys/human.key (file custody still takes precedence on load).
+        #[arg(long = "keep-file")]
+        keep_file: bool,
+    },
+    /// Delete this project's human key entry from OS Keychain.
+    Delete {
+        #[arg(long = "project", default_value = ".")]
+        project: PathBuf,
     },
 }
 
@@ -334,14 +377,16 @@ pub fn run_cli() -> Result<()> {
             env,
             instructions,
             passphrase,
+            keychain,
         } => {
-            let summary = start_project(
+            let summary = start_project_with_keychain(
                 &cwd,
                 &inputs,
                 &checkers,
                 &env,
                 instructions.as_deref(),
                 passphrase.as_deref(),
+                keychain,
             )?;
             println!(
                 "{}",
@@ -351,7 +396,8 @@ pub fn run_cli() -> Result<()> {
                     "genesis_seq": format!("#{}", summary.genesis_seq),
                     "task_scope_seq": format!("#{}", summary.task_scope_seq),
                     "task_scope_hash": summary.task_scope_hash,
-                    "registered_inputs": summary.registered_inputs
+                    "registered_inputs": summary.registered_inputs,
+                    "human_key_mode": summary.human_key_mode
                 }))
                 .unwrap()
             );
@@ -746,7 +792,7 @@ pub fn run_cli() -> Result<()> {
             let (manifest_status, drifted_paths) = crate::harness::probe_manifest_drift(&root);
             let (sandbox_info, _legacy_sandbox) = probe_linux_sandbox();
             let checker_sandbox = crate::layer3::probe_checker_sandbox_level();
-            let human_key_mode = crate::ops::detect_human_key_mode(&root);
+            let human_key_mode = detect_human_key_mode(&root);
             let userns_netns_supported = crate::executor::probe_linux_netns_isolation();
             let (daemon_info, effective_tcb_claim) = match crate::daemon::daemon_socket_from_env() {
                 Some(sock) => match crate::daemon::client_ping(&sock) {
@@ -786,10 +832,14 @@ pub fn run_cli() -> Result<()> {
                 "keys_ok": keys_ok,
                 "bad_key_files": bad_key_files,
                 "human_key_mode": human_key_mode,
+                "keychain_available": crate::keychain::available(),
+                "keychain_human_present": root.join(".ddp/keys/human.pub").is_file()
+                    && crate::keychain::contains_human_key(&root),
                 "chain_started": chain_present,
                 "ficlone_supported": ficlone_supported,
                 "cow_clone_supported": cow_clone_supported,
                 "landlock_wrapped_ready": crate::layer3::probe_landlock_abi().is_some(),
+                "seatbelt_wrapped_ready": crate::layer3::probe_macos_seatbelt(),
                 "userns_netns_supported": userns_netns_supported,
                 "daemon": daemon_info,
                 "manifest_status": manifest_status,
@@ -830,15 +880,109 @@ pub fn run_cli() -> Result<()> {
                 allow_uids,
                 exec_uid,
                 exec_gid,
-                wrapped_landlock: false,
+                wrapped_backend: None,
             })
         }
+        Commands::Keychain { action } => match action {
+            KeychainCmd::Status { project } => {
+                let proj = fs::canonicalize(&project).unwrap_or(project);
+                let present = crate::keychain::contains_human_key(&proj);
+                let loaded = if present {
+                    crate::keychain::load_human_key(&proj)
+                } else {
+                    Ok(None)
+                };
+                let pub_matches = loaded.as_ref().ok().and_then(|opt| opt.as_ref()).map(|sk| {
+                    let expected = hex_encode(sk.verifying_key().as_bytes());
+                    fs::read_to_string(proj.join(".ddp/keys/human.pub"))
+                        .map(|s| s.trim() == expected)
+                        .unwrap_or(false)
+                });
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&json!({
+                        "ok": true,
+                        "available": crate::keychain::available(),
+                        "service": crate::keychain::service_for_project(&proj),
+                        "keychain_human_present": present,
+                        "human_pub_matches": pub_matches,
+                        "keychain_load_error": loaded.as_ref().err().map(|e| e.to_string()),
+                        "human_key_mode": detect_human_key_mode(&proj),
+                    }))
+                    .unwrap()
+                );
+                Ok(())
+            }
+            KeychainCmd::Import {
+                project,
+                passphrase,
+                passphrase_stdin,
+                keep_file,
+            } => {
+                let proj = fs::canonicalize(&project).unwrap_or(project);
+                if !crate::keychain::available() {
+                    return Err(DdpError::InvalidInput(
+                        "OS Keychain is only available on macOS".into(),
+                    ));
+                }
+                let key_path = proj.join(".ddp/keys/human.key");
+                let resolved = resolve_key_passphrase(&key_path, passphrase, passphrase_stdin)?;
+                let sk = load_role_key(&proj, "human", resolved.as_deref())?;
+                let pub_hex = hex_encode(sk.verifying_key().as_bytes());
+                let pub_path = proj.join(".ddp/keys/human.pub");
+                if let Ok(expected) = fs::read_to_string(&pub_path) {
+                    if expected.trim() != pub_hex {
+                        return Err(DdpError::InvalidInput(
+                            "human.key does not match .ddp/keys/human.pub; refusing migration"
+                                .into(),
+                        ));
+                    }
+                }
+                crate::keychain::save_human_key(&proj, &sk)?;
+                if !keep_file && key_path.is_file() {
+                    fs::remove_file(&key_path)?;
+                }
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&json!({
+                        "ok": true,
+                        "service": crate::keychain::service_for_project(&proj),
+                        "human_key_mode": detect_human_key_mode(&proj),
+                        "file_removed": !keep_file
+                    }))
+                    .unwrap()
+                );
+                Ok(())
+            }
+            KeychainCmd::Delete { project } => {
+                let proj = fs::canonicalize(&project).unwrap_or(project);
+                let deleted = crate::keychain::delete_human_key(&proj)?;
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&json!({ "ok": true, "deleted": deleted }))
+                        .unwrap()
+                );
+                Ok(())
+            }
+        },
         Commands::Wrap {
             project,
             require_landlock,
+            require_seatbelt,
+            require_sandbox,
             cmd,
         } => {
-            let code = crate::daemon::run_wrap(&project, require_landlock, &cmd)?;
+            use crate::daemon::WrapSandboxMode;
+            let mode = if require_landlock {
+                WrapSandboxMode::RequireLandlock
+            } else if require_seatbelt {
+                WrapSandboxMode::RequireSeatbelt
+            } else if require_sandbox {
+                WrapSandboxMode::RequireSandbox
+            } else {
+                WrapSandboxMode::Auto
+            };
+            let code = crate::daemon::run_wrap_with_mode(&project, mode, &cmd)?;
             if code != 0 {
                 std::process::exit(code);
             }
@@ -1104,6 +1248,10 @@ fn probe_linux_sandbox() -> (Value, String) {
             "landlock_abi": Value::Null,
             "no_new_privs_supported": false,
         }),
-        "unsandboxed-clean-env-killpg".to_string(),
+        if crate::layer3::probe_macos_seatbelt() {
+            "seatbelt-wrapped".to_string()
+        } else {
+            "unsandboxed-clean-env-killpg".to_string()
+        },
     )
 }
