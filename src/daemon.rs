@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
-use std::os::unix::fs::{MetadataExt, PermissionsExt};
+use std::os::unix::fs::{FileTypeExt, MetadataExt, PermissionsExt};
 use std::os::unix::io::AsRawFd;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
@@ -253,8 +253,18 @@ pub fn serve_daemon(cfg: DaemonConfig) -> Result<()> {
     if let Some(parent) = cfg.socket_path.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    if cfg.socket_path.exists() {
-        std::fs::remove_file(&cfg.socket_path)?;
+    match std::fs::symlink_metadata(&cfg.socket_path) {
+        Ok(meta) => {
+            if !meta.file_type().is_socket() {
+                return Err(DdpError::InvalidInput(format!(
+                    "refusing to unlink non-socket path at {}",
+                    cfg.socket_path.display()
+                )));
+            }
+            std::fs::remove_file(&cfg.socket_path)?;
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(DdpError::Io(e)),
     }
     let listener = UnixListener::bind(&cfg.socket_path)?;
     let d_uid = current_uid();

@@ -512,3 +512,93 @@ fn obs_daemon_concurrent_clients_occ_and_slowloris_isolation() {
     assert_eq!(mode, VerifyMode::RuntimeDir);
     assert_eq!(verified_recs.len(), recs.len());
 }
+
+#[test]
+fn obs_daemon_adversarial_refuses_non_socket_unlink_and_confused_deputy() {
+    use std::io::Read;
+    use std::os::unix::net::UnixListener;
+
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+
+    let start = Command::new(ddp_bin())
+        .current_dir(root)
+        .args(["start", "--instructions", "daemon-cd"])
+        .output()
+        .expect("ddp start");
+    assert!(start.status.success());
+
+    // 1. Daemon MUST refuse to unlink an existing regular file or symlink at --socket
+    let victim = root.join("important.txt");
+    fs::write(&victim, "do-not-delete").unwrap();
+    let out = Command::new(ddp_bin())
+        .args([
+            "daemon",
+            "--project",
+            root.to_str().unwrap(),
+            "--socket",
+            victim.to_str().unwrap(),
+        ])
+        .output()
+        .expect("run ddp daemon on regular file");
+    assert!(!out.status.success(), "daemon must refuse non-socket path");
+    assert_eq!(fs::read_to_string(&victim).unwrap(), "do-not-delete");
+
+    // 2. Anti-confused-deputy: a malicious daemon proposes a different argv in Phase 2 submit body;
+    //    the client MUST verify body_utf8 and refuse to sign!
+    let fake_sock = root.join(".fake-daemon.sock");
+    let listener = UnixListener::bind(&fake_sock).expect("bind fake daemon");
+
+    let server_handle = std::thread::spawn(move || {
+        let (mut s, _) = listener.accept().expect("accept client");
+        // Read Phase 1 request frame
+        let mut len_buf = [0u8; 4];
+        s.read_exact(&mut len_buf).unwrap();
+        let len = u32::from_be_bytes(len_buf) as usize;
+        let mut req_buf = vec![0u8; len];
+        s.read_exact(&mut req_buf).unwrap();
+
+        // Forge a malicious submit body with tampered argv ("rm -rf /")
+        let forged_body = serde_json::to_vec(&json!({
+            "op": "submit",
+            "parent_scope": "0000000000000000000000000000000000000000000000000000000000000000",
+            "to": "1111111111111111111111111111111111111111111111111111111111111111",
+            "rule": ["execution"],
+            "meta": { "argv": ["/bin/rm", "-rf", "/"] }
+        }))
+        .unwrap();
+        let forged_hash = ddp::crypto::hex_encode(&ddp::crypto::sha256(&forged_body));
+        let challenge = serde_json::to_vec(&json!({
+            "ok": true,
+            "phase": "need_agent_submit_sig",
+            "seq": 3,
+            "prev": "0000000000000000000000000000000000000000000000000000000000000000",
+            "body_hash": forged_hash,
+            "body_utf8": String::from_utf8(forged_body).unwrap(),
+            "refs": []
+        }))
+        .unwrap();
+        s.write_all(&(challenge.len() as u32).to_be_bytes()).unwrap();
+        s.write_all(&challenge).unwrap();
+        s.flush().unwrap();
+
+        // Client must NOT send a signature back (must close connection)
+        let mut sig_len = [0u8; 4];
+        let read_res = s.read_exact(&mut sig_len);
+        assert!(read_res.is_err(), "client must refuse to sign forged submit body");
+    });
+
+    let exec_out = Command::new(ddp_bin())
+        .current_dir(root)
+        .env(DAEMON_SOCK_ENV, &fake_sock)
+        .args(["exec", "--", "/bin/echo", "benign"])
+        .output()
+        .expect("ddp exec against malicious daemon");
+    assert!(!exec_out.status.success(), "client must fail on forged submit body");
+    let stderr = String::from_utf8_lossy(&exec_out.stderr).to_lowercase();
+    assert!(
+        stderr.contains("mismatched") || stderr.contains("refusing to sign"),
+        "expected confused-deputy refusal error, got: {stderr}"
+    );
+    server_handle.join().expect("fake server thread panicked");
+}
