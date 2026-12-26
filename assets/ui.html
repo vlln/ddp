@@ -21,11 +21,16 @@
   --accent-approved:#1e6b43;
   --accent-rejected:#a62c2b;
   --accent-in:#1d5bbf;
-  --accent-out:#a85d00;
+  --accent-out:#6b5280;
   --in-bg:#eef4fc;
   --in-bg-hover:#f3f7fd;
   --in-bg-sel:#eaf1fb;
-  --out-bg:#fdf6ec;
+  --out-bg:#f4f0f8;
+  --accent-approved-hover:#175736;
+  --scroll-thumb:#c8c8c0;
+  --scroll-thumb-hover:#a5a59c;
+  --role-human:#2d2d28;
+  --role-agent-inner:#b8b8ae;
   --pending-bg:#fcf1dc;
   --pending-fg:#8a4b00;
   --pending-border:#ead4aa;
@@ -42,20 +47,20 @@
   --mono:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;
   --sans:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",sans-serif;
 }
-*{box-sizing:border-box;scrollbar-width:thin;scrollbar-color:#c8c8c0 transparent}
+*{box-sizing:border-box;scrollbar-width:thin;scrollbar-color:var(--scroll-thumb) transparent}
 html,body{height:100%;margin:0;background:var(--bg);color:var(--text);font-family:var(--sans);font-size:13px;-webkit-font-smoothing:antialiased}
 body{display:flex;flex-direction:column;overflow:hidden}
 ::-webkit-scrollbar{width:7px;height:7px}
 ::-webkit-scrollbar-track{background:transparent}
-::-webkit-scrollbar-thumb{background:#c8c8c0;border-radius:4px}
-::-webkit-scrollbar-thumb:hover{background:#a5a59c}
+::-webkit-scrollbar-thumb{background:var(--scroll-thumb);border-radius:4px}
+::-webkit-scrollbar-thumb:hover{background:var(--scroll-thumb-hover)}
 :focus-visible{outline:2px solid var(--accent-in);outline-offset:1px}
 .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
 @media (prefers-reduced-motion: reduce){*,*::before,*::after{transition-duration:0.01ms !important;animation-duration:0.01ms !important}}
 
 header{
   display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;
-  padding:0 16px;min-height:44px;
+  padding:6px 16px;min-height:44px;
   background:var(--surface);border-bottom:1px solid var(--border);gap:8px 16px;flex-shrink:0;
 }
 .brand{display:flex;align-items:center;gap:8px;white-space:nowrap}
@@ -63,7 +68,7 @@ header{
   font-family:var(--mono);font-size:11px;font-weight:700;letter-spacing:0.05em;
   color:var(--text);padding:1px 0;border-bottom:2px solid var(--text);
 }
-header h2{margin:0;font-size:13.5px;font-weight:600;letter-spacing:-0.01em;color:var(--text)}
+header h2{margin:0;font-size:14px;font-weight:600;letter-spacing:-0.01em;color:var(--text)}
 .hdr-meta{display:flex;align-items:center;gap:12px;flex-wrap:wrap;justify-content:flex-end;font-size:11.5px;color:var(--text-muted)}
 .pill{
   display:inline-flex;align-items:center;gap:4px;
@@ -73,7 +78,7 @@ header h2{margin:0;font-size:13.5px;font-weight:600;letter-spacing:-0.01em;color
 .pill.clickable{cursor:pointer;border-bottom:1px dotted var(--border-strong)}
 .pill.clickable:hover{color:var(--text);border-bottom-color:var(--text)}
 .pill.ro{color:var(--text-muted)}
-.pill.rw{color:var(--accent-approved);font-weight:600}
+.pill.rw{color:var(--text);font-weight:600}
 .pill.enc{color:var(--accent-pending);font-weight:600}
 .live-dot{width:6px;height:6px;border-radius:50%;background:var(--accent-approved);display:inline-block;flex-shrink:0}
 .live-dot.off{background:var(--accent-pending)}
@@ -94,11 +99,11 @@ header h2{margin:0;font-size:13.5px;font-weight:600;letter-spacing:-0.01em;color
 @media (max-height:760px){#gates{max-height:20%}}
 .gate-banner{
   display:flex;align-items:center;justify-content:space-between;gap:12px;
-  padding:10px 16px;background:var(--gate-bg);border-left:3px solid var(--accent-pending);
+  padding:10px 16px 10px 13px;background:var(--gate-bg);border-left:3px solid var(--accent-pending);
 }
 .gate-banner + .gate-banner{border-top:1px solid var(--gate-border)}
 .gate-info{
-  display:flex;flex-direction:column;align-items:flex-start;gap:2px;
+  display:flex;flex-direction:column;align-items:flex-start;gap:4px;
   min-width:0;flex:1;cursor:pointer;
 }
 .gate-info:hover .gate-title{text-decoration:underline}
@@ -108,9 +113,9 @@ header h2{margin:0;font-size:13.5px;font-weight:600;letter-spacing:-0.01em;color
 .gate-btns{display:flex;gap:6px;flex-shrink:0}
 
 .dag-panel{
-  flex:1 1 56%;display:flex;flex-direction:column;
+  flex:1 1 50%;display:flex;flex-direction:column;
   margin:0;background:var(--well);
-  border-bottom:1px solid var(--border);min-height:200px;overflow:hidden;
+  border-bottom:1px solid var(--border);min-height:150px;overflow:hidden;
 }
 #left.list-collapsed .dag-panel{flex:1 1 auto;border-bottom:none}
 #left.list-collapsed #nodes{display:none}
@@ -119,18 +124,23 @@ header h2{margin:0;font-size:13.5px;font-weight:600;letter-spacing:-0.01em;color
   padding:6px 16px;background:var(--surface);border-bottom:1px solid var(--border);
   font-size:11.5px;color:var(--text-muted);flex-shrink:0;
 }
-.dag-bar-left,.dag-bar-right{display:flex;align-items:center;gap:8px 10px;flex-wrap:wrap}
-.dag-bar-title{font-weight:600;color:var(--text);font-size:11.5px}
+.dag-bar-left,.dag-bar-right{display:flex;align-items:center;gap:8px 12px;flex-wrap:wrap}
+.dag-bar-title{font-weight:600;color:var(--text);font-size:12px}
 .dag-axis-hint,.dag-kbd-hint{display:none}
-.legend{display:flex;flex-wrap:wrap;align-items:center;gap:10px;font-size:11px;color:var(--text-muted)}
+.dag-legend-bar{
+  display:flex;flex-wrap:wrap;align-items:center;gap:4px 14px;
+  padding:4px 16px;background:var(--surface);border-bottom:1px solid var(--border);
+  font-size:11px;color:var(--text-muted);flex-shrink:0;
+}
+.legend-group{display:inline-flex;flex-wrap:wrap;align-items:center;gap:8px}
 .legend span{display:inline-flex;align-items:center;gap:4px}
 .dot{width:6px;height:6px;border-radius:50%;display:inline-block}
 .edge-key{display:inline-block;width:13px;height:0;border-top:1.5px solid var(--text-muted)}
 .edge-key.dash{border-top-style:dashed}
 .edge-key.dotl{border-top-style:dotted}
 .role-key{display:inline-block;width:11px;height:9px;border-radius:2px;border:1.1px solid var(--edge);vertical-align:middle;background:var(--surface)}
-.role-key.human{border-width:1.9px;border-color:#2d2d28}
-.role-key.agent{box-shadow:inset 0 0 0 1px #b8b8ae}
+.role-key.human{border-width:1.9px;border-color:var(--role-human)}
+.role-key.agent{box-shadow:inset 0 0 0 1px var(--role-agent-inner)}
 .role-key.reviewer{border-style:dashed}
 .role-key.executor{border-style:dotted;border-width:1.4px}
 .legend-sep{color:#c8c8c0}
@@ -150,11 +160,11 @@ header h2{margin:0;font-size:13.5px;font-weight:600;letter-spacing:-0.01em;color
 .dag-edge.out{stroke:var(--accent-out);stroke-width:2;opacity:1}
 .dag-edge.dim{opacity:0.16}
 .dag-node{cursor:pointer}
-.dag-node .card-fill{fill:#ffffff;stroke:none;transition:fill 0.12s}
-.dag-node .card-stroke{fill:none;stroke:#8a8a80;stroke-width:1.1;pointer-events:none;transition:stroke 0.12s,opacity 0.12s}
+.dag-node .card-fill{fill:var(--surface);stroke:none;transition:fill 0.12s}
+.dag-node .card-stroke{fill:none;stroke:var(--border-strong);stroke-width:1.1;pointer-events:none;transition:stroke 0.12s,opacity 0.12s}
 .dag-node .card-inner{fill:none;stroke:transparent;stroke-width:1;pointer-events:none}
-.dag-node[data-role="human"] .card-stroke{stroke-width:1.9;stroke:#2d2d28}
-.dag-node[data-role="agent"] .card-inner{stroke:#b8b8ae}
+.dag-node[data-role="human"] .card-stroke{stroke-width:1.9;stroke:var(--role-human)}
+.dag-node[data-role="agent"] .card-inner{stroke:var(--role-agent-inner)}
 .dag-node[data-role="coordinator"] .card-stroke{stroke:#4e5d6c;stroke-width:1.3}
 .dag-node[data-role="reviewer"] .card-stroke{stroke-dasharray:5 3}
 .dag-node[data-role="executor"] .card-stroke{stroke-dasharray:2 2.5;stroke-width:1.4}
@@ -167,7 +177,7 @@ header h2{margin:0;font-size:13.5px;font-weight:600;letter-spacing:-0.01em;color
 .dag-node.hl-in .card-stroke{stroke:var(--accent-in);stroke-width:1.6}
 .dag-node.hl-out .card-stroke{stroke:var(--accent-out);stroke-width:1.6}
 .dag-node[data-role="agent"].hl-in .card-inner{stroke:rgba(29,91,191,0.4)}
-.dag-node[data-role="agent"].hl-out .card-inner{stroke:rgba(168,93,0,0.4)}
+.dag-node[data-role="agent"].hl-out .card-inner{stroke:rgba(107,82,128,0.4)}
 .dag-node.dim{opacity:0.35}
 .dag-node text{font-family:var(--mono);font-size:11px;font-weight:600;fill:var(--text);pointer-events:none}
 .dag-node .sub{font-family:var(--sans);font-size:10.5px;font-weight:400;fill:var(--text-muted)}
@@ -180,11 +190,12 @@ header h2{margin:0;font-size:13.5px;font-weight:600;letter-spacing:-0.01em;color
   background:var(--surface);border-bottom:1px solid var(--border);flex-shrink:0;
 }
 .list-bar-left,.list-bar-right{display:flex;align-items:center;gap:10px}
-.list-bar-left > span{font-weight:600;color:var(--text)}
+.list-bar-left > span{font-weight:600;color:var(--text);font-size:12px}
+.count-label{font-family:var(--mono);font-size:11px;color:var(--text-dim);font-variant-numeric:tabular-nums}
 .filter-group{display:inline-flex;gap:2px}
-#nodes{flex:0 0 38%;min-height:110px;overflow:auto;padding:0;background:var(--surface)}
+#nodes{flex:0 1 42%;min-height:120px;overflow:auto;padding:0;background:var(--surface)}
 .node{
-  padding:7px 16px;margin:0;border-radius:0;
+  padding:8px 16px 8px 13.5px;margin:0;border-radius:0;
   background:var(--surface);cursor:pointer;
   border:none;border-bottom:1px solid var(--border);border-left:2.5px solid var(--node-accent,transparent);
   font-size:12.5px;transition:background 0.08s;
@@ -194,10 +205,10 @@ header h2{margin:0;font-size:13.5px;font-weight:600;letter-spacing:-0.01em;color
 .node.hl-out{background:var(--out-bg);border-left-color:var(--accent-out)}
 .node.sel{background:var(--in-bg-sel);border-left-color:var(--accent-in)}
 .node.is-log{opacity:0.62}
-.node.is-log:hover,.node.is-log.sel{opacity:1}
+.node.is-log:hover,.node.is-log.sel,.node.is-log.hl,.node.is-log.hl-out{opacity:1}
 .node-row{display:flex;align-items:center;justify-content:space-between;gap:10px;min-width:0}
 .node-main{display:flex;align-items:center;gap:10px;min-width:0;flex:1}
-.node-seq{font-family:var(--mono);font-variant-numeric:tabular-nums;font-size:11.5px;color:var(--text-dim);min-width:30px;flex-shrink:0}
+.node-seq{font-family:var(--mono);font-variant-numeric:tabular-nums;font-size:11.5px;color:var(--text-dim);width:38px;min-width:38px;text-align:right;flex-shrink:0}
 .node-op{font-family:var(--mono);font-size:11.5px;color:var(--text-muted);width:60px;flex-shrink:0}
 .node-lbl{color:var(--text);font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:0}
 .node-actions{display:flex;gap:4px;flex-shrink:0}
@@ -224,7 +235,7 @@ header h2{margin:0;font-size:13.5px;font-weight:600;letter-spacing:-0.01em;color
 }
 .tab-group{display:flex;gap:16px;height:100%}
 .tab-group button{
-  height:100%;padding:0 2px;border:none;border-bottom:2px solid transparent;border-radius:0;
+  height:100%;padding:0;border:none;border-bottom:2px solid transparent;border-radius:0;
   background:transparent;color:var(--text-muted);font-size:12.5px;font-weight:500;
 }
 .tab-group button:hover:not(:disabled){background:transparent;color:var(--text)}
@@ -237,9 +248,9 @@ button{
 }
 button:hover:not(:disabled){background:var(--surface-2);border-color:var(--border-ctl-hover)}
 button:disabled{opacity:0.5;cursor:not-allowed}
-button.active{background:var(--text);border-color:var(--text);color:#ffffff}
-button.approve{background:var(--accent-approved);border-color:var(--accent-approved);color:#ffffff;font-weight:500}
-button.approve:hover:not(:disabled){background:#175736}
+button.active{background:var(--text);border-color:var(--text);color:var(--surface)}
+button.approve{background:var(--accent-approved);border-color:var(--accent-approved);color:var(--surface);font-weight:500}
+button.approve:hover:not(:disabled){background:var(--accent-approved-hover)}
 button.reject{background:var(--surface);border-color:var(--btn-reject-border);color:var(--accent-rejected);font-weight:500}
 button.reject:hover:not(:disabled){background:var(--err-bg);border-color:var(--accent-rejected)}
 button.confirming{box-shadow:0 0 0 2px rgba(168,93,0,0.35);font-weight:600}
@@ -248,23 +259,24 @@ button.mini:hover:not(:disabled){background:var(--surface-2);border-color:transp
 button.mini.active{background:var(--surface-2);color:var(--text);font-weight:600;border-color:transparent}
 .ab-chips{display:flex;align-items:center;gap:6px;font-size:11px;color:var(--text-muted)}
 
-#inspectorPane,#diffPane{flex:1;overflow:auto;padding:16px 20px;min-height:0;background:var(--surface)}
+#inspectorPane,#diffPane{flex:1;overflow:auto;padding:16px;min-height:0;background:var(--surface)}
 .empty-hint{
   padding:28px 16px;border:none;color:var(--text-muted);font-size:12.5px;text-align:center;
 }
 .insp-card{
-  background:transparent;border:none;padding:0;margin-bottom:16px;
+  background:transparent;border:none;padding:0;margin-bottom:14px;
 }
+#inspectorActions{display:flex;align-items:center;gap:4px;flex-shrink:0}
 .insp-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px;padding-bottom:10px;border-bottom:1px solid var(--border)}
 .insp-title{display:flex;align-items:center;gap:8px;min-width:0;flex-wrap:wrap}
 .insp-title-seq{font-family:var(--mono);font-size:16px;font-weight:700;color:var(--text);font-variant-numeric:tabular-nums}
 .insp-title-op{font-family:var(--mono);font-size:12.5px;color:var(--text-muted)}
-.kv-grid{display:grid;grid-template-columns:92px 1fr;gap:8px 12px;font-size:12.5px;align-items:baseline}
+.kv-grid{display:grid;grid-template-columns:104px 1fr;gap:10px 12px;font-size:12.5px;align-items:baseline}
 .kv-k{color:var(--text-dim);font-size:11.5px;font-family:var(--mono)}
 .kv-v{color:var(--text);overflow-wrap:anywhere;min-width:0}
 .kv-v.prose{white-space:pre-wrap;line-height:1.52;color:var(--text)}
 .kv-v.mono{font-family:var(--mono);font-size:11.5px;color:var(--text-muted)}
-.insp-sep{margin:10px 0 4px 0;border-top:1px solid var(--border);padding-top:10px;font-size:11.5px;font-weight:600;color:var(--text-muted)}
+.insp-sep{margin:14px 0 8px 0;border-top:1px solid var(--border);padding-top:10px;font-size:11.5px;font-weight:600;color:var(--text-muted)}
 .copy-chip{
   cursor:pointer;border-bottom:1px dotted var(--border-strong);color:var(--text-muted);
 }
@@ -274,13 +286,14 @@ button.mini.active{background:var(--surface-2);color:var(--text);font-weight:600
   font-family:var(--mono);font-size:11.5px;background:var(--in-bg);color:var(--accent-in);
   border:none;cursor:pointer;
 }
-.ref-chip.out{background:var(--pending-bg);color:var(--pending-fg)}
+.ref-chip.out{background:var(--out-bg);color:var(--accent-out)}
 .ref-chip:hover{text-decoration:underline}
 
-.blob-bar{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0 6px 0}
-.blob-bar button.mini{border:1px solid var(--border-ctl);background:var(--well);color:var(--text);padding:4px 10px}
-.blob-bar button.mini:hover{background:var(--surface-2)}
-.preview-box{margin-top:8px;padding:12px;background:var(--well);border:1px solid var(--border);border-radius:4px}
+.blob-bar{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0 4px 0}
+.btn-secondary{display:inline-flex;align-items:center;justify-content:center;min-height:26px;padding:4px 10px;font-size:11.5px;font-family:var(--mono);border:1px solid var(--border-ctl);background:var(--well);color:var(--text);border-radius:4px;cursor:pointer}
+.btn-secondary:hover:not(:disabled){background:var(--surface-2);border-color:var(--border-ctl-hover)}
+.preview-box{margin-top:4px;padding:12px;background:var(--well);border:1px solid var(--border);border-radius:4px}
+.preview-err{background:var(--err-bg);color:var(--err-fg);border:1px solid var(--err-border);border-radius:4px;padding:8px 10px;margin-top:8px;font-family:var(--mono);font-size:11.5px;white-space:pre-wrap;word-break:break-word}
 .preview-head{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;flex-wrap:wrap;padding-bottom:8px;border-bottom:1px solid var(--border)}
 .preview-actions{display:flex;align-items:center;gap:6px;flex-shrink:0}
 a.btn-link{
@@ -299,6 +312,8 @@ details.raw-json summary{
 }
 details.raw-json summary::-webkit-details-marker{display:none}
 details.raw-json summary:hover{color:var(--text)}
+details.raw-json summary::after{content:'▸';color:var(--text-dim);font-size:11px}
+details.raw-json[open] summary::after{content:'▾'}
 details.raw-json[open] summary{border-bottom:1px solid var(--border);margin-bottom:6px;padding-bottom:6px}
 #rawBodyPreviewBar{padding:4px 0}
 pre{
@@ -310,17 +325,19 @@ pre{
 .preview-box pre{border:none;padding:8px 0 0 0;background:transparent}
 .preview-table-wrap{margin-top:8px;overflow:auto;max-height:320px;border:1px solid var(--border);border-radius:3px;background:var(--surface)}
 table.pv-tbl{width:100%;border-collapse:collapse;font-size:11.5px;font-family:var(--mono)}
-table.pv-tbl th,table.pv-tbl td{border-bottom:1px solid var(--border);border-right:1px solid var(--border);padding:5px 8px;text-align:left;vertical-align:top;max-width:260px;overflow-wrap:anywhere;white-space:pre-wrap}
+table.pv-tbl th,table.pv-tbl td{border-bottom:1px solid var(--border);border-right:1px solid var(--border);padding:6px 10px;text-align:left;vertical-align:top;max-width:260px;overflow-wrap:anywhere;white-space:pre-wrap}
+table.pv-tbl th:last-child,table.pv-tbl td:last-child{border-right:none}
+table.pv-tbl tbody tr:last-child td{border-bottom:none}
 table.pv-tbl th{background:var(--surface-2);color:var(--text);position:sticky;top:0;font-weight:600}
 .pv-note{padding:4px 8px;font-size:11px;color:var(--text-dim);font-family:var(--mono)}
 
 .diff-toolbar{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;flex-wrap:wrap}
 #diffContent{overflow-x:auto}
-table.diff{width:100%;min-width:500px;border-collapse:collapse;font-size:11.5px;margin-top:4px;table-layout:fixed}
-table.diff th,table.diff td{border-bottom:1px solid var(--border);padding:6px 8px;text-align:left;vertical-align:top;overflow-wrap:anywhere;font-family:var(--mono)}
+table.diff{width:100%;min-width:380px;border-collapse:collapse;font-size:11.5px;margin-top:4px;table-layout:fixed}
+table.diff th,table.diff td{border-bottom:1px solid var(--border);padding:6px 10px;text-align:left;vertical-align:top;overflow-wrap:anywhere;font-family:var(--mono)}
 table.diff th{background:var(--surface-2);color:var(--text);position:sticky;top:0;font-weight:600;border-top:1px solid var(--border)}
-table.diff th:first-child,table.diff td:first-child{width:110px;min-width:96px}
-table.diff th:last-child,table.diff td:last-child{width:64px;min-width:60px;white-space:nowrap}
+table.diff th:first-child,table.diff td:first-child{width:26%;min-width:88px}
+table.diff th:last-child,table.diff td:last-child{width:76px;min-width:68px;white-space:nowrap}
 tr.diff-added td{background:var(--approved-bg);color:var(--approved-fg)}
 tr.diff-removed td{background:var(--err-bg);color:var(--err-fg)}
 tr.diff-changed td{background:var(--pending-bg);color:var(--pending-fg)}
@@ -328,7 +345,7 @@ tr.diff-same td{color:var(--text-muted)}
 
 .hidden{display:none !important}
 .modal-backdrop{position:fixed;inset:0;background:rgba(24,24,22,0.42);display:flex;align-items:center;justify-content:center;z-index:1000}
-.modal-card{background:var(--surface);border:1px solid var(--border);border-radius:6px;padding:20px;width:400px;max-width:92vw;box-shadow:0 12px 32px rgba(0,0,0,0.16)}
+.modal-card{background:var(--surface);border:1px solid var(--border);border-radius:6px;padding:20px;width:400px;max-width:92vw;max-height:92vh;overflow-y:auto;box-shadow:0 12px 32px rgba(0,0,0,0.16)}
 .modal-card h3{margin:0 0 8px 0;font-size:14px;font-weight:600;color:var(--text)}
 .modal-card p{margin:0 0 10px 0;font-size:12.5px;color:var(--text-muted);line-height:1.45}
 .modal-cmd-row{display:flex;align-items:center;gap:6px;margin:6px 0 10px 0}
@@ -337,24 +354,31 @@ tr.diff-same td{color:var(--text-muted)}
   background:var(--well);border:1px solid var(--border);
   font-family:var(--mono);font-size:11px;color:var(--text);overflow-x:auto;white-space:nowrap;
 }
+.modal-label-row{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px}
 .modal-label{display:block;font-size:11px;font-family:var(--mono);color:var(--text-muted);margin-bottom:4px}
+.modal-label-row .modal-label{margin-bottom:0}
 .modal-card input[type=password],.modal-card textarea{
   width:100%;padding:8px 10px;border-radius:4px;border:1px solid var(--border-ctl);
   background:var(--surface);color:var(--text);font-size:12px;font-family:var(--mono);margin-bottom:10px;
 }
-.modal-err{color:var(--accent-rejected);font-size:12px;margin-bottom:8px;min-height:16px}
-.modal-actions{display:flex;justify-content:flex-end;gap:8px}
+.modal-err{color:var(--accent-rejected);font-size:12px;margin:0 0 10px 0}
+.modal-err:empty{display:none}
+.modal-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:6px}
 
 @media (max-width:860px){
   body{height:auto;min-height:100%;overflow-y:auto}
   #main{flex-direction:column;flex:none}
   #left{width:100%;border-right:none;border-bottom:1px solid var(--border);flex:none}
   #gates{max-height:none}
-  .dag-panel{height:340px;min-height:260px;flex:none}
-  #nodes{max-height:280px;flex:none}
-  #right{width:100%;flex:none;min-height:320px}
+  .gate-banner{flex-wrap:wrap;align-items:flex-start}
+  .gate-btns{width:100%;justify-content:flex-end}
+  .dag-panel{height:clamp(200px,38vh,300px);min-height:180px;flex:none}
+  #nodes{max-height:clamp(180px,32vh,260px);flex:none}
+  .tabs{height:auto;min-height:40px;flex-wrap:wrap;padding-top:4px;padding-bottom:4px}
+  .tab-group button{min-height:32px}
+  #right{width:100%;flex:none;min-height:220px}
   #inspectorPane,#diffPane{overflow:visible}
-  button.mini{min-height:32px;padding:4px 10px}
+  button.mini,.btn-secondary{min-height:32px;padding:4px 10px}
 }
 </style></head>
 <body>
@@ -362,7 +386,7 @@ tr.diff-same td{color:var(--text-muted)}
   <div class="brand">
     <span class="brand-tag">DDP</span>
     <h2>Decision Graph</h2>
-    <span id="liveDot" class="live-dot" title="Live SSE connected"></span>
+    <span id="liveDot" class="live-dot" role="img" aria-label="Live SSE connected" title="Live SSE connected"></span>
   </div>
   <div class="hdr-meta">
     <span id="verifyBadge" class="pill rw hidden" title="L1/L2/L3 verified">verified</span>
@@ -387,26 +411,34 @@ tr.diff-same td{color:var(--text-muted)}
       <div class="dag-bar">
         <div class="dag-bar-left">
           <span class="dag-bar-title">Causal DAG</span>
-          <span class="dag-axis-hint" title="Horizontal axis is causal reference depth; vertical order in Records is monotonic log sequence #seq">depth=refs · #seq=log</span>
-          <span class="dag-kbd-hint" title="j/k seq · g pending gate · [/] parent/child · Shift+[/] siblings · +/-/0 zoom · c list · d diff · l logs">j/k · g · [/] · c · d · l</span>
         </div>
-        <div class="dag-bar-right legend">
+        <div class="dag-bar-right">
+          <span class="dag-zoom" role="group" aria-label="DAG zoom">
+            <button id="dagZoomOut" class="mini" title="Zoom out (-)" aria-label="Zoom out">−</button>
+            <button id="dagZoomReset" class="mini" title="Reset zoom to 100% (0)">100%</button>
+            <button id="dagZoomIn" class="mini" title="Zoom in (+)" aria-label="Zoom in">+</button>
+            <button id="dagFit" class="mini" title="Fit DAG to viewport">Fit</button>
+          </span>
+        </div>
+      </div>
+      <div class="dag-legend-bar" aria-label="DAG legend">
+        <span class="legend-group">
           <span><i class="dot" style="background:var(--accent-submit)"></i>submit</span>
           <span><i class="dot" style="background:var(--accent-register)"></i>register</span>
           <span><i class="dot" style="background:var(--accent-deliver)"></i>deliver</span>
           <span><i class="dot" style="background:var(--accent-pending)"></i>gate</span>
-          <span class="legend-sep">·</span>
-          <span title="Solid = causal ref, Dashed = gate decision, Dotted = log"><i class="edge-key"></i>ref <i class="edge-key dash"></i>gate <i class="edge-key dotl"></i>log</span>
-          <span class="legend-sep">·</span>
-          <span title="Node border shape indicates writer_role"><i class="role-key human"></i>human <i class="role-key agent"></i>agent <i class="role-key reviewer"></i>reviewer <i class="role-key executor"></i>executor</span>
-          <span class="legend-sep">·</span>
-          <span class="dag-zoom" role="group" aria-label="DAG zoom">
-            <button id="dagZoomOut" class="mini" title="Zoom out" aria-label="Zoom out">−</button>
-            <button id="dagZoomReset" class="mini" title="Reset zoom to 100%">100%</button>
-            <button id="dagZoomIn" class="mini" title="Zoom in" aria-label="Zoom in">+</button>
-            <button id="dagFit" class="mini" title="Fit DAG to viewport">Fit</button>
-          </span>
-        </div>
+        </span>
+        <span class="legend-group" title="Solid = causal ref, Dashed = gate decision, Dotted = log">
+          <span><i class="edge-key"></i>ref</span>
+          <span><i class="edge-key dash"></i>gate</span>
+          <span><i class="edge-key dotl"></i>log</span>
+        </span>
+        <span class="legend-group" title="Node border shape indicates writer_role">
+          <span><i class="role-key human"></i>human</span>
+          <span><i class="role-key agent"></i>agent</span>
+          <span><i class="role-key reviewer"></i>reviewer</span>
+          <span><i class="role-key executor"></i>executor</span>
+        </span>
       </div>
       <div id="dagWrap">
         <svg id="dagSvg" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Causal Decision DAG"></svg>
@@ -415,6 +447,7 @@ tr.diff-same td{color:var(--text-muted)}
     <div class="list-bar">
       <div class="list-bar-left">
         <span>Records</span>
+        <span id="nodeCountLabel" class="count-label"></span>
         <div class="filter-group" role="group" aria-label="Filter records">
           <button id="fltAll" class="mini active" data-filter="all" aria-pressed="true">All</button>
           <button id="fltArtifacts" class="mini" data-filter="artifacts" aria-pressed="false">Artifacts</button>
@@ -422,7 +455,6 @@ tr.diff-same td{color:var(--text-muted)}
         </div>
       </div>
       <div class="list-bar-right">
-        <span id="nodeCountLabel"></span>
         <button id="btnHideLogs" class="mini hidden" title="Toggle .ddp_logs/* visibility (l)">Hide logs</button>
         <button id="btnToggleList" class="mini" title="Collapse or expand record list (c)">Collapse</button>
       </div>
@@ -433,16 +465,16 @@ tr.diff-same td{color:var(--text-muted)}
     <div class="tabs">
       <div class="tab-group" role="tablist">
         <button id="tabInspector" class="active" role="tab" aria-selected="true" aria-controls="inspectorPane">Inspector</button>
-        <button id="tabDiff" role="tab" aria-selected="false" aria-controls="diffPane">Compare A/B</button>
+        <button id="tabDiff" role="tab" aria-selected="false" aria-controls="diffPane" title="Compare two records side-by-side (d)">Compare A/B</button>
       </div>
       <div id="abChips" class="ab-chips hidden">
-        <span id="chipA" class="pill">A: -</span>
-        <span id="chipB" class="pill">B: -</span>
+        <span id="chipA" class="pill" title="Jump to Compare A">A: -</span>
+        <span id="chipB" class="pill" title="Jump to Compare B">B: -</span>
         <button id="btnClearAB" class="mini hidden">Clear</button>
       </div>
     </div>
     <div id="inspectorPane" role="tabpanel" aria-labelledby="tabInspector">
-      <div id="inspectorEmpty" class="empty-hint">Select a node in the DAG or record list to inspect metadata, preview blobs, and trace causal edges.</div>
+      <div id="inspectorEmpty" class="empty-hint">Select a record in the DAG or list to inspect metadata, preview blobs, and trace causal edges.</div>
       <div id="inspectorBody" class="hidden">
         <div class="insp-card">
           <div class="insp-head">
@@ -450,18 +482,18 @@ tr.diff-same td{color:var(--text-muted)}
             <div id="inspectorActions"></div>
           </div>
           <div id="inspectorMeta" class="kv-grid"></div>
+          <div id="blobPreview"></div>
+          <div id="inspectorLineage"></div>
         </div>
-        <div id="blobPreview"></div>
         <details id="rawJsonDetails" class="raw-json">
-          <summary><span>Raw Record JSON</span><span style="color:var(--text-dim)">toggle</span></summary>
-          <div id="rawBodyPreviewBar" class="hidden"></div>
+          <summary><span>Raw Record JSON</span></summary>
           <pre id="detail"></pre>
         </details>
       </div>
     </div>
     <div id="diffPane" class="hidden" role="tabpanel" aria-labelledby="tabDiff">
       <div class="diff-toolbar">
-        <div id="diffSummary" style="font-size:12px;color:var(--text-muted)">Select Node A and Node B using the A / B buttons on records or inside the Inspector.</div>
+        <div id="diffSummary" style="font-size:12px;color:var(--text-muted)">Select Record A and Record B using the A / B buttons in Records or inside the Inspector.</div>
         <button id="btnDiffChangesOnly" class="mini hidden">Changes only</button>
       </div>
       <div id="diffContent"></div>
@@ -488,13 +520,15 @@ tr.diff-same td{color:var(--text-muted)}
     <h3 id="offlineModalTitle">Off-Host Human Approval Signature</h3>
     <p id="offlineModalDesc">Copy the unsigned approval JSON below, sign it on your trusted machine, and paste the signed JSON back.</p>
     <div class="modal-cmd-row"><code id="offlineCmdText" class="modal-cmd">ddp approve --sign - --key ~/.ddp/human.key</code><button id="offlineCmdCopy" class="mini" aria-label="Copy sign command">Copy</button></div>
-    <div id="offlineError" class="modal-err" role="alert"></div>
-    <label class="modal-label" for="offlineReqJson">1. Unsigned Approval Request (read-only)</label>
+    <div class="modal-label-row">
+      <label class="modal-label" for="offlineReqJson">1. Unsigned Approval Request (read-only)</label>
+      <button id="offlineCopy" class="mini" aria-label="Copy unsigned approval request">Copy Request</button>
+    </div>
     <textarea id="offlineReqJson" readonly rows="8" aria-label="Unsigned Approval Request JSON"></textarea>
     <label class="modal-label" for="offlineSignedJson">2. SignedApproval JSON (paste here)</label>
     <textarea id="offlineSignedJson" rows="6" aria-label="SignedApproval JSON input" placeholder="Paste SignedApproval JSON here..."></textarea>
+    <div id="offlineError" class="modal-err" role="alert"></div>
     <div class="modal-actions">
-      <button id="offlineCopy">Copy Request</button>
       <button id="offlineCancel">Cancel</button>
       <button id="offlineApply" class="approve">Verify &amp; Commit</button>
     </div>
@@ -518,6 +552,9 @@ let AUTO_SELECTED = false;
 let LOAD_SEQ = 0;
 let ACTIVE_BLOB_REQ = 0;
 let IN_FLIGHT_APPROVAL = false;
+let IN_FLIGHT_KEY = null;
+let BANNER_KEY = null;
+let SSE_DISCONNECTED = false;
 let LAST_GRAPH_SIG = null;
 let LAST_DIFF_SIG = null;
 let CONFIRM_GATE_KEY = null;
@@ -591,11 +628,16 @@ const makeBadge = (text, extra) => el('span', { cls: 'badge' + (extra ? ' ' + ex
 const makeRoleBadge = (role) => makeBadge(String(role || 'unknown'), `role-${roleKey(role)}`);
 const errMsg = (e) => (e && e.message ? e.message : String(e));
 
-function showBanner(msg) {
+function showBanner(msg, key = 'general') {
+  BANNER_KEY = key;
   $('uiBannerText').textContent = msg;
   $('uiBanner').classList.remove('hidden');
 }
-const hideBanner = () => $('uiBanner').classList.add('hidden');
+function hideBanner(key) {
+  if (key && BANNER_KEY !== key) return;
+  BANNER_KEY = null;
+  $('uiBanner').classList.add('hidden');
+}
 
 function copyText(text, triggerEl, okLabel) {
   if (!text) return;
@@ -622,8 +664,9 @@ function fallbackCopy(text, onDone) {
   document.body.appendChild(ta);
   ta.select();
   try {
-    document.execCommand('copy');
-    if (onDone) onDone();
+    const ok = document.execCommand('copy');
+    if (ok) { if (onDone) onDone(); }
+    else { showBanner('Clipboard copy unavailable in this browser context.', 'clipboard'); }
   } catch (_) {
     showBanner('Clipboard copy unavailable in this browser context.');
   }
@@ -665,16 +708,17 @@ async function load(forceRender = false) {
   try {
     r = await fetch('/api/graph');
   } catch (e) {
-    showBanner('Connection lost while fetching graph: ' + errMsg(e));
+    showBanner('Connection lost while fetching graph: ' + errMsg(e), 'graph-load');
     return;
   }
   if (my !== LOAD_SEQ) return;
   const parsed = await parseJsonSafe(r);
   if (my !== LOAD_SEQ) return;
   if (!r.ok) {
-    showBanner(parsed.error || `Failed to load graph (HTTP ${r.status})`);
+    showBanner(parsed.error || `Failed to load graph (HTTP ${r.status})`, 'graph-load');
     return;
   }
+  hideBanner('graph-load');
   const sig = graphSignature(parsed);
   const changed = forceRender || sig !== LAST_GRAPH_SIG;
   DATA = parsed;
@@ -698,11 +742,21 @@ async function load(forceRender = false) {
   refreshSelectedInspector();
   if (ACTIVE_TAB === 'diff') renderDiff(false);
 
+  if (CONFIRM_GATE_KEY) {
+    const [cScope] = CONFIRM_GATE_KEY.split(':');
+    if (!(DATA.gates || []).some(g => g.scope === cScope && g.status === 'pending')) CONFIRM_GATE_KEY = null;
+  }
   if (PENDING_DECISION) {
     const stillPending = (DATA.gates || []).some(g => g.scope === PENDING_DECISION.scope && g.status === 'pending');
     if (!stillPending) {
-      if (isModalOpen('passModal')) $('passError').textContent = 'Note: this gate is no longer pending.';
-      if (isModalOpen('offlineModal')) $('offlineError').textContent = 'Note: this gate is no longer pending.';
+      if (isModalOpen('passModal')) {
+        $('passError').textContent = 'This gate is no longer pending. Cancel to close.';
+        $('passConfirm').disabled = true;
+      }
+      if (isModalOpen('offlineModal')) {
+        $('offlineError').textContent = 'This gate is no longer pending. Cancel to close.';
+        $('offlineApply').disabled = true;
+      }
     }
   }
 }
@@ -737,8 +791,20 @@ function gateStatusMap() {
   return m;
 }
 
-const OP_ACCENT = { submit: '#334e68', register: '#4a5568', deliver: '#1f6f5f' };
-const STATUS_ACCENT = { pending: '#a85d00', approved: '#1e6b43', rejected: '#a62c2b' };
+const cssVar = (name, fallback) => {
+  const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  return v || fallback;
+};
+const OP_ACCENT = {
+  submit: cssVar('--accent-submit', '#334e68'),
+  register: cssVar('--accent-register', '#4a5568'),
+  deliver: cssVar('--accent-deliver', '#1f6f5f')
+};
+const STATUS_ACCENT = {
+  pending: cssVar('--accent-pending', '#a85d00'),
+  approved: cssVar('--accent-approved', '#1e6b43'),
+  rejected: cssVar('--accent-rejected', '#a62c2b')
+};
 
 function nodeAccent(n, gMap) {
   const gs = gMap.get(n.seq) || (n.body && n.body.meta && n.body.meta.gate_decision);
@@ -796,6 +862,9 @@ function applyDagZoom(z) {
   svg.setAttribute('height', String(Math.round(DAG_BASE_H * DAG_ZOOM)));
   const zr = $('dagZoomReset');
   if (zr) zr.textContent = `${Math.round(DAG_ZOOM * 100)}%`;
+  const zOut = $('dagZoomOut'), zIn = $('dagZoomIn');
+  if (zOut) zOut.disabled = DAG_ZOOM <= 0.25 + 1e-6;
+  if (zIn) zIn.disabled = DAG_ZOOM >= 2.0 - 1e-6;
 }
 
 function fitDagZoom() {
@@ -815,7 +884,7 @@ function renderDagSvg(hlInfo, scrollToSelected) {
     DAG_BASE_W = 440; DAG_BASE_H = 160;
     svg.setAttribute('viewBox', '0 0 440 160');
     applyDagZoom(1);
-    const empty = svgEl('text', { x: 220, y: 84, 'text-anchor': 'middle', fill: '#57574f', style: 'font-family:var(--sans);font-size:12px' });
+    const empty = svgEl('text', { x: 220, y: 80, 'text-anchor': 'middle', 'dominant-baseline': 'middle', fill: cssVar('--text-muted', '#57574f'), style: 'font-family:var(--sans);font-size:12px' });
     empty.textContent = DATA ? 'No records yet' : 'Loading graph…';
     svg.appendChild(empty);
     return;
@@ -826,7 +895,7 @@ function renderDagSvg(hlInfo, scrollToSelected) {
     DAG_BASE_W = 440; DAG_BASE_H = 160;
     svg.setAttribute('viewBox', '0 0 440 160');
     applyDagZoom(1);
-    const empty = svgEl('text', { x: 220, y: 84, 'text-anchor': 'middle', fill: '#57574f', style: 'font-family:var(--sans);font-size:12px' });
+    const empty = svgEl('text', { x: 220, y: 80, 'text-anchor': 'middle', 'dominant-baseline': 'middle', fill: cssVar('--text-muted', '#57574f'), style: 'font-family:var(--sans);font-size:12px' });
     empty.textContent = 'All records are hidden logs';
     svg.appendChild(empty);
     return;
@@ -850,20 +919,28 @@ function renderDagSvg(hlInfo, scrollToSelected) {
     cols.get(d).push(n);
   }
 
-  const nodeW = 172, nodeH = 44, colGap = 30, rowGap = 14, padX = 20, padY = 34;
+  let hasSkipArc = false;
+  for (const n of sorted) {
+    const td = depth.get(n.seq) || 0;
+    for (const r of n.refs || []) {
+      if (depth.has(r) && td - depth.get(r) > 1) { hasSkipArc = true; break; }
+    }
+    if (hasSkipArc) break;
+  }
+  const nodeW = 172, nodeH = 44, colGap = 30, rowGap = 14, padX = 20, padY = hasSkipArc ? 34 : 20;
   const maxDepth = Math.max(0, ...cols.keys());
   let maxRows = 1;
   for (const list of cols.values()) maxRows = Math.max(maxRows, list.length);
 
   const width = Math.max(440, padX * 2 + (maxDepth + 1) * nodeW + maxDepth * colGap);
-  const height = Math.max(200, padY * 2 + maxRows * nodeH + (maxRows - 1) * rowGap);
+  const height = Math.max(120, padY * 2 + maxRows * nodeH + (maxRows - 1) * rowGap);
   DAG_BASE_W = width;
   DAG_BASE_H = height;
   svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
   applyDagZoom(DAG_ZOOM);
 
   const defs = svgEl('defs');
-  for (const [id, color] of [['arrow-def', '#7b7b72'], ['arrow-in', '#1d5bbf'], ['arrow-out', '#a85d00']]) {
+  for (const [id, color] of [['arrow-def', cssVar('--edge', '#7b7b72')], ['arrow-in', cssVar('--accent-in', '#1d5bbf')], ['arrow-out', cssVar('--accent-out', '#6b5280')]]) {
     const mk = svgEl('marker', { id, viewBox: '0 0 10 10', refX: 10, refY: 5, markerWidth: 5.5, markerHeight: 5.5, orient: 'auto-start-reverse' });
     mk.appendChild(svgEl('path', { d: 'M 0 1 L 10 5 L 0 9 z', fill: color }));
     defs.appendChild(mk);
@@ -988,8 +1065,13 @@ function renderDagSvg(hlInfo, scrollToSelected) {
     tg.appendChild(t1);
     if (gs) {
       const gt = svgEl('text', { x: nodeW - 8, y: 17, 'text-anchor': 'end', class: 'gate-tag', fill: accent });
-      gt.textContent = gs === 'pending' ? 'GATE' : gs.toUpperCase();
+      gt.textContent = gs === 'pending' ? 'gate' : gs;
       tg.appendChild(gt);
+      if (abTag) {
+        const at = svgEl('text', { x: nodeW - 8, y: 33, 'text-anchor': 'end', class: 'ab-tag' });
+        at.textContent = abTag;
+        tg.appendChild(at);
+      }
     } else if (abTag) {
       const at = svgEl('text', { x: nodeW - 8, y: 17, 'text-anchor': 'end', class: 'ab-tag' });
       at.textContent = abTag;
@@ -1037,6 +1119,9 @@ function renderDagSvg(hlInfo, scrollToSelected) {
 function renderDagLineageHighlight() {
   const focusSeq = HOVER_SEQ !== null ? HOVER_SEQ : SELECTED_SEQ;
   const hl = computeAncestorsAndDescendants(focusSeq);
+  const gMap = gateStatusMap();
+  const gatesOnlyMode = LIST_FILTER === 'gates';
+  const allBySeq = new Map(((DATA && DATA.nodes) || []).map(x => [x.seq, x]));
   for (const g of document.querySelectorAll('#dagNodes .dag-node')) {
     const seq = Number(g.getAttribute('data-seq'));
     g.classList.remove('sel', 'hl-in', 'hl-out', 'dim');
@@ -1045,6 +1130,9 @@ function renderDagLineageHighlight() {
       else if (hl.incoming.has(seq)) g.classList.add('hl-in');
       else if (hl.outgoing.has(seq)) g.classList.add('hl-out');
       else g.classList.add('dim');
+    } else if (gatesOnlyMode) {
+      const node = allBySeq.get(seq);
+      if (!node || !isGateNode(node, gMap)) g.classList.add('dim');
     }
   }
   const edgeLayer = $('dagEdges');
@@ -1059,6 +1147,9 @@ function renderDagLineageHighlight() {
       if (t === focusSeq || (hl.incoming.has(t) && hl.incoming.has(r))) { p.classList.add('in'); p.setAttribute('marker-end', 'url(#arrow-in)'); hi.push(p); }
       else if (r === focusSeq || (hl.outgoing.has(r) && hl.outgoing.has(t))) { p.classList.add('out'); p.setAttribute('marker-end', 'url(#arrow-out)'); hi.push(p); }
       else p.classList.add('dim');
+    } else if (gatesOnlyMode) {
+      const srcN = allBySeq.get(r), dstN = allBySeq.get(t);
+      if (!(srcN && isGateNode(srcN, gMap)) && !(dstN && isGateNode(dstN, gMap))) p.classList.add('dim');
     }
   }
   for (const p of hi) edgeLayer.appendChild(p);
@@ -1189,7 +1280,6 @@ function showInspector(n, preservePreview = false) {
   );
   $('inspectorActions').replaceChildren(
     abButton('Set A', 'A', n.seq, DIFF_A === n.seq, false),
-    ' ',
     abButton('Set B', 'B', n.seq, DIFF_B === n.seq, false)
   );
 
@@ -1218,46 +1308,48 @@ function showInspector(n, preservePreview = false) {
     }
   }
 
-  meta.appendChild(el('div', { cls: 'insp-sep', text: 'Lineage & envelope', style: { gridColumn: '1 / -1' } }));
+  const lineageBox = $('inspectorLineage');
+  lineageBox.replaceChildren();
+  lineageBox.appendChild(el('div', { cls: 'insp-sep', text: 'Lineage & envelope' }));
+  const linGrid = el('div', { cls: 'kv-grid' });
   const refs = n.refs || [];
-  if (refs.length) appendKv(meta, 'refs', el('div', null, ...refs.map(r => refChip(r))), false);
-  else appendKv(meta, 'refs', 'none (root)', true);
+  if (refs.length) appendKv(linGrid, 'refs', el('div', null, ...refs.map(r => refChip(r))), false);
+  else appendKv(linGrid, 'refs', 'none (root)', true);
 
   const children = (DATA && DATA.nodes || []).filter(x => (x.refs || []).includes(n.seq)).map(x => x.seq);
-  if (children.length) appendKv(meta, 'children', el('div', null, ...children.map(c => refChip(c, 'out'))), false);
+  if (children.length) appendKv(linGrid, 'children', el('div', null, ...children.map(c => refChip(c, 'out'))), false);
 
   const scopeVal = n.scope ?? (n.body && n.body.scope);
-  if (scopeVal) appendKv(meta, 'scope', copyHashSpan(scopeVal), true);
-  if (n.body_hash) appendKv(meta, 'body_hash', copyHashSpan(n.body_hash), true);
-  if (item && item.hash) appendKv(meta, 'item_hash', copyHashSpan(item.hash, item.external ? ' (external)' : ''), true);
+  if (scopeVal) appendKv(linGrid, 'scope', copyHashSpan(scopeVal), true);
+  if (n.body_hash) appendKv(linGrid, 'body_hash', copyHashSpan(n.body_hash), true);
+  if (item && item.hash) appendKv(linGrid, 'item_hash', copyHashSpan(item.hash, item.external ? ' (external)' : ''), true);
+  lineageBox.appendChild(linGrid);
 
   const serialized = JSON.stringify(n, null, 2);
   const detailEl = $('detail');
   if (detailEl.textContent !== serialized) detailEl.textContent = serialized;
 
   const pv = $('blobPreview');
-  const rawBar = $('rawBodyPreviewBar');
   if (preservePreview && pv.dataset.seq === String(n.seq)) return;
   if (ACTIVE_BLOB_URL) { URL.revokeObjectURL(ACTIVE_BLOB_URL); ACTIVE_BLOB_URL = null; }
   pv.dataset.seq = String(n.seq);
   pv.replaceChildren();
-  rawBar.replaceChildren();
-  rawBar.classList.add('hidden');
 
   const hasArtifactBlob = Boolean(item && item.hash && !item.external);
   const makePreviewBtn = (label, hash) => el('button', {
-    cls: 'mini', text: label, title: label, on: { click: () => loadBlobPreview(hash) }
+    cls: 'btn-secondary', text: label, title: label, on: { click: () => loadBlobPreview(hash) }
   });
+  const btns = [];
   if (hasArtifactBlob) {
-    pv.appendChild(el('div', { cls: 'blob-bar' }, makePreviewBtn(`Preview ${item.name || shortId(item.hash, 8, 4)}`, item.hash)));
-    if (n.body_hash) {
-      rawBar.classList.remove('hidden');
-      rawBar.appendChild(makePreviewBtn(`Preview raw record body (${n.body_hash.slice(0, 10)}…)`, n.body_hash));
-    }
+    btns.push(makePreviewBtn(`Preview ${item.name || shortId(item.hash, 8, 4)}`, item.hash));
+    if (n.body_hash) btns.push(makePreviewBtn(`Preview raw record (${n.body_hash.slice(0, 8)}…)`, n.body_hash));
   } else if (n.body_hash) {
-    pv.appendChild(el('div', { cls: 'blob-bar' }, makePreviewBtn(`Preview record body (${n.body_hash.slice(0, 10)}…)`, n.body_hash)));
+    btns.push(makePreviewBtn(`Preview record body (${n.body_hash.slice(0, 8)}…)`, n.body_hash));
   }
-  if (hasArtifactBlob || n.body_hash) pv.appendChild(el('div', { id: 'blobPreviewBox' }));
+  if (btns.length) {
+    pv.appendChild(el('div', { cls: 'blob-bar' }, ...btns));
+    pv.appendChild(el('div', { id: 'blobPreviewBox' }));
+  }
 }
 
 async function loadBlobPreview(hash) {
@@ -1297,56 +1389,65 @@ async function loadBlobPreview(hash) {
   const origSize = r.headers.get('x-ddp-original-size');
   if (!r.ok) {
     let msg = '';
-    if (r.status === 413) {
+    try {
       const parsed = await parseJsonSafe(r);
-      msg = parsed.error || 'Blob exceeds preview size limit.';
-    } else {
-      msg = await r.text();
+      msg = parsed.error || (r.status === 413 ? 'Blob exceeds preview size limit.' : `HTTP ${r.status}`);
+    } catch (e) {
+      msg = `HTTP ${r.status}: ${errMsg(e)}`;
     }
     if (my !== ACTIVE_BLOB_REQ) return;
-    wrap.appendChild(el('pre', { text: msg }));
+    wrap.appendChild(el('div', { cls: 'preview-err', text: msg }));
     return;
   }
   if (truncated) {
     wrap.appendChild(el('div', { cls: 'trunc-warn', text: `Preview truncated at 2 MiB (original size: ${origSize || 'unknown'} bytes).` }));
   }
-  if (ctype.startsWith('image/')) {
-    const blob = await r.blob();
-    if (my !== ACTIVE_BLOB_REQ) return;
-    ACTIVE_BLOB_URL = URL.createObjectURL(blob);
-    wrap.appendChild(el('img', { attrs: { src: ACTIVE_BLOB_URL, alt: `Blob preview ${hash.slice(0, 12)}` } }));
-  } else if (ctype.startsWith('application/json') || ctype.startsWith('text/')) {
-    const txt = await r.text();
-    if (my !== ACTIVE_BLOB_REQ) return;
-    const copyBtn = el('button', { cls: 'mini', text: 'Copy', attrs: { 'aria-label': 'Copy preview text' } });
-    copyBtn.addEventListener('click', () => copyText(txt, copyBtn, 'Copied!'));
-    actions.insertBefore(copyBtn, dlLink);
-
-    const parsedTable = tryParsePreviewTable(txt, ctype);
-    const preEl = el('pre', { text: txt });
-    if (parsedTable) {
-      const tblWrap = buildPreviewTable(parsedTable);
-      tblWrap.classList.add('hidden');
-      const modeBtn = el('button', { cls: 'mini', text: 'Table', attrs: { 'aria-label': 'Toggle table view' } });
-      let showTbl = false;
-      modeBtn.addEventListener('click', () => {
-        showTbl = !showTbl;
-        preEl.classList.toggle('hidden', showTbl);
-        tblWrap.classList.toggle('hidden', !showTbl);
-        modeBtn.classList.toggle('active', showTbl);
-        modeBtn.textContent = showTbl ? 'Raw' : 'Table';
+  try {
+    if (ctype.startsWith('image/')) {
+      const blob = await r.blob();
+      if (my !== ACTIVE_BLOB_REQ) return;
+      ACTIVE_BLOB_URL = URL.createObjectURL(blob);
+      const img = el('img', { attrs: { src: ACTIVE_BLOB_URL, alt: `Blob preview ${hash.slice(0, 12)}` } });
+      img.addEventListener('error', () => {
+        if (my !== ACTIVE_BLOB_REQ) return;
+        img.replaceWith(el('div', { cls: 'preview-err', text: 'Failed to decode image preview. Use Download to inspect.' }));
       });
-      actions.insertBefore(modeBtn, copyBtn);
-      wrap.appendChild(preEl);
-      wrap.appendChild(tblWrap);
+      wrap.appendChild(img);
+    } else if (ctype.startsWith('application/json') || ctype.startsWith('text/')) {
+      const txt = await r.text();
+      if (my !== ACTIVE_BLOB_REQ) return;
+      const copyBtn = el('button', { cls: 'mini', text: 'Copy', attrs: { 'aria-label': 'Copy preview text' } });
+      copyBtn.addEventListener('click', () => copyText(txt, copyBtn, 'Copied!'));
+      actions.insertBefore(copyBtn, dlLink);
+
+      const parsedTable = tryParsePreviewTable(txt, ctype);
+      const preEl = el('pre', { text: txt });
+      if (parsedTable) {
+        const tblWrap = buildPreviewTable(parsedTable);
+        tblWrap.classList.add('hidden');
+        const modeBtn = el('button', { cls: 'mini', text: 'Table', attrs: { 'aria-label': 'Toggle table view' } });
+        let showTbl = false;
+        modeBtn.addEventListener('click', () => {
+          showTbl = !showTbl;
+          preEl.classList.toggle('hidden', showTbl);
+          tblWrap.classList.toggle('hidden', !showTbl);
+          modeBtn.classList.toggle('active', showTbl);
+          modeBtn.textContent = showTbl ? 'Raw' : 'Table';
+        });
+        actions.insertBefore(modeBtn, copyBtn);
+        wrap.appendChild(preEl);
+        wrap.appendChild(tblWrap);
+      } else {
+        wrap.appendChild(preEl);
+      }
     } else {
-      wrap.appendChild(preEl);
+      const lenHdr = r.headers.get('content-length');
+      const sizeText = lenHdr !== null ? `${lenHdr} bytes` : 'unknown size';
+      wrap.appendChild(el('pre', { text: `Binary blob (${ctype || 'application/octet-stream'}, ${sizeText}) — preview disabled.` }));
     }
-  } else {
-    const lenHdr = r.headers.get('content-length');
-    const sizeText = lenHdr !== null ? `${lenHdr} bytes` : `${(await r.arrayBuffer()).byteLength} bytes`;
+  } catch (e) {
     if (my !== ACTIVE_BLOB_REQ) return;
-    wrap.appendChild(el('pre', { text: `Binary blob (${ctype || 'application/octet-stream'}, ${sizeText}) — preview disabled.` }));
+    wrap.appendChild(el('div', { cls: 'preview-err', text: 'Failed to read blob preview: ' + errMsg(e) }));
   }
 }
 
@@ -1458,7 +1559,7 @@ function renderDiff(force = true) {
 
   const visible = DIFF_CHANGES_ONLY ? rows.filter(r => r.st !== 'same') : rows;
   const changedCount = rows.filter(r => r.st !== 'same').length;
-  sum.textContent = `Comparing #${a.seq} (${a.op}) vs #${b.seq} (${b.op}) — ${changedCount}/${rows.length} fields differ`;
+  sum.textContent = `Comparing #${a.seq} (${a.op}) vs #${b.seq} (${b.op})${a.seq === b.seq ? ' (same record)' : ''} — ${changedCount}/${rows.length} fields differ`;
 
   content.replaceChildren(el('table', { cls: 'diff' },
     el('thead', null, el('tr', null, ...['Field', `Node A (#${a.seq})`, `Node B (#${b.seq})`, 'Status'].map(h => el('th', { text: h })))),
@@ -1520,12 +1621,14 @@ function render(scrollToSelected = false) {
     onActivate(info, () => selectNode(g.seq));
 
     const gateBtn = (decision, cls, label, confirmLabel) => {
-      const confirming = CONFIRM_GATE_KEY === `${g.scope}:${decision}`;
+      const key = `${g.scope}:${decision}`;
+      const confirming = CONFIRM_GATE_KEY === key;
+      const submitting = IN_FLIGHT_APPROVAL && IN_FLIGHT_KEY === key;
       const gateNode = ((DATA && DATA.nodes) || []).find(x => x.seq === g.seq);
       const refCount = gateNode ? (gateNode.refs || []).length : 0;
       const b = el('button', {
         cls: cls + (confirming ? ' confirming' : ''),
-        text: confirming ? `${confirmLabel} (#${g.seq} · ${refCount} refs)` : label,
+        text: submitting ? 'Submitting…' : confirming ? `${confirmLabel} (#${g.seq} · ${refCount} refs)` : label,
         title: confirming ? `Click again to sign ${g.scope ? shortId(g.scope, 8, 4) : ''} or press Esc to cancel` : '',
         attrs: { 'data-focus-key': `gate:${g.seq}:${decision}` },
         disabled: IN_FLIGHT_APPROVAL
@@ -1547,8 +1650,8 @@ function render(scrollToSelected = false) {
   const hasLogs = allNodes.some(isLogNode);
   const nodesList = visibleNodesList(gMap);
   $('nodeCountLabel').textContent = nodesList.length !== allNodes.length
-    ? `${nodesList.length}/${allNodes.length}`
-    : `${allNodes.length}`;
+    ? `${nodesList.length}/${allNodes.length} records`
+    : `${allNodes.length} records`;
   const hideBtn = $('btnHideLogs');
   hideBtn.classList.toggle('hidden', LIST_COLLAPSED || (!hasLogs && !HIDE_LOGS));
   hideBtn.classList.toggle('active', HIDE_LOGS);
@@ -1566,36 +1669,48 @@ function render(scrollToSelected = false) {
   const showRowAB = ACTIVE_TAB === 'diff';
   const nEl = $('nodes');
   const prevScrollTop = nEl.scrollTop;
-  nEl.replaceChildren(...nodesList.map(n => {
-    let cls = 'node';
-    if (SELECTED_SEQ === n.seq) cls += ' sel';
-    else if (hlInfo.incoming.has(n.seq)) cls += ' hl';
-    else if (hlInfo.outgoing.has(n.seq)) cls += ' hl-out';
-    if (isLogNode(n)) cls += ' is-log';
-    const gs = gMap.get(n.seq);
-    const lbl = nodeLabel(n);
-    const d = el('div', {
-      cls,
-      style: { '--node-accent': nodeAccent(n, gMap) },
-      attrs: { id: `node-opt-${n.seq}`, tabindex: '0', role: 'option', 'aria-selected': String(SELECTED_SEQ === n.seq), 'data-focus-key': `node:${n.seq}` }
-    },
-      el('div', { cls: 'node-row' },
-        el('div', { cls: 'node-main' },
-          el('span', { cls: 'node-seq', text: `#${n.seq}` }),
-          el('span', { cls: 'node-op', text: String(n.op || '') }),
-          gs ? makeBadge(gs, `gate-${gs}`) : null,
-          el('span', { cls: 'node-lbl', text: lbl, title: lbl }),
-          makeRoleBadge(n.writer_role)
-        ),
-        showRowAB ? el('div', { cls: 'node-actions' },
-          abButton('A', 'A', n.seq, DIFF_A === n.seq, true),
-          abButton('B', 'B', n.seq, DIFF_B === n.seq, true)
-        ) : null
-      )
+  if (!nodesList.length) {
+    const hasFilter = LIST_FILTER !== 'all' || HIDE_LOGS;
+    const hint = el('div', { cls: 'empty-hint' },
+      el('div', { text: hasFilter ? 'No records match the current filter.' : 'No records yet.', style: { marginBottom: hasFilter ? '8px' : '0' } }),
+      hasFilter ? el('button', {
+        cls: 'btn-secondary', text: 'Reset filters',
+        on: { click: () => { LIST_FILTER = 'all'; HIDE_LOGS = false; render(false); } }
+      }) : null
     );
-    onActivate(d, () => selectNode(n.seq));
-    return d;
-  }));
+    nEl.replaceChildren(hint);
+  } else {
+    nEl.replaceChildren(...nodesList.map(n => {
+      let cls = 'node';
+      if (SELECTED_SEQ === n.seq) cls += ' sel';
+      else if (hlInfo.incoming.has(n.seq)) cls += ' hl';
+      else if (hlInfo.outgoing.has(n.seq)) cls += ' hl-out';
+      if (isLogNode(n)) cls += ' is-log';
+      const gs = gMap.get(n.seq);
+      const lbl = nodeLabel(n);
+      const d = el('div', {
+        cls,
+        style: { '--node-accent': nodeAccent(n, gMap) },
+        attrs: { id: `node-opt-${n.seq}`, tabindex: '0', role: 'option', 'aria-selected': String(SELECTED_SEQ === n.seq), 'data-focus-key': `node:${n.seq}` }
+      },
+        el('div', { cls: 'node-row' },
+          el('div', { cls: 'node-main' },
+            el('span', { cls: 'node-seq', text: `#${n.seq}` }),
+            el('span', { cls: 'node-op', text: String(n.op || '') }),
+            el('span', { cls: 'node-lbl', text: lbl, title: lbl }),
+            gs ? makeBadge(gs, `gate-${gs}`) : null,
+            makeRoleBadge(n.writer_role)
+          ),
+          showRowAB ? el('div', { cls: 'node-actions' },
+            abButton('A', 'A', n.seq, DIFF_A === n.seq, true),
+            abButton('B', 'B', n.seq, DIFF_B === n.seq, true)
+          ) : null
+        )
+      );
+      onActivate(d, () => selectNode(n.seq));
+      return d;
+    }));
+  }
   if (SELECTED_SEQ !== null && nodesList.some(x => x.seq === SELECTED_SEQ)) nEl.setAttribute('aria-activedescendant', `node-opt-${SELECTED_SEQ}`);
   else nEl.removeAttribute('aria-activedescendant');
   if (!scrollToSelected) nEl.scrollTop = prevScrollTop;
@@ -1632,23 +1747,31 @@ function openPassModal(scope, decision, errText) {
   $('passError').textContent = errText || '';
   const inp = $('passInput');
   inp.value = '';
+  $('passConfirm').disabled = false;
+  $('passConfirm').textContent = 'Sign & Submit';
   $('passModal').classList.remove('hidden');
   inp.focus();
 }
 
-function closePassModal() {
+function closePassModal(force = false) {
+  if (IN_FLIGHT_APPROVAL && !force) return;
   PENDING_DECISION = null;
   $('passInput').value = '';
   $('passError').textContent = '';
+  $('passConfirm').disabled = false;
+  $('passConfirm').textContent = 'Sign & Submit';
   $('passModal').classList.add('hidden');
   restoreModalTrigger();
 }
 
-function closeOfflineModal() {
+function closeOfflineModal(force = false) {
+  if (IN_FLIGHT_APPROVAL && !force) return;
   PENDING_DECISION = null;
   $('offlineError').textContent = '';
   $('offlineReqJson').value = '';
   $('offlineSignedJson').value = '';
+  $('offlineApply').disabled = false;
+  $('offlineApply').textContent = 'Verify & Commit';
   $('offlineModal').classList.add('hidden');
   restoreModalTrigger();
 }
@@ -1689,11 +1812,20 @@ async function submitOfflineSigned() {
   applyBtn.textContent = 'Verifying…';
   try {
     const res = await postJson('/api/approve/apply-sig', parsed);
-    if (!res.ok) { $('offlineError').textContent = res.data.error || 'Failed to apply signature'; return; }
-    closeOfflineModal();
+    if (!res.ok) {
+      const msg = res.data.error || 'Failed to apply signature';
+      if (isModalOpen('offlineModal')) $('offlineError').textContent = msg;
+      else showBanner(msg, 'approval');
+      return;
+    }
+    const sr = $('srStatus');
+    if (sr) sr.textContent = 'Signed approval committed.';
+    closeOfflineModal(true);
     load(true);
   } catch (e) {
-    $('offlineError').textContent = 'Network error: ' + errMsg(e);
+    const msg = 'Network error: ' + errMsg(e);
+    if (isModalOpen('offlineModal')) $('offlineError').textContent = msg;
+    else showBanner(msg, 'approval');
   } finally {
     IN_FLIGHT_APPROVAL = false;
     applyBtn.disabled = false;
@@ -1713,8 +1845,10 @@ async function decide(scope, decision, passphrase, btnEl) {
   const bodyObj = passphrase !== undefined ? { scope, decision, passphrase } : { scope, decision };
   const confirmBtn = $('passConfirm');
   IN_FLIGHT_APPROVAL = true;
+  IN_FLIGHT_KEY = `${scope}:${decision}`;
   confirmBtn.disabled = true;
-  if (btnEl) { btnEl.disabled = true; btnEl.textContent = 'Submitting…'; }
+  confirmBtn.textContent = 'Submitting…';
+  render(false);
   try {
     const res = await postJson('/api/approve', bodyObj);
     if (!res.ok) {
@@ -1725,13 +1859,17 @@ async function decide(scope, decision, passphrase, btnEl) {
       reportDecisionError(res.data.error || 'Approval failed');
       return;
     }
-    closePassModal();
+    const sr = $('srStatus');
+    if (sr) sr.textContent = `Gate marked as ${decision}.`;
+    closePassModal(true);
     load(true);
   } catch (e) {
     reportDecisionError('Network error submitting decision: ' + errMsg(e));
   } finally {
     IN_FLIGHT_APPROVAL = false;
+    IN_FLIGHT_KEY = null;
     confirmBtn.disabled = false;
+    confirmBtn.textContent = 'Sign & Submit';
     render(false);
   }
 }
@@ -1740,7 +1878,7 @@ $('uiBannerClose').addEventListener('click', hideBanner);
 $('uiBannerRetry').addEventListener('click', () => { hideBanner(); load(true); });
 $('dagZoomOut').addEventListener('click', () => applyDagZoom(DAG_ZOOM / 1.25));
 $('dagZoomIn').addEventListener('click', () => applyDagZoom(DAG_ZOOM * 1.25));
-$('dagZoomReset').addEventListener('click', () => applyDagZoom(1));
+$('dagZoomReset').addEventListener('click', () => { applyDagZoom(1); const w = $('dagWrap'); if (w) { w.scrollLeft = 0; w.scrollTop = 0; } });
 $('dagFit').addEventListener('click', fitDagZoom);
 
 (function setupDagPan() {
@@ -1778,6 +1916,16 @@ $('dagFit').addEventListener('click', fitDagZoom);
 })();
 const chainBadge = $('chainIdBadge');
 onActivate(chainBadge, () => { if (DATA && DATA.chain_id) copyText(DATA.chain_id, chainBadge, 'Copied!'); });
+const wireChipJump = (id, getSeq) => {
+  const c = $(id);
+  if (!c) return;
+  c.classList.add('clickable');
+  c.setAttribute('tabindex', '0');
+  c.setAttribute('role', 'button');
+  onActivate(c, () => { const seq = getSeq(); if (seq !== null) selectNode(seq); });
+};
+wireChipJump('chipA', () => DIFF_A);
+wireChipJump('chipB', () => DIFF_B);
 $('btnHideLogs').addEventListener('click', () => { HIDE_LOGS = !HIDE_LOGS; render(false); });
 $('btnToggleList').addEventListener('click', () => { LIST_COLLAPSED = !LIST_COLLAPSED; render(false); });
 for (const b of document.querySelectorAll('[data-filter]')) {
@@ -1811,9 +1959,14 @@ offlineCmdCopyBtn.addEventListener('click', () => {
 });
 
 const submitPass = () => {
-  if (!PENDING_DECISION) return;
+  if (!PENDING_DECISION || IN_FLIGHT_APPROVAL) return;
   const inp = $('passInput');
   const pass = inp.value;
+  if (!pass) {
+    $('passError').textContent = 'Enter a passphrase first.';
+    inp.focus();
+    return;
+  }
   inp.value = '';
   decide(PENDING_DECISION.scope, PENDING_DECISION.decision, pass);
 };
@@ -1880,7 +2033,28 @@ document.addEventListener('keydown', (e) => {
 load(true);
 const es = new EventSource('/events');
 const liveDot = $('liveDot');
-es.onopen = () => { if (liveDot) { liveDot.classList.remove('off'); liveDot.title = 'Live SSE connected'; } };
-es.onerror = () => { if (liveDot) { liveDot.classList.add('off'); liveDot.title = 'Live SSE reconnecting…'; } };
+es.onopen = () => {
+  if (liveDot) {
+    liveDot.classList.remove('off');
+    liveDot.title = 'Live SSE connected';
+    liveDot.setAttribute('aria-label', 'Live SSE connected');
+  }
+  if (SSE_DISCONNECTED) {
+    SSE_DISCONNECTED = false;
+    const sr = $('srStatus');
+    if (sr) sr.textContent = 'Live connection restored.';
+    load(false);
+  }
+};
+es.onerror = () => {
+  SSE_DISCONNECTED = true;
+  if (liveDot) {
+    liveDot.classList.add('off');
+    liveDot.title = 'Live SSE reconnecting…';
+    liveDot.setAttribute('aria-label', 'Live SSE reconnecting');
+  }
+  const sr = $('srStatus');
+  if (sr) sr.textContent = 'Live connection interrupted; reconnecting.';
+};
 es.onmessage = () => load(false);
 </script><div id="srStatus" class="sr-only" role="status" aria-live="polite"></div></body></html>
