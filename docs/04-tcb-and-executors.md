@@ -91,7 +91,70 @@ v1 面向 macOS / Linux 提供零外部依赖的 **`wrapper-cow`** 后端，同�
 
 ---
 
-## 6. v2 预留扩展
+## 6. 独立 UID 签名与执行守护进程（`ddp daemon`，v0.3.0）
+
+为消除单机同 UID 下 Agent 进程直接读取 `env_<profile>.key` 或篡改 `.ddp/chain.ddp` 的同权风险，v0.3.0 引入基于 Unix Domain Socket（`DDP_DAEMON_SOCK`）的独立 UID TCB 守护进程：
+
+### 6.1 非盲签边界与双向抗抵赖握手
+- **禁止盲签 Oracle**：守护进程不暴露任意字节签名接口，仅开放 3 个受控协议动词：`ping`、`append_record`、`exec_and_attest`，并施加 16 MiB 帧长上限、10s 握手超时与 32 并发 worker 上限防 DoS。
+- **两阶段双向握手**：
+  - `append_record`：Daemon 持有 `.ddp/commit.lock` 并先校验 L2/L3，再将 `(seq, prev, body_hash, refs)` 下发给 Agent 客户端签名，回传签名后由 Daemon 验签并原子落盘；Daemon **从不持有 `agent.key`**。
+  - `exec_and_attest`：Daemon 在沙盒内以 `--exec-uid`/`--exec-gid` 降权执行命令并采集 `ExecWitness`，随后在持锁提交阶段仅请求 Agent 签发 `submit` 帧（客户端签名前强校验 `body_hash`、`op == "submit"`、`parent_scope` 与 `argv` 一致以防 confused-deputy），再由 Daemon 用 `env_<profile>.key` 签发产出 `register` 与闭合 `deliver`；Agent **从不接触 `env_<profile>.key`**。
+- **内核级鉴权**：每次连接均通过 `SO_PEERCRED`（Linux）或 `getpeereid`（macOS）提取对端真实 UID，非 `--allow-uid` 白名单一律 fail-closed 拒连。
+
+### 6.2 诚实 `tcb_claim: "isolated-uid"` 四重证明门禁
+仅当以下 4 项运行时条件**同时成立**时，`ddp doctor` 与链上 `deliver.meta.exec_witness.tcb_claim` 才上报 `"isolated-uid"`；任一项不满足即诚实降级为 `"dev-same-uid"`：
+1. 对端连接 UID 与守护进程 UID 严格不同（`peer_uid != daemon_uid`）；
+2. `.ddp/keys/env_<profile>.key` 为常规文件、属主为 `daemon_uid` 且权限位满足 `mode & 0o077 == 0`（如 `0600`/`0400`）；
+3. `.ddp/chain.ddp` 为常规文件、属主为 `daemon_uid` 且非组/全局可写（`mode & 0o022 == 0`，推荐 `0644` 读写分离，允许 Agent / `ddp ui` / `ddp verify` 直接只读）；
+4. 守护进程配置了非 TCB 的子进程降权 UID（`--exec-uid` 存在且 `exec_uid != daemon_uid`）。
+
+### 6.3 三 UID 权限矩阵与 `systemd` 部署示例
+
+| 路径 / 资源 | 属主 | 权限 | 说明 |
+| :--- | :--- | :--- | :--- |
+| `.ddp/keys/env_default.key` | `ddp-tcb:ddp-tcb` | `0600` | 仅 Daemon 可读；Agent 与子进程不可见 |
+| `.ddp/keys/agent.key` | `ddp-agent:ddp-agent` | `0600` | 仅 Agent 可读；Daemon 不可见 |
+| `.ddp/chain.ddp` | `ddp-tcb:ddp-tcb` | `0644` | Daemon 独占写；Agent / UI / `verify` 直接只读 |
+| `.ddp/blobs/` | `ddp-tcb:ddp-tcb` | `0755` / `0644` | CAS 实体文件，Daemon 写、只读客户端直读 |
+| `/run/ddp/tcb.sock` | `ddp-tcb:ddp-tcb` | `0666` | 跨 UID 连接入口，由 `SO_PEERCRED --allow-uid` 精确鉴权 |
+
+```ini
+# /etc/tmpfiles.d/ddp-daemon.conf
+d /run/ddp 0755 ddp-tcb ddp-tcb -
+```
+
+```ini
+# /etc/systemd/system/ddp-daemon.service
+[Unit]
+Description=DDP Separate-UID TCB Signer & Executor Daemon
+After=local-fs.target
+
+[Service]
+Type=simple
+User=ddp-tcb
+Group=ddp-tcb
+# 若需 --exec-uid 降权到 ddp-exec，赋予最小 CAP_SETUID/CAP_SETGID 能力
+AmbientCapabilities=CAP_SETUID CAP_SETGID
+CapabilityBoundingSet=CAP_SETUID CAP_SETGID
+ExecStart=/usr/local/bin/ddp daemon \
+  --project /srv/project \
+  --socket /run/ddp/tcb.sock \
+  --allow-uid <ddp-agent-uid> \
+  --exec-uid <ddp-exec-uid> \
+  --exec-gid <ddp-exec-gid>
+Restart=on-failure
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=multi-user.target
+```
+
+Agent 侧只需导出 `DDP_DAEMON_SOCK=/run/ddp/tcb.sock`，所有 `ddp mcp serve` 与 `ddp exec` 调用自动经由守护进程路由，未设置时保持本地直连模式零破坏。
+
+---
+
+## 7. v2 预留扩展
 
 以下强隔离与平台扩展保持在 `Execute(ExecSpec)` 接口之后，不污染 v1 核心实现：
 - **`overlayfs-ns`（Linux）**：Mount/PID/Net Namespace + OverlayFS 只读 `lowerdir` + 可选 `fanotify` 读集观测（`tcb_claim: linux-ns-upperdir-only | linux-ns-observed`）；

@@ -4,6 +4,8 @@ use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::os::unix::io::AsRawFd;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
 use std::time::Duration;
 
 use ed25519_dalek::SigningKey;
@@ -26,6 +28,8 @@ pub const DAEMON_SOCK_ENV: &str = "DDP_DAEMON_SOCK";
 /// Max IPC frame size: 16 MiB (accommodates 4 MiB inline blob hex-encoded + JSON envelope while bounding DoS).
 pub const MAX_DAEMON_FRAME_BYTES: usize = 16 * 1024 * 1024;
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
+/// Max concurrent client worker threads (bounds thread-exhaustion DoS while preventing slowloris head-of-line blocking).
+pub const MAX_DAEMON_CONCURRENT_CLIENTS: usize = 32;
 
 #[derive(Debug, Clone)]
 pub struct DaemonConfig {
@@ -259,7 +263,8 @@ pub fn serve_daemon(cfg: DaemonConfig) -> Result<()> {
     let sock_mode = if cross_uid { 0o666 } else { 0o600 };
     std::fs::set_permissions(&cfg.socket_path, std::fs::Permissions::from_mode(sock_mode))?;
 
-    let cfg = std::sync::Arc::new(cfg);
+    let cfg = Arc::new(cfg);
+    let active_workers = Arc::new(AtomicUsize::new(0));
     eprintln!(
         "ddp daemon listening on {} (daemon_uid={}, allow_uids={:?})",
         cfg.socket_path.display(),
@@ -267,11 +272,35 @@ pub fn serve_daemon(cfg: DaemonConfig) -> Result<()> {
         cfg.allow_uids
     );
 
+    struct ActiveSlotGuard(Arc<AtomicUsize>);
+    impl Drop for ActiveSlotGuard {
+        fn drop(&mut self) {
+            self.0.fetch_sub(1, Ordering::AcqRel);
+        }
+    }
+
     for incoming in listener.incoming() {
         match incoming {
-            Ok(stream) => {
-                let cfg_clone = std::sync::Arc::clone(&cfg);
+            Ok(mut stream) => {
+                let prev = active_workers.fetch_add(1, Ordering::AcqRel);
+                if prev >= MAX_DAEMON_CONCURRENT_CLIENTS {
+                    active_workers.fetch_sub(1, Ordering::AcqRel);
+                    let _ = stream.set_write_timeout(Some(Duration::from_secs(1)));
+                    let _ = write_frame(
+                        &mut stream,
+                        &json!({
+                            "ok": false,
+                            "error": format!(
+                                "daemon busy: max concurrent connections ({MAX_DAEMON_CONCURRENT_CLIENTS}) reached"
+                            )
+                        }),
+                    );
+                    continue;
+                }
+                let guard = ActiveSlotGuard(Arc::clone(&active_workers));
+                let cfg_clone = Arc::clone(&cfg);
                 std::thread::spawn(move || {
+                    let _slot = guard;
                     let _ = handle_client(stream, &cfg_clone, d_uid);
                 });
             }

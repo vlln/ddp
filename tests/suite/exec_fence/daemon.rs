@@ -356,3 +356,159 @@ fn obs_daemon_adversarial_peercred_frame_dos_and_tcb_claim_gates() {
         ("dev-same-uid".to_string(), false)
     );
 }
+
+#[test]
+fn obs_daemon_concurrent_clients_occ_and_slowloris_isolation() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let sock = root.join(".ddp-conc.sock");
+
+    fs::write(root.join("input.txt"), "concurrent-daemon-payload\n").unwrap();
+
+    let start = Command::new(ddp_bin())
+        .current_dir(root)
+        .args(["start", "--input", "input.txt", "--instructions", "daemon-conc"])
+        .output()
+        .expect("ddp start");
+    assert!(start.status.success());
+
+    let _daemon = spawn_daemon(root, &sock, None);
+    wait_for_socket_file(&sock, Duration::from_secs(5));
+
+    // Seed #4 orient and #5 decision via MCP over daemon
+    {
+        let mut mcp = Command::new(ddp_bin())
+            .current_dir(root)
+            .env(DAEMON_SOCK_ENV, &sock)
+            .args(["mcp", "serve"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("spawn ddp mcp serve");
+        let mut mcp_in = mcp.stdin.take().unwrap();
+        let mut mcp_out = BufReader::new(mcp.stdout.take().unwrap());
+        let seed_reqs = [
+            json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"t","version":"0.1"}}}),
+            json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"ddp_register","arguments":{"scope":"#3","kind":"orient","predecessors":["#2"],"item":{"name":"orient.md","content_utf8":"seed orient"}}}}),
+            json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"ddp_register","arguments":{"scope":"#3","kind":"decision","predecessors":["#4"],"item":{"name":"decision.md","content_utf8":"seed decision"}}}}),
+        ];
+        for r in &seed_reqs {
+            writeln!(mcp_in, "{}", serde_json::to_string(r).unwrap()).unwrap();
+        }
+        mcp_in.flush().unwrap();
+        drop(mcp_in);
+        for _ in 0..3 {
+            let mut l = String::new();
+            mcp_out.read_line(&mut l).unwrap();
+        }
+        let _ = mcp.wait();
+    }
+
+    // Open 2 slowloris connections that stall mid-handshake without closing
+    let _slow1 = UnixStream::connect(&sock).expect("slow1 connect");
+    let mut slow2 = UnixStream::connect(&sock).expect("slow2 connect");
+    slow2.write_all(&[0u8, 0u8]).unwrap(); // partial 2-byte length prefix
+    slow2.flush().unwrap();
+
+    // Launch 4 concurrent legitimate clients (2 MCP append_record + 2 CLI exec_and_attest)
+    let t0 = Instant::now();
+    std::thread::scope(|s| {
+        let mut handles = Vec::new();
+        for idx in 0..2 {
+            let root_p = root.to_path_buf();
+            let sock_p = sock.clone();
+            handles.push(s.spawn(move || {
+                let mut mcp = Command::new(ddp_bin())
+                    .current_dir(&root_p)
+                    .env(DAEMON_SOCK_ENV, &sock_p)
+                    .args(["mcp", "serve"])
+                    .stdin(Stdio::piped())
+                    .stdout(Stdio::piped())
+                    .stderr(Stdio::piped())
+                    .spawn()
+                    .expect("spawn concurrent mcp");
+                let mut mcp_in = mcp.stdin.take().unwrap();
+                let mut mcp_out = BufReader::new(mcp.stdout.take().unwrap());
+                let reqs = [
+                    json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"t","version":"0.1"}}}),
+                    json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"ddp_register","arguments":{"scope":"#3","kind":"orient","predecessors":["#2"],"item":{"name":format!("conc_{idx}.md"),"content_utf8":format!("concurrent note {idx}")}}}}),
+                ];
+                for r in &reqs {
+                    writeln!(mcp_in, "{}", serde_json::to_string(r).unwrap()).unwrap();
+                }
+                mcp_in.flush().unwrap();
+                drop(mcp_in);
+                let mut l1 = String::new();
+                let mut l2 = String::new();
+                mcp_out.read_line(&mut l1).unwrap();
+                mcp_out.read_line(&mut l2).unwrap();
+                let _ = mcp.wait();
+                let resp: Value = serde_json::from_str(&l2).expect("concurrent mcp json");
+                assert!(resp.get("error").is_none(), "concurrent mcp err: {resp}");
+                assert_ne!(resp["result"]["isError"].as_bool(), Some(true), "concurrent mcp tool err: {resp}");
+            }));
+        }
+        for idx in 0..2 {
+            let root_p = root.to_path_buf();
+            let sock_p = sock.clone();
+            handles.push(s.spawn(move || {
+                let out_name = format!("conc_out_{idx}.txt");
+                let cmd_str = format!("cat input.txt > {out_name} && echo worker_{idx} >> {out_name}");
+                let out = Command::new(ddp_bin())
+                    .current_dir(&root_p)
+                    .env(DAEMON_SOCK_ENV, &sock_p)
+                    .args([
+                        "exec",
+                        "--scope",
+                        "#3",
+                        "--predecessors",
+                        "#5",
+                        "--predecessors",
+                        "#2",
+                        "--inputs",
+                        "#2:input.txt",
+                        "--outputs",
+                        &out_name,
+                        "--",
+                        "/bin/sh",
+                        "-c",
+                        &cmd_str,
+                    ])
+                    .output()
+                    .expect("concurrent ddp exec");
+                assert!(
+                    out.status.success(),
+                    "concurrent exec {idx} failed: {}",
+                    String::from_utf8_lossy(&out.stderr)
+                );
+            }));
+        }
+        for h in handles {
+            h.join().expect("worker thread panicked");
+        }
+    });
+    let elapsed = t0.elapsed();
+    // Must finish well under HANDSHAKE_TIMEOUT (10s), proving slowloris did not head-of-line block
+    assert!(
+        elapsed < Duration::from_secs(6),
+        "concurrent clients took {elapsed:?} (suspected slowloris head-of-line blocking)"
+    );
+
+    drop(_slow1);
+    drop(slow2);
+
+    // Cold verify the entire concurrently-appended chain
+    let conn = open_readonly(&chain_db_path(root)).unwrap();
+    let recs = load_all_records(&conn).unwrap();
+    // 5 seed + 2 concurrent orient + 2 concurrent execs (>= 4 records each) = >= 15 records
+    assert!(
+        recs.len() >= 15,
+        "expected >= 15 records after concurrent writes, got {}",
+        recs.len()
+    );
+    let (_state, verified_recs, mode) =
+        verify_target_path(root, None, None).expect("cold verify failed after concurrent daemon load");
+    assert_eq!(mode, VerifyMode::RuntimeDir);
+    assert_eq!(verified_recs.len(), recs.len());
+}
