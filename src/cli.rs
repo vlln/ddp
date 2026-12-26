@@ -244,6 +244,24 @@ pub(crate) enum Commands {
         #[arg(long = "dry-run")]
         dry_run: bool,
     },
+    /// [ops] Run separate-UID Unix-domain-socket TCB signer and executor daemon (SO_PEERCRED auth).
+    Daemon {
+        /// Project root directory containing .ddp/chain.ddp and .ddp/keys/env_*.key.
+        #[arg(long = "project", default_value = ".")]
+        project: PathBuf,
+        /// Unix domain socket path to bind (clients connect via DDP_DAEMON_SOCK).
+        #[arg(long = "socket")]
+        socket: PathBuf,
+        /// Authorized peer OS UID(s) permitted via SO_PEERCRED (repeatable; defaults to current UID).
+        #[arg(long = "allow-uid")]
+        allow_uid: Vec<u32>,
+        /// Optional non-TCB OS UID to drop privileges to when spawning sandboxed commands.
+        #[arg(long = "exec-uid")]
+        exec_uid: Option<u32>,
+        /// Optional OS GID paired with --exec-uid (defaults to --exec-uid).
+        #[arg(long = "exec-gid")]
+        exec_gid: Option<u32>,
+    },
 }
 
 #[derive(Subcommand)]
@@ -707,6 +725,38 @@ pub fn run_cli() -> Result<()> {
             let checker_sandbox = crate::layer3::probe_checker_sandbox_level();
             let human_key_mode = crate::ops::detect_human_key_mode(&root);
             let userns_netns_supported = crate::executor::probe_linux_netns_isolation();
+            let (daemon_info, effective_tcb_claim) = match crate::daemon::daemon_socket_from_env() {
+                Some(sock) => match crate::daemon::client_ping(&sock) {
+                    Ok(p) => (
+                        json!({
+                            "configured": true,
+                            "socket": sock.display().to_string(),
+                            "connected": true,
+                            "daemon_uid": p.daemon_uid,
+                            "peer_uid": p.peer_uid,
+                            "isolated_uid_ready": p.isolated_uid_ready,
+                            "tcb_claim": p.tcb_claim,
+                        }),
+                        p.tcb_claim,
+                    ),
+                    Err(e) => (
+                        json!({
+                            "configured": true,
+                            "socket": sock.display().to_string(),
+                            "connected": false,
+                            "error": e.to_string(),
+                        }),
+                        "dev-same-uid".to_string(),
+                    ),
+                },
+                None => (
+                    json!({
+                        "configured": false,
+                        "connected": false,
+                    }),
+                    "dev-same-uid".to_string(),
+                ),
+            };
             let report = json!({
                 "ok": ddp_ok && keys_ok && manifest_status != "drifted",
                 "ddp_dir_safe": ddp_ok,
@@ -716,10 +766,11 @@ pub fn run_cli() -> Result<()> {
                 "chain_started": chain_present,
                 "ficlone_supported": ficlone_supported,
                 "userns_netns_supported": userns_netns_supported,
+                "daemon": daemon_info,
                 "manifest_status": manifest_status,
                 "drifted_paths": drifted_paths,
                 "tcb_backend": "wrapper-cow",
-                "tcb_claim": "dev-same-uid",
+                "tcb_claim": effective_tcb_claim,
                 "sandbox": sandbox_info,
                 "checker_sandbox": checker_sandbox,
                 "host_capabilities": {
@@ -735,6 +786,26 @@ pub fn run_cli() -> Result<()> {
             let report = crate::ops::gc_orphan_blobs(&root, dry_run)?;
             println!("{}", serde_json::to_string_pretty(&report).unwrap());
             Ok(())
+        }
+        Commands::Daemon {
+            project,
+            socket,
+            allow_uid,
+            exec_uid,
+            exec_gid,
+        } => {
+            let allow_uids = if allow_uid.is_empty() {
+                vec![crate::daemon::current_uid()]
+            } else {
+                allow_uid
+            };
+            crate::daemon::serve_daemon(crate::daemon::DaemonConfig {
+                project_root: project,
+                socket_path: socket,
+                allow_uids,
+                exec_uid,
+                exec_gid,
+            })
         }
     }
 }

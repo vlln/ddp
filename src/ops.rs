@@ -11,14 +11,14 @@ use serde::Serialize;
 use serde_json::{json, Value};
 
 use crate::crypto::{
-    generate_keypair, hex_encode, load_key_file, load_pubkey_from_file, random_hex16,
-    save_key_file, sha256, Hash32, PubKey32,
+    build_sign_frame, compute_record_hash, generate_keypair, hex_encode, load_key_file,
+    load_pubkey_from_file, random_hex16, save_key_file, sha256, sign_frame, verify_sig_strict,
+    Hash32, PubKey32, Sig64,
 };
 use crate::error::{DdpError, Result};
 use crate::layer1::{
     blobs_dir_path, chain_db_path, get_head, get_meta, insert_record_in_tx, load_all_records,
-    normalize_refs, open_readonly, open_runtime_rw, read_blob_verified, sign_new_record,
-    upsert_blob_inline, upsert_blob_local, verify_layer1, CommitLock, VerifyMode,
+    normalize_refs, open_readonly, open_runtime_rw, read_blob_verified,     upsert_blob_inline, upsert_blob_local, verify_layer1, CommitLock, VerifyMode,
 };
 use crate::layer2::{
     parse_body_op, validate_and_apply_layer2_with_hook, ParsedOp, StateView,
@@ -339,6 +339,51 @@ pub fn append_record_locked(
     validate_only: bool,
     allow_reserved_idemp_prefix: bool,
 ) -> Result<(i64, Hash32, bool)> {
+    if let Some(sock) = crate::daemon::daemon_socket_from_env() {
+        return crate::daemon::client_append_record(
+            &sock,
+            sk,
+            body_val,
+            raw_refs,
+            extra_blobs,
+            validate_only,
+            allow_reserved_idemp_prefix,
+        );
+    }
+    let writer = sk.verifying_key().to_bytes();
+    let refs_norm = normalize_refs(raw_refs.clone())?;
+    append_record_with_signer(
+        project_root,
+        writer,
+        body_val,
+        raw_refs,
+        extra_blobs,
+        validate_only,
+        allow_reserved_idemp_prefix,
+        |_next_seq, prev, body_bytes| {
+            let bh = sha256(body_bytes);
+            let frame = build_sign_frame(prev, &writer, &bh, &refs_norm)?;
+            Ok(sign_frame(sk, &frame))
+        },
+    )
+}
+
+/// Core single-record commit path shared by direct local mode and `ddp daemon` (zero duplication).
+/// `sign_fn(next_seq, prev_hash, body_bytes)` returns the Ed25519 signature over `SignFrame`
+/// without exposing the writer's private key to the daemon.
+pub(crate) fn append_record_with_signer<F>(
+    project_root: &Path,
+    writer: PubKey32,
+    body_val: &Value,
+    raw_refs: Vec<Hash32>,
+    extra_blobs: Vec<ExtraBlob>,
+    validate_only: bool,
+    allow_reserved_idemp_prefix: bool,
+    sign_fn: F,
+) -> Result<(i64, Hash32, bool)>
+where
+    F: FnOnce(i64, &Hash32, &[u8]) -> Result<Sig64>,
+{
     verify_ddp_dir_no_symlinks(project_root)?;
     let refs = normalize_refs(raw_refs)?;
     let body_bytes = serde_json::to_vec(body_val)
@@ -368,8 +413,6 @@ pub fn append_record_locked(
 
     let (pre_state, pre_head, chain_id) =
         take_or_load_runtime_state(&conn, project_root, &blobs_dir, &reg)?;
-
-    let writer = sk.verifying_key().to_bytes();
 
     // Check idempotency BEFORE status == "open" (Spec 02 §2)
     let idemp_info = match &parsed_op {
@@ -408,7 +451,19 @@ pub fn append_record_locked(
         None => (1, [0u8; 32]),
         Some((s, h)) => (s + 1, h),
     };
-    let rec = sign_new_record(next_seq, prev_hash, sk, body_hash, refs)?;
+    let sig = sign_fn(next_seq, &prev_hash, &body_bytes)?;
+    let frame = build_sign_frame(&prev_hash, &writer, &body_hash, &refs)?;
+    verify_sig_strict(&writer, &frame, &sig)?;
+    let record_hash = compute_record_hash(&frame, &sig);
+    let rec = crate::layer1::RecordRow {
+        seq: next_seq,
+        record_hash,
+        prev: prev_hash,
+        writer,
+        body: body_hash,
+        refs,
+        sig,
+    };
 
     // Use a transaction so extra_blobs are visible during validation, and roll back if validate_only
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;

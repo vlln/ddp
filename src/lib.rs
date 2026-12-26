@@ -1,5 +1,6 @@
 pub mod cli;
 pub mod crypto;
+pub mod daemon;
 pub mod error;
 pub mod executor;
 pub mod harness;

@@ -12,7 +12,7 @@ use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
-use crate::crypto::{decode_hex32, hex_encode, random_hex16, sha256, Hash32, PubKey32};
+use crate::crypto::{build_sign_frame, compute_record_hash, decode_hex32, hex_encode, random_hex16, sha256, sign_frame, verify_sig_strict, Hash32, PubKey32, Sig64};
 use crate::error::{DdpError, Result};
 use crate::layer1::{
     blobs_dir_path, get_head, insert_record_in_tx, normalize_refs,
@@ -73,7 +73,7 @@ pub struct ExecRequest {
     pub net_isolated: bool,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ExecResult {
     pub submit_seq: i64,
     pub deliver_seq: i64,
@@ -223,7 +223,40 @@ unsafe fn write_proc_raw(path: &[u8], data: &[u8]) -> std::io::Result<()> {
 }
 
 /// Execute a command in the `wrapper-cow` sandbox with full 3-step atomic recording and flock+fence protection (Spec 04).
-pub fn execute_controlled(project_root: &Path, mut req: ExecRequest) -> Result<ExecResult> {
+/// When `DDP_DAEMON_SOCK` is set, delegates execution and `environment` attestation to `ddp daemon`
+/// without exposing `agent.key` to the daemon or `env.key` to the agent.
+pub fn execute_controlled(project_root: &Path, req: ExecRequest) -> Result<ExecResult> {
+    let agent_sk = load_role_key(project_root, "agent", None)?;
+    if let Some(sock) = crate::daemon::daemon_socket_from_env() {
+        return crate::daemon::client_exec_and_attest(&sock, &agent_sk, &req);
+    }
+    let agent_pk = agent_sk.verifying_key().to_bytes();
+    execute_controlled_with_signer(
+        project_root,
+        req,
+        agent_pk,
+        None,
+        None,
+        |_next_seq, prev, body_bytes, refs| {
+            let bh = sha256(body_bytes);
+            let frame = build_sign_frame(prev, &agent_pk, &bh, refs)?;
+            Ok(sign_frame(&agent_sk, &frame))
+        },
+    )
+}
+
+/// Shared execution & attestation core used by both direct local mode and `ddp daemon`.
+pub(crate) fn execute_controlled_with_signer<F>(
+    project_root: &Path,
+    mut req: ExecRequest,
+    agent_pk: PubKey32,
+    override_tcb_claim: Option<String>,
+    exec_uid_gid: Option<(u32, u32)>,
+    sign_agent_submit: F,
+) -> Result<ExecResult>
+where
+    F: FnOnce(i64, &Hash32, &[u8], &[Hash32]) -> Result<Sig64>,
+{
     verify_ddp_dir_no_symlinks(project_root)?;
     if req.argv.is_empty() || req.argv[0].is_empty() {
         return Err(DdpError::InvalidInput("argv must be non-empty".into()));
@@ -266,8 +299,7 @@ pub fn execute_controlled(project_root: &Path, mut req: ExecRequest) -> Result<E
         }
     }
 
-    let agent_sk = load_role_key(project_root, "agent", None)?;
-    let agent_pk = agent_sk.verifying_key().to_bytes();
+
 
     // Load current state to resolve env_profile and verify inputs exist
     let blobs_dir = blobs_dir_path(project_root);
@@ -346,7 +378,7 @@ pub fn execute_controlled(project_root: &Path, mut req: ExecRequest) -> Result<E
                         stderr_hash: String::new(),
                         read_set: vec![],
                         write_set: vec![],
-                        tcb_claim: env_entry.tcb_claim.clone(),
+                        tcb_claim: override_tcb_claim.unwrap_or_else(|| env_entry.tcb_claim.clone()),
                         net_isolated: effective_net_isolated,
                     });
                     return Ok(ExecResult {
@@ -537,8 +569,22 @@ pub fn execute_controlled(project_root: &Path, mut req: ExecRequest) -> Result<E
     } else {
         (Vec::new(), Vec::new())
     };
+    let drop_uid_gid = exec_uid_gid.filter(|&(u, _)| u != unsafe { libc::geteuid() });
+    if let Some((uid, gid)) = drop_uid_gid {
+        let s_c = std::ffi::CString::new(sandbox_dir.as_os_str().as_encoded_bytes())
+            .map_err(|_| DdpError::ExecError("invalid sandbox path".into()))?;
+        let _ = unsafe { libc::chown(s_c.as_ptr(), uid, gid) };
+    }
     unsafe {
         cmd.pre_exec(move || {
+            if let Some((uid, gid)) = drop_uid_gid {
+                if libc::setgid(gid) != 0 {
+                    return Err(std::io::Error::last_os_error());
+                }
+                if libc::setuid(uid) != 0 {
+                    return Err(std::io::Error::last_os_error());
+                }
+            }
             if effective_net_isolated {
                 #[cfg(target_os = "linux")]
                 {
@@ -714,7 +760,7 @@ pub fn execute_controlled(project_root: &Path, mut req: ExecRequest) -> Result<E
         stderr_hash: hex_encode(&stderr_hash),
         read_set,
         write_set,
-        tcb_claim: env_entry.tcb_claim.clone(),
+        tcb_claim: override_tcb_claim.unwrap_or_else(|| env_entry.tcb_claim.clone()),
         net_isolated: effective_net_isolated,
     };
 
@@ -756,13 +802,20 @@ pub fn execute_controlled(project_root: &Path, mut req: ExecRequest) -> Result<E
     let submit_bytes = serde_json::to_vec(&submit_body).unwrap();
     let (submit_val, submit_op) = parse_body_op(&submit_bytes)?;
     cur_seq += 1;
-    let submit_rec = sign_new_record(
-        cur_seq,
-        cur_prev,
-        &agent_sk,
-        sha256(&submit_bytes),
-        req.predecessors.clone(),
-    )?;
+    let submit_bh = sha256(&submit_bytes);
+    let submit_sig = sign_agent_submit(cur_seq, &cur_prev, &submit_bytes, &req.predecessors)?;
+    let submit_frame = build_sign_frame(&cur_prev, &agent_pk, &submit_bh, &req.predecessors)?;
+    verify_sig_strict(&agent_pk, &submit_frame, &submit_sig)?;
+    let submit_rh = compute_record_hash(&submit_frame, &submit_sig);
+    let submit_rec = crate::layer1::RecordRow {
+        seq: cur_seq,
+        record_hash: submit_rh,
+        prev: cur_prev,
+        writer: agent_pk,
+        body: submit_bh,
+        refs: req.predecessors.clone(),
+        sig: submit_sig,
+    };
     validate_and_apply_l2_l3_in_tx(
         &tx,
         &mut cur_state,

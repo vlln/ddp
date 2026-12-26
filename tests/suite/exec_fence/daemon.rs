@@ -1,0 +1,358 @@
+//! v0.3.0 Daemon Observers:
+//! 5D Coordinate: Dynamic · External · Temporal · Physical/Logical · Normal/Adversarial
+//! Targets:
+//! - End-to-end Unix-domain-socket TCB daemon (`ddp daemon`): `client_ping`, `ddp doctor`,
+//!   `ddp mcp serve` (`ddp_register` 2-phase `append_record`), `ddp exec` (2-phase `exec_and_attest`),
+//!   and cold `ddp verify` validation of the full chain.
+//! - Adversarial gates: `SO_PEERCRED` unauthorized UID rejection, raw frame-length DoS (`0`,
+//!   `MAX_DAEMON_FRAME_BYTES + 1`, `u32::MAX`) resilience, and 4-proof fail-closed
+//!   `evaluate_daemon_tcb_claim` matrix.
+
+use std::fs;
+use std::io::{BufRead, BufReader, Write};
+use std::os::unix::fs::PermissionsExt;
+use std::os::unix::net::UnixStream;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::time::{Duration, Instant};
+
+use serde_json::{json, Value};
+
+use ddp::daemon::{
+    client_ping, current_uid, evaluate_daemon_tcb_claim, DAEMON_SOCK_ENV, MAX_DAEMON_FRAME_BYTES,
+};
+use ddp::layer1::{chain_db_path, load_all_records, open_readonly, read_blob_verified, VerifyMode};
+use ddp::ops::verify_target_path;
+
+fn ddp_bin() -> PathBuf {
+    PathBuf::from(env!("CARGO_BIN_EXE_ddp"))
+}
+
+struct ChildGuard(Child);
+impl Drop for ChildGuard {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+fn spawn_daemon(root: &Path, sock: &Path, allow_uid: Option<u32>) -> ChildGuard {
+    let mut cmd = Command::new(ddp_bin());
+    cmd.arg("daemon")
+        .arg("--project")
+        .arg(root)
+        .arg("--socket")
+        .arg(sock);
+    if let Some(uid) = allow_uid {
+        cmd.arg("--allow-uid").arg(uid.to_string());
+    }
+    cmd.stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped());
+    ChildGuard(cmd.spawn().expect("spawn ddp daemon"))
+}
+
+fn wait_for_socket_file(sock: &Path, timeout: Duration) {
+    let deadline = Instant::now() + timeout;
+    while Instant::now() < deadline {
+        if sock.exists() && UnixStream::connect(sock).is_ok() {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(30));
+    }
+    panic!(
+        "daemon socket {} did not become ready within {:?}",
+        sock.display(),
+        timeout
+    );
+}
+
+#[test]
+fn obs_daemon_e2e_ping_doctor_append_and_exec_attest() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let sock = root.join(".ddp-test.sock");
+
+    fs::write(root.join("input.txt"), "hello-daemon-v030\n").unwrap();
+
+    // 1. Initialize project: #1 genesis, #2 input.txt, #3 root agent delegation
+    let start = Command::new(ddp_bin())
+        .current_dir(root)
+        .args(["start", "--input", "input.txt", "--instructions", "daemon-e2e"])
+        .output()
+        .expect("ddp start");
+    assert!(
+        start.status.success(),
+        "ddp start failed: {}",
+        String::from_utf8_lossy(&start.stderr)
+    );
+
+    // 2. Spawn daemon
+    let _daemon = spawn_daemon(root, &sock, None);
+    wait_for_socket_file(&sock, Duration::from_secs(5));
+
+    // 3. Direct client_ping check
+    let uid = current_uid();
+    let ping = client_ping(&sock).expect("client_ping");
+    assert_eq!(ping.daemon_uid, uid);
+    assert_eq!(ping.peer_uid, uid);
+    assert_eq!(ping.tcb_claim, "dev-same-uid");
+    assert!(!ping.isolated_uid_ready);
+    assert_eq!(ping.head_seq, 3);
+
+    // 4. `ddp doctor --json` with DDP_DAEMON_SOCK
+    let doc_out = Command::new(ddp_bin())
+        .current_dir(root)
+        .env(DAEMON_SOCK_ENV, &sock)
+        .args(["doctor"])
+        .output()
+        .expect("ddp doctor");
+    assert!(
+        doc_out.status.success(),
+        "ddp doctor failed: {}",
+        String::from_utf8_lossy(&doc_out.stderr)
+    );
+    let doc_json: Value = serde_json::from_slice(&doc_out.stdout).expect("doctor json");
+    assert_eq!(doc_json["tcb_claim"], "dev-same-uid");
+    assert_eq!(doc_json["daemon"]["connected"], true);
+    assert_eq!(doc_json["daemon"]["tcb_claim"], "dev-same-uid");
+    assert_eq!(doc_json["daemon"]["isolated_uid_ready"], false);
+
+    // 5. Run `ddp mcp serve` with DDP_DAEMON_SOCK to execute `ddp_register` (2-phase append_record)
+    let mut mcp = Command::new(ddp_bin())
+        .current_dir(root)
+        .env(DAEMON_SOCK_ENV, &sock)
+        .args(["mcp", "serve"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn ddp mcp serve");
+
+    let mut mcp_in = mcp.stdin.take().unwrap();
+    let mut mcp_out = BufReader::new(mcp.stdout.take().unwrap());
+
+    let reqs = [
+        json!({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "initialize",
+            "params": { "protocolVersion": "2024-11-05", "capabilities": {}, "clientInfo": { "name": "test", "version": "0.1" } }
+        }),
+        json!({
+            "jsonrpc": "2.0",
+            "id": 2,
+            "method": "tools/call",
+            "params": {
+                "name": "ddp_register",
+                "arguments": {
+                    "scope": "#3",
+                    "kind": "orient",
+                    "predecessors": ["#2"],
+                    "item": {
+                        "name": "orient.md",
+                        "content_utf8": "orient signed via daemon 2-phase handshake"
+                    }
+                }
+            }
+        }),
+        json!({
+            "jsonrpc": "2.0",
+            "id": 3,
+            "method": "tools/call",
+            "params": {
+                "name": "ddp_register",
+                "arguments": {
+                    "scope": "#3",
+                    "kind": "decision",
+                    "predecessors": ["#4"],
+                    "item": {
+                        "name": "decision.md",
+                        "content_utf8": "run shell command via daemon exec_and_attest"
+                    }
+                }
+            }
+        }),
+    ];
+    for req in &reqs {
+        writeln!(mcp_in, "{}", serde_json::to_string(req).unwrap()).unwrap();
+    }
+    mcp_in.flush().unwrap();
+    drop(mcp_in);
+
+    let mut lines = Vec::new();
+    for _ in 0..3 {
+        let mut line = String::new();
+        mcp_out.read_line(&mut line).unwrap();
+        lines.push(line);
+    }
+    let _ = mcp.wait();
+
+    for (idx, line) in lines.iter().enumerate().skip(1) {
+        let resp: Value = serde_json::from_str(line).expect("mcp register response json");
+        assert!(
+            resp.get("error").is_none(),
+            "mcp req #{} returned error: {resp}",
+            idx + 1
+        );
+        assert_ne!(
+            resp["result"]["isError"].as_bool(),
+            Some(true),
+            "mcp req #{} tool error: {resp}",
+            idx + 1
+        );
+    }
+
+    // 6. Run `ddp exec` with DDP_DAEMON_SOCK (2-phase exec_and_attest)
+    let exec_out = Command::new(ddp_bin())
+        .current_dir(root)
+        .env(DAEMON_SOCK_ENV, &sock)
+        .args([
+            "exec",
+            "--scope",
+            "#3",
+            "--predecessors",
+            "#5",
+            "--predecessors",
+            "#2",
+            "--inputs",
+            "#2:input.txt",
+            "--outputs",
+            "out.txt",
+            "--",
+            "/bin/sh",
+            "-c",
+            "cat input.txt > out.txt && echo done >> out.txt",
+        ])
+        .output()
+        .expect("ddp exec");
+    assert!(
+        exec_out.status.success(),
+        "ddp exec via daemon failed: stdout={} stderr={}",
+        String::from_utf8_lossy(&exec_out.stdout),
+        String::from_utf8_lossy(&exec_out.stderr)
+    );
+
+    // 7. Verify witness record honestly reports dev-same-uid, recorded out.txt, and full chain verifies cold
+    let conn = open_readonly(&chain_db_path(root)).unwrap();
+    let recs = load_all_records(&conn).unwrap();
+    assert!(recs.len() >= 8, "expected >= 8 records, got {}", recs.len());
+    // Parse ExecResult from ddp exec stdout and verify honest tcb_claim + out.txt
+    let exec_json: Value = serde_json::from_slice(&exec_out.stdout).expect("exec stdout json");
+    assert_eq!(exec_json["witness"]["exit_code"], 0);
+    assert_eq!(exec_json["witness"]["tcb_claim"], "dev-same-uid");
+    let has_out = exec_json["registered_seqs"]
+        .as_array()
+        .map(|arr| arr.iter().any(|pair| pair[1] == "out.txt"))
+        .unwrap_or(false);
+    assert!(has_out, "exec result missing out.txt: {exec_json}");
+
+    // Also verify the persisted deliver record in the chain embeds exec_witness with dev-same-uid
+    let last_bytes = read_blob_verified(&conn, None, &recs.last().unwrap().body).unwrap();
+    let last_body: Value = serde_json::from_slice(&last_bytes).unwrap();
+    assert_eq!(last_body["op"], "deliver");
+    assert_eq!(last_body["meta"]["exec_witness"]["tcb_claim"], "dev-same-uid");
+    assert_eq!(last_body["meta"]["exec_witness"]["exit_code"], 0);
+
+    let ping_after = client_ping(&sock).expect("client_ping after writes");
+    assert_eq!(ping_after.head_seq, recs.len() as i64);
+
+    let (_state, verified_recs, mode) =
+        verify_target_path(root, None, None).expect("cold verify failed");
+    assert_eq!(mode, VerifyMode::RuntimeDir);
+    assert_eq!(verified_recs.len(), recs.len());
+}
+
+#[test]
+fn obs_daemon_adversarial_peercred_frame_dos_and_tcb_claim_gates() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let uid = current_uid();
+
+    let start = Command::new(ddp_bin())
+        .current_dir(root)
+        .args(["start", "--instructions", "daemon-adv"])
+        .output()
+        .expect("ddp start");
+    assert!(
+        start.status.success(),
+        "ddp start failed: {}",
+        String::from_utf8_lossy(&start.stderr)
+    );
+
+    // 1. SO_PEERCRED fail-closed: daemon only allows (uid + 1)
+    let sock_denied = root.join(".ddp-denied.sock");
+    let _daemon_denied = spawn_daemon(root, &sock_denied, Some(uid.saturating_add(1)));
+    wait_for_socket_file(&sock_denied, Duration::from_secs(5));
+
+    let err = client_ping(&sock_denied)
+        .expect_err("peer with non-allowlisted UID must be rejected by SO_PEERCRED");
+    let msg = err.to_string().to_lowercase();
+    assert!(
+        msg.contains("unauthorized")
+            || msg.contains("permission")
+            || msg.contains("uid")
+            || msg.contains("eof"),
+        "unexpected rejection error: {msg}"
+    );
+
+    // 2. Frame-length DoS resilience on an authorized daemon
+    let sock_ok = root.join(".ddp-ok.sock");
+    let _daemon_ok = spawn_daemon(root, &sock_ok, Some(uid));
+    wait_for_socket_file(&sock_ok, Duration::from_secs(5));
+
+    for bad_len in [0u32, (MAX_DAEMON_FRAME_BYTES as u32) + 1, u32::MAX] {
+        let mut s = UnixStream::connect(&sock_ok).expect("connect raw");
+        s.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+        let _ = s.write_all(&bad_len.to_be_bytes());
+        let _ = s.flush();
+        // Daemon must reject/close cleanly without crashing or OOMing
+        let mut buf = [0u8; 64];
+        let _ = std::io::Read::read(&mut s, &mut buf);
+    }
+
+    // Daemon must still serve legitimate requests immediately after DoS attempts
+    let ping = client_ping(&sock_ok).expect("daemon must remain healthy after bad frames");
+    assert_eq!(ping.daemon_uid, uid);
+    assert_eq!(ping.head_seq, 2);
+
+    // 3. 4-proof fail-closed `evaluate_daemon_tcb_claim` matrix
+    let env_key = root.join(".ddp/keys/env_default.key");
+    let chain_db = chain_db_path(root);
+    fs::set_permissions(&env_key, fs::Permissions::from_mode(0o600)).unwrap();
+    fs::set_permissions(&chain_db, fs::Permissions::from_mode(0o644)).unwrap();
+
+    // Proof 1 fails: peer_uid == daemon_uid
+    assert_eq!(
+        evaluate_daemon_tcb_claim(root, "default", uid, uid, Some(uid + 2)),
+        ("dev-same-uid".to_string(), false)
+    );
+    // Proof 4 fails: exec_uid is None
+    assert_eq!(
+        evaluate_daemon_tcb_claim(root, "default", uid, uid + 1, None),
+        ("dev-same-uid".to_string(), false)
+    );
+    // Proof 4 fails: exec_uid == daemon_uid
+    assert_eq!(
+        evaluate_daemon_tcb_claim(root, "default", uid, uid + 1, Some(uid)),
+        ("dev-same-uid".to_string(), false)
+    );
+    // All 4 proofs hold -> isolated-uid
+    assert_eq!(
+        evaluate_daemon_tcb_claim(root, "default", uid, uid + 1, Some(uid + 2)),
+        ("isolated-uid".to_string(), true)
+    );
+    // Proof 2 fails: env_default.key world-readable (0644)
+    fs::set_permissions(&env_key, fs::Permissions::from_mode(0o644)).unwrap();
+    assert_eq!(
+        evaluate_daemon_tcb_claim(root, "default", uid, uid + 1, Some(uid + 2)),
+        ("dev-same-uid".to_string(), false)
+    );
+    // Restore Proof 2, break Proof 3: chain.ddp group-writable (0664)
+    fs::set_permissions(&env_key, fs::Permissions::from_mode(0o600)).unwrap();
+    fs::set_permissions(&chain_db, fs::Permissions::from_mode(0o664)).unwrap();
+    assert_eq!(
+        evaluate_daemon_tcb_claim(root, "default", uid, uid + 1, Some(uid + 2)),
+        ("dev-same-uid".to_string(), false)
+    );
+}
