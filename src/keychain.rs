@@ -6,8 +6,19 @@
 //! prompt, so headless/CI flows do not hang). Keychain custody improves key storage but does
 //! NOT upgrade `tcb_claim`: per Spec 04 §2, `isolated-uid` still requires four separate-UID
 //! runtime proofs with `env_<profile>.key` held by the daemon UID.
+//!
+//! Prompt-safety invariants:
+//! - Keychain items use the default creator-only ACL and carry a human-readable `kSecAttrLabel`
+//!   (`ddp human key (<dir>)`) so any OS confirmation dialog clearly identifies the project.
+//! - Ad-hoc / unsigned builds change their code hash on recompilation, so macOS will prompt
+//!   for the login keychain password if a *different* binary touches an existing item's key
+//!   material (`kSecUseAuthenticationUIFail` does not suppress legacy ACL prompts). Tests and
+//!   callers must keep each item's lifecycle within a single binary.
+//! - Custody is recorded explicitly in `.ddp/keys/human.keychain` (non-secret service name).
+//!   `detect_human_key_mode` and `load_role_key` never probe the Keychain for projects without
+//!   that marker, so `offline-external` projects never trigger Keychain access.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use ed25519_dalek::SigningKey;
 use sha2::{Digest, Sha256};
@@ -53,6 +64,58 @@ pub fn contains_human_key(_project_root: &Path) -> bool {
     false
 }
 
+#[cfg(not(target_os = "macos"))]
+pub fn load_human_key_for_service(_service: &str) -> Result<Option<SigningKey>> {
+    Ok(None)
+}
+
+/// Non-secret custody marker recording that this project's `human` key lives in OS Keychain.
+pub fn marker_path(project_root: &Path) -> PathBuf {
+    project_root.join(".ddp/keys/human.keychain")
+}
+
+fn valid_service(service: &str) -> bool {
+    service.len() == "ddp-v2:".len() + 16
+        && service.starts_with("ddp-v2:")
+        && service["ddp-v2:".len()..]
+            .bytes()
+            .all(|b| b.is_ascii_hexdigit())
+}
+
+/// Service name recorded in the custody marker, or `None` when this project is not
+/// Keychain-managed (e.g. `offline-external` or local file key).
+pub fn marker_service(project_root: &Path) -> Option<String> {
+    let p = marker_path(project_root);
+    let meta = std::fs::symlink_metadata(&p).ok()?;
+    if !meta.file_type().is_file() {
+        return None;
+    }
+    let text = std::fs::read_to_string(&p).ok()?;
+    let svc = text.trim();
+    if valid_service(svc) {
+        Some(svc.to_string())
+    } else {
+        None
+    }
+}
+
+pub fn write_marker(project_root: &Path) -> Result<()> {
+    let p = marker_path(project_root);
+    if let Some(parent) = p.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    std::fs::write(p, format!("{}\n", service_for_project(project_root)))?;
+    Ok(())
+}
+
+pub fn remove_marker(project_root: &Path) -> Result<()> {
+    match std::fs::remove_file(marker_path(project_root)) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e.into()),
+    }
+}
+
 #[cfg(target_os = "macos")]
 mod macos {
     use super::*;
@@ -73,6 +136,7 @@ mod macos {
         static kSecClassGenericPassword: *const c_void;
         static kSecAttrService: *const c_void;
         static kSecAttrAccount: *const c_void;
+        static kSecAttrLabel: *const c_void;
         static kSecValueData: *const c_void;
         static kSecReturnData: *const c_void;
         static kSecMatchLimit: *const c_void;
@@ -162,8 +226,23 @@ mod macos {
         true
     }
 
+    fn item_label(service: &str) -> String {
+        // Human-readable dialog label. Include the short service suffix (never the private key)
+        // so even moved directories or multiple services are distinguishable in Keychain Access.
+        let short = service.strip_prefix("ddp-v2:").unwrap_or(service);
+        let short8: String = short.chars().take(8).collect();
+        format!("ddp human key (ddp-v2:{short8})")
+    }
+
     pub fn load_human_key(project_root: &Path) -> Result<Option<SigningKey>> {
-        let q = base_query(&service_for_project(project_root))?;
+        load_human_key_for_service(&service_for_project(project_root))
+    }
+
+    pub fn load_human_key_for_service(service: &str) -> Result<Option<SigningKey>> {
+        if !valid_service(service) {
+            return Err(DdpError::InvalidInput("invalid keychain service".into()));
+        }
+        let q = base_query(service)?;
         let cf_true = unsafe { kCFBooleanTrue };
         unsafe {
             set(&q, kSecReturnData, cf_true);
@@ -204,8 +283,10 @@ mod macos {
         }
         let data = CfPtr(data);
         // SecItemAdd needs class + service + account + kSecValueData in the same dictionary.
+        let label = cf_string(&item_label(&service))?;
         unsafe {
             set(&q, kSecValueData, data.0);
+            set(&q, kSecAttrLabel, label.0);
             set(
                 &q,
                 kSecAttrAccessible,
@@ -221,6 +302,7 @@ mod macos {
             let attrs = new_dict();
             unsafe {
                 set(&attrs, kSecValueData, data.0);
+                set(&attrs, kSecAttrLabel, label.0);
                 set(
                     &attrs,
                     kSecAttrAccessible,
@@ -261,4 +343,7 @@ mod macos {
 }
 
 #[cfg(target_os = "macos")]
-pub use macos::{available, contains_human_key, delete_human_key, load_human_key, save_human_key};
+pub use macos::{
+    available, contains_human_key, delete_human_key, load_human_key, load_human_key_for_service,
+    save_human_key,
+};

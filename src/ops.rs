@@ -244,8 +244,13 @@ pub fn load_role_key(
         return load_key_file(&p, passphrase);
     }
     if name == "human" {
-        if let Some(sk) = crate::keychain::load_human_key(project_root)? {
-            return Ok(sk);
+        if let Some(service) = crate::keychain::marker_service(project_root) {
+            return crate::keychain::load_human_key_for_service(&service)?.ok_or_else(|| {
+                DdpError::KeyMissing(
+                    "human key is marked as Keychain-managed, but its Keychain item is missing"
+                        .into(),
+                )
+            });
         }
     }
     load_key_file(&p, passphrase)
@@ -282,7 +287,7 @@ pub fn detect_human_key_mode(project_root: &Path) -> &'static str {
         }
         return "local-plaintext";
     }
-    if kdir.join("human.pub").is_file() && crate::keychain::contains_human_key(project_root) {
+    if kdir.join("human.pub").is_file() && crate::keychain::marker_service(project_root).is_some() {
         return "keychain";
     }
     if kdir.join("human.pub").is_file() || chain_db_path(project_root).is_file() {
@@ -622,14 +627,16 @@ pub fn start_project_with_keychain(
                 "--keychain refuses to mix with an existing .ddp/keys/human.key; migrate via `ddp keychain import` first".into(),
             ));
         }
-        match crate::keychain::load_human_key(project_root)? {
+        let sk = match crate::keychain::load_human_key(project_root)? {
             Some(existing) => existing,
             None => {
                 let generated = generate_keypair();
                 crate::keychain::save_human_key(project_root, &generated)?;
                 generated
             }
-        }
+        };
+        crate::keychain::write_marker(project_root)?;
+        sk
     } else {
         get_or_create_key(&kdir.join("human.key"), human_passphrase)?
     };

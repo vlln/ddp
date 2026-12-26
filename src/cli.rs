@@ -833,7 +833,7 @@ pub fn run_cli() -> Result<()> {
                 "bad_key_files": bad_key_files,
                 "human_key_mode": human_key_mode,
                 "keychain_available": crate::keychain::available(),
-                "keychain_human_present": root.join(".ddp/keys/human.pub").is_file()
+                "keychain_human_present": human_key_mode == "keychain"
                     && crate::keychain::contains_human_key(&root),
                 "chain_started": chain_present,
                 "ficlone_supported": ficlone_supported,
@@ -939,6 +939,7 @@ pub fn run_cli() -> Result<()> {
                     }
                 }
                 crate::keychain::save_human_key(&proj, &sk)?;
+                crate::keychain::write_marker(&proj)?;
                 if !keep_file && key_path.is_file() {
                     fs::remove_file(&key_path)?;
                 }
@@ -957,10 +958,13 @@ pub fn run_cli() -> Result<()> {
             KeychainCmd::Delete { project } => {
                 let proj = fs::canonicalize(&project).unwrap_or(project);
                 let deleted = crate::keychain::delete_human_key(&proj)?;
+                crate::keychain::remove_marker(&proj)?;
                 println!(
                     "{}",
-                    serde_json::to_string_pretty(&json!({ "ok": true, "deleted": deleted }))
-                        .unwrap()
+                    serde_json::to_string_pretty(
+                        &json!({ "ok": true, "deleted": deleted, "human_key_mode": detect_human_key_mode(&proj) })
+                    )
+                    .unwrap()
                 );
                 Ok(())
             }

@@ -15,7 +15,7 @@
 | `ddp exec [--scope <#seq>] [--predecessors <coord...>] [--decision <#seq>] [--env-profile <name>] [--inputs <spec>] [--outputs <spec>] [--env-var <K=V>]... [--timeout <sec>] [--idempotency-key <k>] [--net-isolated] -- <cmd...>` | `environment` | 受控执行入口（`--decision` 为 `--predecessors` 语法糖别名，参数语义与 MCP `ddp_exec` 1:1 对齐） |
 | `ddp daemon [--project <dir>] [--socket <path>] [--allow-uid <uid>...] [--exec-uid <uid>] [--exec-gid <gid>]` | `tcb` (`ddp-tcb`) | 启动独立 UID Unix Domain Socket 签名与执行守护进程（`SO_PEERCRED` 鉴权 + 双向两阶段握手；客户端设 `DDP_DAEMON_SOCK` 自动路由） |
 | `ddp wrap [--project <dir>] [--require-landlock\|--require-seatbelt\|--require-sandbox] -- <cmd...>` | 零特权内嵌 TCB | 在私密临时 socket 上拉起内嵌 Daemon，对子进程施加 Linux Landlock 或 macOS Seatbelt 白名单（支持时上报 `landlock-wrapped` / `seatbelt-wrapped`，否则诚实降级为 `dev-same-uid`；三类 `--require-*` 强制 fail-closed） |
-| `ddp keychain status\|import\|delete [--project <dir>] [--passphrase] [--keep-file]` | **`human` 托管（macOS）** | 查看 / 迁移 / 删除按项目根哈希命名的 OS Keychain `human` 私钥条目；`import` 校验 `human.pub` 后默认移除 disk key |
+| `ddp keychain status\|import\|delete [--project <dir>] [--passphrase] [--keep-file]` | **`human` 托管（macOS）** | 查看 / 迁移 / 删除按项目根哈希命名的 OS Keychain `human` 私钥条目；托管状态由非机密标记 `.ddp/keys/human.keychain` 显式记录，`delete` 同步清理条目与标记；`import` 校验 `human.pub` 后先写条目与标记再默认移除 disk key |
 | `ddp approve [root] [--scope <coord>] [--decision approved\|rejected] [--passphrase-stdin] [--note <text>] [--prepare \| --sign <path> --key <key> \| --apply-sig <path>]` | **`human` only** | 本地或离机审批待确认人类委托（Gate）：计算节点可仅保留 `human.pub`，通过 `--prepare` → 人类可信机 `--sign` → 计算节点 `--apply-sig` 完成零私钥留存的离机签名入链 |
 | `ddp fence list\|resolve <intent_id>` | `host` / 运维 | 查看或人工核销处于 `uncertain` 状态的崩溃围栏记录（推进至 `resolved`） |
 | `ddp ui [root\|bundle.ddp] [--port 4321\|0] [--read-only] [--rules-dir <dir>]` | 只读观测 (+ 独立 `human` 写通道) | 启动本地实时决策图服务（仅绑 `127.0.0.1` / `::1`，`--port 0` 自动分配空闲端口），顶栏展示 L1/L2/L3 验签与切片徽章，支持本地口令解锁与离机签名弹窗 |
@@ -42,6 +42,7 @@ v1 收敛自动配置写入到具备标准 JSON 配置与硬拦截 Hook 的主�
 2. **托管区块更新**：对 `CLAUDE.md` / `GEMINI.md` 仅更新 `<!-- DDP:BEGIN --> ... <!-- DDP:END -->` 托管区块，绝不覆写区块外用户内容。
 3. **目录与私钥保护**：`.ddp/keys/` 强制 `0700`、私钥 `0600`；禁止软链检查限定在项目根 `.ddp/` 及其全部子路径，并**逐级目录组件使用 `openat(..., O_NOFOLLOW)`**（避免中间目录软链绕过，同时避免误杀 macOS `/tmp → /private/tmp` 等系统祖先软链）。
 4. **`human` 私钥保护**：支持 OS Keychain 或审批时交互式口令解锁（口令加密采用 Argon2id KDF + AES-256-GCM / ChaCha20-Poly1305）；明文无口令落盘在同 UID 下仅标记为 `dev-same-uid` 安全级。
+   - **Keychain 弹窗边界**：条目带可识别的 `kSecAttrLabel`（`ddp human key (ddp-v2:<hash8>)`）与创建者专属 ACL，默认 `WhenUnlockedThisDeviceOnly`；只有带 `.ddp/keys/human.keychain` 标记的项目才走 Keychain 读取，`offline-external` 项目绝不探测 Keychain。若本机以未固定签名的 ad-hoc 方式重新编译 `ddp`，新二进制首次读取旧二进制创建的私钥时，macOS 会弹一次授权确认（点「始终允许」后该二进制后续静默）；自动化测试不得跨二进制混用同一条 Keychain 记录，也不得并行争抢同一 Keychain 条目。
 
 ---
 

@@ -1,6 +1,13 @@
 //! macOS OS Keychain custody integration tests.
-//! Each test uses a unique temporary project root and deletes its namespaced Keychain item
-//! on drop so the user's login keychain stays clean.
+//!
+//! Prompt-safety contract: macOS legacy keychain items carry a creator-binary-only ACL,
+//! and ad-hoc builds change cdhash on recompilation. Reading secret material (or deleting)
+//! from a *different* binary triggers a GUI password dialog that `kSecUseAuthenticationUIFail`
+//! does NOT suppress. Therefore:
+//! - Every Keychain item is created, read, and deleted exclusively by ONE binary — either
+//!   the `ddp` CLI subprocess (`CliGuard`) or this test process via library calls (`LibGuard`),
+//!   never mixed on the same project/item.
+//! - `KC_LOCK` serializes tests so Keychain operations never overlap.
 
 #![cfg(target_os = "macos")]
 
@@ -16,13 +23,24 @@ fn ddp_bin() -> &'static str {
     env!("CARGO_BIN_EXE_ddp")
 }
 
-/// Security.framework serializes access to the login keychain; avoid parallel contention
-/// between the two tests in this binary.
 static KC_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
-struct KcCleanup(PathBuf);
+/// Cleans up Keychain items created by the `ddp` CLI binary using that same binary.
+struct CliGuard(PathBuf);
 
-impl Drop for KcCleanup {
+impl Drop for CliGuard {
+    fn drop(&mut self) {
+        let _ = Command::new(ddp_bin())
+            .args(["keychain", "delete", "--project"])
+            .arg(&self.0)
+            .output();
+    }
+}
+
+/// Cleans up Keychain items created by this test binary's library calls in-process.
+struct LibGuard(PathBuf);
+
+impl Drop for LibGuard {
     fn drop(&mut self) {
         let _ = ddp::keychain::delete_human_key(&self.0);
     }
@@ -43,34 +61,19 @@ fn run_ddp(root: &Path, args: &[&str]) -> Value {
 }
 
 #[test]
-fn keychain_start_doctor_and_approval_key_roundtrip() {
+fn keychain_cli_start_doctor_status_delete_single_binary() {
     let _g = KC_LOCK.lock().unwrap();
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
-    let _clean = KcCleanup(root.to_path_buf());
+    let _clean = CliGuard(root.to_path_buf());
 
-    let summary = start_project_with_keychain(
-        root,
-        &[],
-        &[],
-        "default",
-        Some("keychain-roundtrip"),
-        None,
-        true,
-    )
-    .expect("start --keychain");
-    assert_eq!(summary.human_key_mode, "keychain");
+    // Everything touching Keychain runs inside target/debug/ddp (`ddp` binary).
+    let start = run_ddp(root, &["start", "--keychain", "--instructions", "kc-cli"]);
+    assert_eq!(start["ok"], true);
+    assert_eq!(start["human_key_mode"], "keychain");
     assert!(!root.join(".ddp/keys/human.key").exists());
     assert!(root.join(".ddp/keys/human.pub").is_file());
-
-    let sk = load_role_key(root, "human", None).expect("load human key from Keychain");
-    let pub_hex = hex_encode(sk.verifying_key().as_bytes());
-    assert_eq!(
-        std::fs::read_to_string(root.join(".ddp/keys/human.pub"))
-            .unwrap()
-            .trim(),
-        pub_hex
-    );
+    assert!(ddp::keychain::marker_path(root).is_file());
 
     let doctor = run_ddp(root, &["doctor"]);
     assert_eq!(doctor["human_key_mode"], "keychain");
@@ -83,7 +86,14 @@ fn keychain_start_doctor_and_approval_key_roundtrip() {
     let status = run_ddp(root, &["keychain", "status"]);
     assert_eq!(status["keychain_human_present"], true);
     assert_eq!(status["human_pub_matches"], true);
+
+    // Pure local-file mode query works in-process without touching Keychain IPC.
     assert_eq!(detect_human_key_mode(root), "keychain");
+
+    let deleted = run_ddp(root, &["keychain", "delete"]);
+    assert_eq!(deleted["deleted"], true);
+    assert_eq!(deleted["human_key_mode"], "offline-external");
+    assert!(!ddp::keychain::marker_path(root).exists());
 }
 
 #[test]
@@ -91,8 +101,9 @@ fn keychain_import_migrates_file_key_and_preserves_pubkey() {
     let _g = KC_LOCK.lock().unwrap();
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
-    let _clean = KcCleanup(root.to_path_buf());
+    let _clean = CliGuard(root.to_path_buf());
 
+    // Created, imported, read (via status), and deleted all by the `ddp` binary.
     let start = run_ddp(root, &["start", "--instructions", "import-probe"]);
     assert_eq!(start["human_key_mode"], "local-plaintext");
     let pub_before = std::fs::read_to_string(root.join(".ddp/keys/human.pub")).unwrap();
@@ -106,10 +117,65 @@ fn keychain_import_migrates_file_key_and_preserves_pubkey() {
         pub_before
     );
 
-    let sk = load_role_key(root, "human", None).expect("load migrated key");
-    assert_eq!(hex_encode(sk.verifying_key().as_bytes()), pub_before.trim());
+    // `ddp keychain status` loads the private key in-process and verifies it matches human.pub.
+    let status = run_ddp(root, &["keychain", "status"]);
+    assert_eq!(status["keychain_human_present"], true);
+    assert_eq!(status["human_pub_matches"], true);
+    assert_eq!(detect_human_key_mode(root), "keychain");
 
     let deleted = run_ddp(root, &["keychain", "delete"]);
     assert_eq!(deleted["deleted"], true);
+    assert_eq!(deleted["human_key_mode"], "offline-external");
+}
+
+#[test]
+fn keychain_library_roundtrip_single_process() {
+    let _g = KC_LOCK.lock().unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    // Created, loaded, and deleted exclusively in-process by this test binary.
+    let _clean = LibGuard(root.to_path_buf());
+
+    let summary =
+        start_project_with_keychain(root, &[], &[], "default", Some("keychain-lib"), None, true)
+            .expect("start_project_with_keychain");
+    assert_eq!(summary.human_key_mode, "keychain");
+    assert!(ddp::keychain::marker_path(root).is_file());
+
+    let sk = load_role_key(root, "human", None).expect("load human key from Keychain");
+    let pub_hex = hex_encode(sk.verifying_key().as_bytes());
+    assert_eq!(
+        std::fs::read_to_string(root.join(".ddp/keys/human.pub"))
+            .unwrap()
+            .trim(),
+        pub_hex
+    );
+    assert_eq!(detect_human_key_mode(root), "keychain");
+
+    // Same-binary delete also cleans the custody marker so state stays consistent.
+    assert!(ddp::keychain::delete_human_key(root).unwrap());
+    ddp::keychain::remove_marker(root).unwrap();
     assert_eq!(detect_human_key_mode(root), "offline-external");
+}
+
+#[test]
+fn offline_external_project_never_probes_keychain() {
+    let _g = KC_LOCK.lock().unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+
+    // Normal file-key start, then user moves human.key offline: no Keychain marker exists.
+    run_ddp(root, &["start", "--instructions", "offline-key"]);
+    std::fs::remove_file(root.join(".ddp/keys/human.key")).unwrap();
+
+    assert_eq!(detect_human_key_mode(root), "offline-external");
+    let doc = run_ddp(root, &["doctor"]);
+    assert_eq!(doc["human_key_mode"], "offline-external");
+    assert_eq!(doc["keychain_human_present"], false);
+
+    // load_role_key must not silently read some unrelated Keychain entry; it reports KeyMissing.
+    match load_role_key(root, "human", None) {
+        Err(ddp::error::DdpError::KeyMissing(_)) => {}
+        other => panic!("expected KeyMissing for offline-external project, got {other:?}"),
+    }
 }
