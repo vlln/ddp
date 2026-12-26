@@ -7,7 +7,7 @@
   --surface-2:#181c26;
   --well:#090b0f;
   --border:#222733;
-  --border-strong:#3a4358;
+  --border-strong:#626e8a;
   --text:#e4e7ee;
   --text-muted:#98a1b5;
   --text-dim:#7c869d;
@@ -51,7 +51,7 @@ header h2{margin:0;font-size:14px;font-weight:600;letter-spacing:-0.01em;color:v
 }
 .pill.clickable{cursor:pointer}
 .pill.clickable:hover{border-color:var(--border-strong);color:var(--text)}
-.pill.ro{background:rgba(212,91,91,0.1);color:#e69b9b;border-color:rgba(212,91,91,0.32)}
+.pill.ro{background:rgba(124,134,157,0.14);color:#c2c9d8;border-color:rgba(124,134,157,0.45)}
 .pill.rw{background:rgba(63,163,108,0.1);color:#8ad4aa;border-color:rgba(63,163,108,0.32)}
 .pill.enc{background:rgba(212,148,58,0.1);color:#e6bc7c;border-color:rgba(212,148,58,0.32)}
 .live-dot{width:6px;height:6px;border-radius:50%;background:var(--accent-approved);display:inline-block;flex-shrink:0}
@@ -62,6 +62,7 @@ header h2{margin:0;font-size:14px;font-weight:600;letter-spacing:-0.01em;color:v
   padding:7px 16px;background:rgba(212,91,91,0.12);border-bottom:1px solid rgba(212,91,91,0.35);
   color:#f2b6b6;font-size:12px;flex-shrink:0;
 }
+.banner-actions{display:flex;align-items:center;gap:6px;flex-shrink:0}
 #main{display:flex;flex:1;min-height:0}
 #left{width:56%;display:flex;flex-direction:column;border-right:1px solid var(--border);min-height:0;background:var(--bg)}
 #right{width:44%;display:flex;flex-direction:column;min-height:0;background:var(--surface)}
@@ -108,31 +109,37 @@ header h2{margin:0;font-size:14px;font-weight:600;letter-spacing:-0.01em;color:v
 .legend-sep{color:var(--border-strong)}
 
 #dagWrap{
-  flex:1;overflow:auto;position:relative;
+  flex:1;overflow:auto;position:relative;cursor:grab;
   background-color:var(--well);
   background-image:radial-gradient(circle,rgba(124,134,157,0.16) 1px,transparent 1px);
   background-size:24px 24px;
 }
-#dagSvg{display:block;min-width:100%;min-height:100%}
-.dag-edge{fill:none;stroke:#3c465b;stroke-width:1.4;opacity:0.82;transition:opacity 0.15s,stroke 0.15s,stroke-width 0.15s}
+#dagWrap.panning{cursor:grabbing;user-select:none}
+#dagSvg{display:block;transform-origin:0 0}
+.dag-zoom{display:inline-flex;align-items:center;gap:3px}
+.dag-edge{fill:none;stroke:#5d6984;stroke-width:1.4;opacity:0.92;transition:opacity 0.15s,stroke 0.15s,stroke-width 0.15s}
 .dag-edge.e-gate{stroke-dasharray:6 4}
-.dag-edge.e-log{stroke-dasharray:2 3;opacity:0.5}
+.dag-edge.e-log{stroke-dasharray:2 3;opacity:0.65}
 .dag-edge.in{stroke:var(--accent-in);stroke-width:2.2;opacity:1}
 .dag-edge.out{stroke:var(--accent-out);stroke-width:2.2;opacity:1}
 .dag-edge.dim{opacity:0.16}
 .dag-node{cursor:pointer}
-.dag-node .card-bg{fill:#141821;stroke:#2f374a;stroke-width:1.2;transition:stroke 0.15s,fill 0.15s,opacity 0.15s}
+.dag-node .card-fill{fill:#141821;stroke:none;transition:fill 0.15s}
+.dag-node .card-stroke{fill:none;stroke:#5b6782;stroke-width:1.25;pointer-events:none;transition:stroke 0.15s,opacity 0.15s}
 .dag-node .card-inner{fill:none;stroke:transparent;stroke-width:1;pointer-events:none}
-.dag-node[data-role="human"] .card-bg{stroke-width:2}
-.dag-node[data-role="agent"] .card-inner{stroke:#2f374a}
-.dag-node[data-role="reviewer"] .card-bg{stroke-dasharray:5 3}
-.dag-node[data-role="executor"] .card-bg{stroke-dasharray:2 2.5;stroke-width:1.6}
-.dag-node[data-role="unknown"] .card-bg{stroke-dasharray:2 3}
-.dag-node:hover .card-bg{fill:#1a202c;stroke:#4f5d7a}
-.dag-node.sel .card-bg{fill:#1b2333;stroke:#dce3f0;stroke-width:2;stroke-dasharray:none}
+.dag-node[data-role="human"] .card-stroke{stroke-width:2.1}
+.dag-node[data-role="agent"] .card-inner{stroke:#5b6782}
+.dag-node[data-role="coordinator"] .card-stroke{stroke:#7384a6;stroke-width:1.5}
+.dag-node[data-role="reviewer"] .card-stroke{stroke-dasharray:5 3}
+.dag-node[data-role="executor"] .card-stroke{stroke-dasharray:2 2.5;stroke-width:1.6}
+.dag-node[data-role="unknown"] .card-stroke{stroke-dasharray:2 3}
+.dag-node:hover .card-fill{fill:#1a202c}
+.dag-node:hover .card-stroke{stroke:#7a89a8}
+.dag-node.sel .card-fill{fill:#1b2333}
+.dag-node.sel .card-stroke{stroke:#dce3f0;stroke-width:2;stroke-dasharray:none}
 .dag-node.sel .card-inner{stroke:rgba(220,227,240,0.45)}
-.dag-node.hl-in .card-bg{stroke:var(--accent-in);stroke-width:1.7}
-.dag-node.hl-out .card-bg{stroke:var(--accent-out);stroke-width:1.7}
+.dag-node.hl-in .card-stroke{stroke:var(--accent-in);stroke-width:1.8}
+.dag-node.hl-out .card-stroke{stroke:var(--accent-out);stroke-width:1.8}
 .dag-node.dim{opacity:0.42}
 .dag-node text{font-family:var(--mono);font-size:10.5px;fill:var(--text);pointer-events:none}
 .dag-node .sub{font-family:var(--sans);font-size:10.5px;fill:var(--text-muted)}
@@ -163,7 +170,7 @@ header h2{margin:0;font-size:14px;font-weight:600;letter-spacing:-0.01em;color:v
 .node-row{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0}
 .node-main{display:flex;align-items:center;gap:8px;min-width:0;flex:1}
 .node-seq{font-family:var(--mono);font-size:11px;color:var(--text-muted);min-width:30px;flex-shrink:0}
-.node-op{font-family:var(--mono);font-size:11px;color:var(--text-muted);width:56px;flex-shrink:0}
+.node-op{font-family:var(--mono);font-size:11px;color:var(--text-muted);width:60px;flex-shrink:0}
 .node-lbl{color:var(--text);font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:0}
 .node-actions{display:flex;gap:4px;flex-shrink:0}
 
@@ -177,6 +184,7 @@ header h2{margin:0;font-size:14px;font-weight:600;letter-spacing:-0.01em;color:v
 .badge.role-agent{border-style:double;border-width:3px;line-height:13px}
 .badge.role-reviewer{border-style:dashed}
 .badge.role-executor{border-style:dotted;border-width:2px;line-height:13px}
+.badge.role-coordinator{border-style:solid;border-width:1px;color:#c9d4ea}
 .badge.role-unknown{border-style:dotted;background:transparent;color:var(--text-dim)}
 .badge.gate-pending{background:rgba(212,148,58,0.16);color:#f0c98d;border-color:rgba(212,148,58,0.45)}
 .badge.gate-approved{background:rgba(63,163,108,0.16);color:#8ad4aa;border-color:rgba(63,163,108,0.45)}
@@ -237,6 +245,14 @@ button.mini{padding:2px 7px;font-size:11px;font-family:var(--mono)}
 .blob-bar{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
 .blob-bar button.mini{text-align:left;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .preview-box{margin-top:8px;padding:10px;background:var(--well);border:1px solid var(--border);border-radius:6px}
+.preview-head{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.preview-actions{display:flex;align-items:center;gap:5px;flex-shrink:0}
+a.btn-link{
+  display:inline-flex;align-items:center;padding:2px 7px;font-size:11px;font-family:var(--mono);
+  border-radius:5px;border:1px solid var(--border-strong);background:var(--surface-2);color:var(--text);
+  text-decoration:none;cursor:pointer;line-height:1.35;
+}
+a.btn-link:hover{background:#222836;border-color:#7a89a8}
 .preview-box img{max-width:100%;max-height:360px;border-radius:4px;display:block;margin-top:6px;background:var(--bg)}
 .trunc-warn{color:#f0c98d;background:rgba(212,148,58,0.12);border:1px solid rgba(212,148,58,0.35);padding:4px 8px;border-radius:4px;font-size:11px;margin-bottom:6px}
 
@@ -258,7 +274,7 @@ pre{
 
 .diff-toolbar{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;flex-wrap:wrap}
 #diffContent{overflow-x:auto}
-table.diff{width:100%;border-collapse:collapse;font-size:11.5px;margin-top:4px;table-layout:fixed}
+table.diff{width:100%;min-width:520px;border-collapse:collapse;font-size:11.5px;margin-top:4px;table-layout:fixed}
 table.diff th,table.diff td{border:1px solid var(--border);padding:6px 8px;text-align:left;vertical-align:top;overflow-wrap:anywhere;font-family:var(--mono)}
 table.diff th{background:var(--surface-2);color:var(--text);position:sticky;top:0;font-weight:600}
 table.diff th:first-child,table.diff td:first-child{width:126px;min-width:108px;word-break:normal;overflow-wrap:anywhere}
@@ -273,8 +289,9 @@ tr.diff-same td{color:var(--text-muted)}
 .modal-card{background:var(--surface);border:1px solid var(--border-strong);border-radius:8px;padding:18px;width:400px;max-width:92vw;box-shadow:0 20px 50px rgba(0,0,0,0.55)}
 .modal-card h3{margin:0 0 8px 0;font-size:14px;font-weight:600}
 .modal-card p{margin:0 0 10px 0;font-size:12px;color:var(--text-muted);line-height:1.45}
+.modal-cmd-row{display:flex;align-items:center;gap:6px;margin:6px 0 10px 0}
 .modal-cmd{
-  display:block;margin:6px 0 10px 0;padding:6px 8px;border-radius:4px;
+  flex:1;min-width:0;display:block;padding:6px 8px;border-radius:4px;
   background:var(--well);border:1px solid var(--border);
   font-family:var(--mono);font-size:11px;color:var(--text);overflow-x:auto;white-space:nowrap;
 }
@@ -296,15 +313,18 @@ tr.diff-same td{color:var(--text-muted)}
   <div class="hdr-meta">
     <span id="verifyBadge" class="pill rw hidden" title="L1/L2/L3 verified">verified</span>
     <span id="sliceBadge" class="pill hidden">slice</span>
-    <span id="chainIdBadge" class="pill clickable" tabindex="0" role="button" title="Click to copy full chain_id">chain: ...</span>
-    <span id="modeBadge" class="pill">mode: ...</span>
+    <span id="chainIdBadge" class="pill clickable" tabindex="0" role="button" title="Click to copy full chain_id">chain: loading</span>
+    <span id="modeBadge" class="pill">loading…</span>
     <span id="encBadge" class="pill enc hidden">encrypted key</span>
     <span id="offlineBadge" class="pill enc hidden">offline key</span>
   </div>
 </header>
 <div id="uiBanner" class="hidden" role="alert">
   <span id="uiBannerText"></span>
-  <button id="uiBannerClose" class="mini">Dismiss</button>
+  <div class="banner-actions">
+    <button id="uiBannerRetry" class="mini">Retry</button>
+    <button id="uiBannerClose" class="mini">Dismiss</button>
+  </div>
 </div>
 <div id="main">
   <div id="left">
@@ -315,7 +335,7 @@ tr.diff-same td{color:var(--text-muted)}
           <span class="dag-bar-title">Causal DAG</span>
           <span class="dag-axis-hint" title="Horizontal axis is causal reference depth; vertical order in Records is monotonic log sequence #seq">depth = refs · #seq = log</span>
           <span class="legend-sep">·</span>
-          <span class="dag-kbd-hint" title="j/k seq · g next pending gate · [/] upstream/downstream · c toggle list · d diff · l logs">j/k · g · [/] · c · d</span>
+          <span class="dag-kbd-hint" title="j/k seq · g next pending gate · [/] upstream/downstream · c toggle list · d diff · l logs">j/k · g · [/] · c · d · l</span>
         </div>
         <div class="dag-bar-right legend">
           <span><i class="dot" style="background:var(--accent-submit)"></i>submit</span>
@@ -324,6 +344,13 @@ tr.diff-same td{color:var(--text-muted)}
           <span><i class="dot" style="background:var(--accent-pending)"></i>gate</span>
           <span class="legend-sep">·</span>
           <span title="Solid = causal ref, Dashed = gate decision, Dotted = log"><i class="edge-key"></i>ref <i class="edge-key dash"></i>gate <i class="edge-key dotl"></i>log</span>
+          <span class="legend-sep">·</span>
+          <span class="dag-zoom" role="group" aria-label="DAG zoom">
+            <button id="dagZoomOut" class="mini" title="Zoom out" aria-label="Zoom out">−</button>
+            <button id="dagZoomReset" class="mini" title="Reset zoom to 100%">100%</button>
+            <button id="dagZoomIn" class="mini" title="Zoom in" aria-label="Zoom in">+</button>
+            <button id="dagFit" class="mini" title="Fit DAG to viewport">Fit</button>
+          </span>
         </div>
       </div>
       <div id="dagWrap">
@@ -345,13 +372,13 @@ tr.diff-same td{color:var(--text-muted)}
         <button id="btnToggleList" class="mini" title="Collapse or expand record list (c)">Collapse</button>
       </div>
     </div>
-    <div id="nodes"></div>
+    <div id="nodes" role="listbox" aria-label="Records"></div>
   </div>
   <div id="right">
     <div class="tabs">
       <div class="tab-group" role="tablist">
-        <button id="tabInspector" class="active" role="tab" aria-selected="true">Inspector</button>
-        <button id="tabDiff" role="tab" aria-selected="false">Compare A/B</button>
+        <button id="tabInspector" class="active" role="tab" aria-selected="true" aria-controls="inspectorPane">Inspector</button>
+        <button id="tabDiff" role="tab" aria-selected="false" aria-controls="diffPane">Compare A/B</button>
       </div>
       <div id="abChips" class="ab-chips hidden">
         <span id="chipA" class="pill">A: -</span>
@@ -359,7 +386,7 @@ tr.diff-same td{color:var(--text-muted)}
         <button id="btnClearAB" class="mini hidden">Clear</button>
       </div>
     </div>
-    <div id="inspectorPane">
+    <div id="inspectorPane" role="tabpanel" aria-labelledby="tabInspector">
       <div id="inspectorEmpty" class="empty-hint">Select a node in the DAG or record list to inspect metadata, preview blobs, and trace causal edges.</div>
       <div id="inspectorBody" class="hidden">
         <div class="insp-card">
@@ -377,7 +404,7 @@ tr.diff-same td{color:var(--text-muted)}
         </details>
       </div>
     </div>
-    <div id="diffPane" class="hidden">
+    <div id="diffPane" class="hidden" role="tabpanel" aria-labelledby="tabDiff">
       <div class="diff-toolbar">
         <div id="diffSummary" style="font-size:12px;color:var(--text-muted)">Select Node A and Node B using the A / B buttons on records or inside the Inspector.</div>
         <button id="btnDiffChangesOnly" class="mini hidden">Changes only</button>
@@ -405,7 +432,7 @@ tr.diff-same td{color:var(--text-muted)}
   <div class="modal-card" style="width:580px">
     <h3 id="offlineModalTitle">Off-Host Human Approval Signature</h3>
     <p id="offlineModalDesc">Copy the unsigned approval JSON below, sign it on your trusted machine, and paste the signed JSON back.</p>
-    <code class="modal-cmd">ddp approve --sign - --key ~/.ddp/human.key</code>
+    <div class="modal-cmd-row"><code id="offlineCmdText" class="modal-cmd">ddp approve --sign - --key ~/.ddp/human.key</code><button id="offlineCmdCopy" class="mini" aria-label="Copy sign command">Copy</button></div>
     <div id="offlineError" class="modal-err" role="alert"></div>
     <label class="modal-label" for="offlineReqJson">1. Unsigned Approval Request (read-only)</label>
     <textarea id="offlineReqJson" readonly rows="8" aria-label="Unsigned Approval Request JSON"></textarea>
@@ -439,6 +466,12 @@ let IN_FLIGHT_APPROVAL = false;
 let LAST_GRAPH_SIG = null;
 let LAST_DIFF_SIG = null;
 let CONFIRM_GATE_KEY = null;
+let DAG_ZOOM = 1;
+let DAG_BASE_W = 440;
+let DAG_BASE_H = 160;
+let ACTIVE_BLOB_URL = null;
+let LAST_MODAL_TRIGGER = null;
+let HOVER_SEQ = null;
 
 // Minimal safe DOM & HTTP primitives (textContent/DOM nodes only).
 const $ = (id) => document.getElementById(id);
@@ -623,7 +656,11 @@ function updateHeaderBadges() {
   const isSlice = DATA.export_mode === 'slice';
   const sb = $('sliceBadge');
   sb.classList.toggle('hidden', !isSlice);
-  if (isSlice) sb.textContent = `slice (${(DATA.slice_targets || []).length})`;
+  if (isSlice) {
+    const targets = DATA.slice_targets || [];
+    sb.textContent = `slice (${targets.length})`;
+    sb.title = targets.length ? `Slice targets: ${targets.slice(0, 6).join(', ')}${targets.length > 6 ? '…' : ''}` : 'Slice bundle';
+  }
   const cid = DATA.chain_id || 'unknown';
   const cb = $('chainIdBadge');
   const shortCid = shortId(cid, 10, 4);
@@ -695,16 +732,43 @@ function computeAncestorsAndDescendants(seq) {
   return { incoming, outgoing };
 }
 
+function applyDagZoom(z) {
+  DAG_ZOOM = Math.max(0.25, Math.min(2.0, z));
+  const svg = $('dagSvg');
+  svg.setAttribute('width', String(Math.round(DAG_BASE_W * DAG_ZOOM)));
+  svg.setAttribute('height', String(Math.round(DAG_BASE_H * DAG_ZOOM)));
+  const zr = $('dagZoomReset');
+  if (zr) zr.textContent = `${Math.round(DAG_ZOOM * 100)}%`;
+}
+
+function fitDagZoom() {
+  const wrap = $('dagWrap');
+  if (!wrap || !DAG_BASE_W || !DAG_BASE_H) return;
+  const z = Math.min(1, (wrap.clientWidth - 16) / DAG_BASE_W, (wrap.clientHeight - 16) / DAG_BASE_H);
+  applyDagZoom(z);
+}
+
 function renderDagSvg(hlInfo, scrollToSelected) {
   const svg = $('dagSvg');
   svg.replaceChildren();
-  const nodes = (DATA && DATA.nodes) || [];
-  if (!nodes.length) {
+  const allNodes = (DATA && DATA.nodes) || [];
+  if (!DATA || !allNodes.length) {
+    DAG_BASE_W = 440; DAG_BASE_H = 160;
     svg.setAttribute('viewBox', '0 0 440 160');
-    svg.setAttribute('width', '440');
-    svg.setAttribute('height', '160');
+    applyDagZoom(1);
     const empty = svgEl('text', { x: 220, y: 84, 'text-anchor': 'middle', fill: '#98a1b5', style: 'font-family:var(--sans);font-size:12px' });
-    empty.textContent = 'No records yet';
+    empty.textContent = DATA ? 'No records yet' : 'Loading graph…';
+    svg.appendChild(empty);
+    return;
+  }
+
+  const nodes = HIDE_LOGS ? allNodes.filter(n => !isLogNode(n)) : allNodes;
+  if (!nodes.length) {
+    DAG_BASE_W = 440; DAG_BASE_H = 160;
+    svg.setAttribute('viewBox', '0 0 440 160');
+    applyDagZoom(1);
+    const empty = svgEl('text', { x: 220, y: 84, 'text-anchor': 'middle', fill: '#98a1b5', style: 'font-family:var(--sans);font-size:12px' });
+    empty.textContent = 'All records are hidden logs';
     svg.appendChild(empty);
     return;
   }
@@ -734,12 +798,13 @@ function renderDagSvg(hlInfo, scrollToSelected) {
 
   const width = Math.max(440, padX * 2 + (maxDepth + 1) * nodeW + maxDepth * colGap);
   const height = Math.max(200, padY * 2 + maxRows * nodeH + (maxRows - 1) * rowGap);
+  DAG_BASE_W = width;
+  DAG_BASE_H = height;
   svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
-  svg.setAttribute('width', String(width));
-  svg.setAttribute('height', String(height));
+  applyDagZoom(DAG_ZOOM);
 
   const defs = svgEl('defs');
-  for (const [id, color] of [['arrow-def', '#3c465b'], ['arrow-in', '#67a9f5'], ['arrow-out', '#e09f4a']]) {
+  for (const [id, color] of [['arrow-def', '#5d6984'], ['arrow-in', '#67a9f5'], ['arrow-out', '#e09f4a']]) {
     const mk = svgEl('marker', { id, viewBox: '0 0 10 10', refX: 10, refY: 5, markerWidth: 5.5, markerHeight: 5.5, orient: 'auto-start-reverse' });
     mk.appendChild(svgEl('path', { d: 'M 0 1 L 10 5 L 0 9 z', fill: color }));
     defs.appendChild(mk);
@@ -761,7 +826,10 @@ function renderDagSvg(hlInfo, scrollToSelected) {
     list.forEach((n, idx) => pos.set(n.seq, { x: padX + d * (nodeW + colGap), y: startY + idx * (nodeH + rowGap) }));
   }
 
+  const focusSeq = HOVER_SEQ !== null ? HOVER_SEQ : SELECTED_SEQ;
+  const focusHl = HOVER_SEQ !== null ? computeAncestorsAndDescendants(HOVER_SEQ) : hlInfo;
   const edgesLayer = svgEl('g', { id: 'dagEdges' });
+  const dimEdges = [], normEdges = [], hiEdges = [];
   for (const n of sorted) {
     const target = pos.get(n.seq);
     if (!target) continue;
@@ -771,20 +839,23 @@ function renderDagSvg(hlInfo, scrollToSelected) {
       const srcNode = bySeq.get(r);
       const x1 = src.x + nodeW, y1 = src.y + nodeH / 2, x2 = target.x - 1, y2 = target.y + nodeH / 2;
       const dx = Math.max(16, (x2 - x1) * 0.5);
-      let cls = 'dag-edge', marker = 'url(#arrow-def)';
+      let cls = 'dag-edge', marker = 'url(#arrow-def)', bucket = normEdges;
       if (isLogNode(n)) cls += ' e-log';
       else if (isGateNode(n, gMap) || (srcNode && isGateNode(srcNode, gMap))) cls += ' e-gate';
-      if (SELECTED_SEQ !== null) {
-        if (n.seq === SELECTED_SEQ || (hlInfo.incoming.has(n.seq) && hlInfo.incoming.has(r))) { cls += ' in'; marker = 'url(#arrow-in)'; }
-        else if (r === SELECTED_SEQ || (hlInfo.outgoing.has(r) && hlInfo.outgoing.has(n.seq))) { cls += ' out'; marker = 'url(#arrow-out)'; }
-        else cls += ' dim';
+      if (focusSeq !== null) {
+        if (n.seq === focusSeq || (focusHl.incoming.has(n.seq) && focusHl.incoming.has(r))) { cls += ' in'; marker = 'url(#arrow-in)'; bucket = hiEdges; }
+        else if (r === focusSeq || (focusHl.outgoing.has(r) && focusHl.outgoing.has(n.seq))) { cls += ' out'; marker = 'url(#arrow-out)'; bucket = hiEdges; }
+        else { cls += ' dim'; bucket = dimEdges; }
       }
-      edgesLayer.appendChild(svgEl('path', {
+      bucket.push(svgEl('path', {
         d: `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`,
         class: cls, 'marker-end': marker, 'data-from': r, 'data-to': n.seq
       }));
     }
   }
+  for (const e of dimEdges) edgesLayer.appendChild(e);
+  for (const e of normEdges) edgesLayer.appendChild(e);
+  for (const e of hiEdges) edgesLayer.appendChild(e);
   svg.appendChild(edgesLayer);
 
   const nodesLayer = svgEl('g', { id: 'dagNodes' });
@@ -794,17 +865,22 @@ function renderDagSvg(hlInfo, scrollToSelected) {
     const accent = nodeAccent(n, gMap);
     const rk = roleKey(n.writer_role);
     let cls = 'dag-node';
-    if (SELECTED_SEQ !== null) {
-      cls += n.seq === SELECTED_SEQ ? ' sel'
-        : hlInfo.incoming.has(n.seq) ? ' hl-in'
-        : hlInfo.outgoing.has(n.seq) ? ' hl-out' : ' dim';
+    if (focusSeq !== null) {
+      cls += n.seq === focusSeq ? ' sel'
+        : focusHl.incoming.has(n.seq) ? ' hl-in'
+        : focusHl.outgoing.has(n.seq) ? ' hl-out' : ' dim';
     }
-    const g = svgEl('g', { class: cls, transform: `translate(${p.x}, ${p.y})`, 'data-seq': n.seq, 'data-role': rk });
+    const lblText = nodeLabel(n);
+    const g = svgEl('g', {
+      class: cls, transform: `translate(${p.x}, ${p.y})`,
+      'data-seq': n.seq, 'data-role': rk, 'data-focus-key': `dag:${n.seq}`,
+      tabindex: '0', role: 'button', 'aria-label': `#${n.seq} ${n.op} ${lblText} (${rk})`
+    });
     const cardGroup = svgEl('g', { 'clip-path': 'url(#dag-card-clip)' });
-    cardGroup.appendChild(svgEl('rect', { class: 'card-bg', width: nodeW, height: nodeH, rx: 6, ry: 6 }));
+    cardGroup.appendChild(svgEl('rect', { class: 'card-fill', width: nodeW, height: nodeH, rx: 6, ry: 6 }));
     cardGroup.appendChild(svgEl('rect', { x: 0, y: 0, width: 3.5, height: nodeH, fill: accent }));
     g.appendChild(cardGroup);
-    g.appendChild(svgEl('rect', { class: 'card-bg', width: nodeW, height: nodeH, rx: 6, ry: 6, style: 'fill:none' }));
+    g.appendChild(svgEl('rect', { class: 'card-stroke', width: nodeW, height: nodeH, rx: 6, ry: 6 }));
     if (rk === 'agent') {
       g.appendChild(svgEl('rect', { class: 'card-inner', x: 2.5, y: 2.5, width: nodeW - 5, height: nodeH - 5, rx: 4.5, ry: 4.5 }));
     }
@@ -829,7 +905,17 @@ function renderDagSvg(hlInfo, scrollToSelected) {
     t2.textContent = shortDagLabel(nodeLabel(n), 22);
     tg.appendChild(t2);
     g.appendChild(tg);
-    g.addEventListener('click', () => selectNode(n.seq));
+    onActivate(g, () => selectNode(n.seq));
+    g.addEventListener('mouseenter', () => {
+      if (HOVER_SEQ === n.seq) return;
+      HOVER_SEQ = n.seq;
+      renderDagLineageHighlight();
+    });
+    g.addEventListener('mouseleave', () => {
+      if (HOVER_SEQ !== n.seq) return;
+      HOVER_SEQ = null;
+      renderDagLineageHighlight();
+    });
     nodesLayer.appendChild(g);
   }
   svg.appendChild(nodesLayer);
@@ -838,14 +924,47 @@ function renderDagSvg(hlInfo, scrollToSelected) {
     const wrap = $('dagWrap');
     const p = pos.get(SELECTED_SEQ);
     if (wrap) {
-      if (p.x < wrap.scrollLeft || p.x + nodeW > wrap.scrollLeft + wrap.clientWidth) {
-        wrap.scrollLeft = Math.max(0, p.x - wrap.clientWidth / 2 + nodeW / 2);
+      const m = 24;
+      const sx = p.x * DAG_ZOOM, sy = p.y * DAG_ZOOM;
+      const sw = nodeW * DAG_ZOOM, sh = nodeH * DAG_ZOOM;
+      if (sx - m < wrap.scrollLeft || sx + sw + m > wrap.scrollLeft + wrap.clientWidth) {
+        wrap.scrollLeft = Math.max(0, sx - wrap.clientWidth / 2 + sw / 2);
       }
-      if (p.y < wrap.scrollTop || p.y + nodeH > wrap.scrollTop + wrap.clientHeight) {
-        wrap.scrollTop = Math.max(0, p.y - wrap.clientHeight / 2 + nodeH / 2);
+      if (sy - m < wrap.scrollTop || sy + sh + m > wrap.scrollTop + wrap.clientHeight) {
+        wrap.scrollTop = Math.max(0, sy - wrap.clientHeight / 2 + sh / 2);
       }
     }
   }
+}
+
+function renderDagLineageHighlight() {
+  const focusSeq = HOVER_SEQ !== null ? HOVER_SEQ : SELECTED_SEQ;
+  const hl = computeAncestorsAndDescendants(focusSeq);
+  for (const g of document.querySelectorAll('#dagNodes .dag-node')) {
+    const seq = Number(g.getAttribute('data-seq'));
+    g.classList.remove('sel', 'hl-in', 'hl-out', 'dim');
+    if (focusSeq !== null) {
+      if (seq === focusSeq) g.classList.add('sel');
+      else if (hl.incoming.has(seq)) g.classList.add('hl-in');
+      else if (hl.outgoing.has(seq)) g.classList.add('hl-out');
+      else g.classList.add('dim');
+    }
+  }
+  const edgeLayer = $('dagEdges');
+  if (!edgeLayer) return;
+  const hi = [];
+  for (const p of edgeLayer.querySelectorAll('path.dag-edge')) {
+    const r = Number(p.getAttribute('data-from'));
+    const t = Number(p.getAttribute('data-to'));
+    p.classList.remove('in', 'out', 'dim');
+    p.setAttribute('marker-end', 'url(#arrow-def)');
+    if (focusSeq !== null) {
+      if (t === focusSeq || (hl.incoming.has(t) && hl.incoming.has(r))) { p.classList.add('in'); p.setAttribute('marker-end', 'url(#arrow-in)'); hi.push(p); }
+      else if (r === focusSeq || (hl.outgoing.has(r) && hl.outgoing.has(t))) { p.classList.add('out'); p.setAttribute('marker-end', 'url(#arrow-out)'); hi.push(p); }
+      else p.classList.add('dim');
+    }
+  }
+  for (const p of hi) edgeLayer.appendChild(p);
 }
 
 function selectNode(seq) {
@@ -923,7 +1042,7 @@ function refChip(seq, extraCls) {
   const chip = el('span', {
     cls: 'ref-chip' + (extraCls ? ' ' + extraCls : ''),
     text: `#${seq}`,
-    attrs: { tabindex: '0', role: 'button' }
+    attrs: { tabindex: '0', role: 'button', 'aria-label': `Jump to record #${seq}` }
   });
   onActivate(chip, () => selectNode(seq));
   return chip;
@@ -935,7 +1054,7 @@ function copyHashSpan(val, suffix = '') {
     cls: 'copy-chip',
     text,
     title: `${val} (click to copy)`,
-    attrs: { tabindex: '0', role: 'button' }
+    attrs: { tabindex: '0', role: 'button', 'aria-label': `Copy full hash ${val}` }
   });
   onActivate(s, () => copyText(String(val), s, 'Copied!'));
   return s;
@@ -977,6 +1096,13 @@ function showInspector(n, preservePreview = false) {
     appendKv(meta, 'label', nodeLabel(n), false);
   }
   if (hasInst) appendKv(meta, 'gate', String(n.body.meta.instructions), false);
+  const bMeta = (n.body && n.body.meta) || {};
+  for (const k of ['gate_decision', 'statement', 'rationale', 'summary', 'reason', 'excerpt', 'note', 'command', 'argv']) {
+    if (bMeta[k] !== undefined && bMeta[k] !== null && bMeta[k] !== '') {
+      const val = typeof bMeta[k] === 'string' ? bMeta[k] : JSON.stringify(bMeta[k]);
+      appendKv(meta, k, val, k === 'command' || k === 'argv' || k === 'gate_decision');
+    }
+  }
 
   const refs = n.refs || [];
   if (refs.length) appendKv(meta, 'refs', el('div', null, ...refs.map(r => refChip(r))), false);
@@ -997,6 +1123,7 @@ function showInspector(n, preservePreview = false) {
   const pv = $('blobPreview');
   const rawBar = $('rawBodyPreviewBar');
   if (preservePreview && pv.dataset.seq === String(n.seq)) return;
+  if (ACTIVE_BLOB_URL) { URL.revokeObjectURL(ACTIVE_BLOB_URL); ACTIVE_BLOB_URL = null; }
   pv.dataset.seq = String(n.seq);
   pv.replaceChildren();
   rawBar.replaceChildren();
@@ -1022,16 +1149,25 @@ async function loadBlobPreview(hash) {
   const my = ++ACTIVE_BLOB_REQ;
   const box = $('blobPreviewBox');
   if (!box) return;
+  if (ACTIVE_BLOB_URL) { URL.revokeObjectURL(ACTIVE_BLOB_URL); ACTIVE_BLOB_URL = null; }
+  const blobUrl = `/api/blob/${encodeURIComponent(hash)}`;
   const title = el('div', {
     text: `Blob ${hash} — loading…`,
-    style: { fontSize: '11px', fontFamily: 'var(--mono)', color: 'var(--text-muted)', overflowWrap: 'anywhere' }
+    style: { fontSize: '11px', fontFamily: 'var(--mono)', color: 'var(--text-muted)', overflowWrap: 'anywhere', minWidth: '0', flex: '1' }
   });
-  const wrap = el('div', { cls: 'preview-box' }, title);
+  const actions = el('div', { cls: 'preview-actions' });
+  const dlLink = el('a', {
+    cls: 'btn-link',
+    text: 'Download',
+    attrs: { href: blobUrl, download: `blob-${hash.slice(0, 12)}`, 'aria-label': `Download blob ${hash.slice(0, 12)}` }
+  });
+  actions.appendChild(dlLink);
+  const wrap = el('div', { cls: 'preview-box' }, el('div', { cls: 'preview-head' }, title, actions));
   box.replaceChildren(wrap);
 
   let r;
   try {
-    r = await fetch(`/api/blob/${encodeURIComponent(hash)}`);
+    r = await fetch(blobUrl);
   } catch (e) {
     if (my !== ACTIVE_BLOB_REQ) return;
     title.textContent = `Blob ${hash}`;
@@ -1045,24 +1181,37 @@ async function loadBlobPreview(hash) {
   const truncated = r.headers.get('x-ddp-truncated') === 'true';
   const origSize = r.headers.get('x-ddp-original-size');
   if (!r.ok) {
-    const errText = await r.text();
+    let msg = '';
+    if (r.status === 413) {
+      const parsed = await parseJsonSafe(r);
+      msg = parsed.error || 'Blob exceeds preview size limit.';
+    } else {
+      msg = await r.text();
+    }
     if (my !== ACTIVE_BLOB_REQ) return;
-    wrap.appendChild(el('pre', { text: errText }));
+    wrap.appendChild(el('pre', { text: msg }));
     return;
   }
   if (truncated) {
     wrap.appendChild(el('div', { cls: 'trunc-warn', text: `Preview truncated at 2 MiB (original size: ${origSize || 'unknown'} bytes).` }));
   }
   if (ctype.startsWith('image/')) {
-    wrap.appendChild(el('img', { attrs: { src: `/api/blob/${encodeURIComponent(hash)}`, alt: `Blob preview ${hash.slice(0, 12)}` } }));
+    const blob = await r.blob();
+    if (my !== ACTIVE_BLOB_REQ) return;
+    ACTIVE_BLOB_URL = URL.createObjectURL(blob);
+    wrap.appendChild(el('img', { attrs: { src: ACTIVE_BLOB_URL, alt: `Blob preview ${hash.slice(0, 12)}` } }));
   } else if (ctype.startsWith('application/json') || ctype.startsWith('text/plain')) {
     const txt = await r.text();
     if (my !== ACTIVE_BLOB_REQ) return;
+    const copyBtn = el('button', { cls: 'mini', text: 'Copy', attrs: { 'aria-label': 'Copy preview text' } });
+    copyBtn.addEventListener('click', () => copyText(txt, copyBtn, 'Copied!'));
+    actions.insertBefore(copyBtn, dlLink);
     wrap.appendChild(el('pre', { text: txt }));
   } else {
-    const buf = await r.arrayBuffer();
+    const lenHdr = r.headers.get('content-length');
+    const sizeText = lenHdr !== null ? `${lenHdr} bytes` : `${(await r.arrayBuffer()).byteLength} bytes`;
     if (my !== ACTIVE_BLOB_REQ) return;
-    wrap.appendChild(el('pre', { text: `Binary blob (${ctype || 'application/octet-stream'}, ${buf.byteLength} bytes) — preview disabled.` }));
+    wrap.appendChild(el('pre', { text: `Binary blob (${ctype || 'application/octet-stream'}, ${sizeText}) — preview disabled.` }));
   }
 }
 
@@ -1151,6 +1300,8 @@ function visibleNodesList(gMap = gateStatusMap()) {
 }
 
 function render(scrollToSelected = false) {
+  const prevFocus = document.activeElement;
+  const prevFocusKey = prevFocus && prevFocus.getAttribute ? prevFocus.getAttribute('data-focus-key') : null;
   const hlInfo = computeAncestorsAndDescendants(SELECTED_SEQ);
   renderDagSvg(hlInfo, scrollToSelected);
 
@@ -1173,10 +1324,13 @@ function render(scrollToSelected = false) {
 
     const gateBtn = (decision, cls, label, confirmLabel) => {
       const confirming = CONFIRM_GATE_KEY === `${g.scope}:${decision}`;
+      const gateNode = ((DATA && DATA.nodes) || []).find(x => x.seq === g.seq);
+      const refCount = gateNode ? (gateNode.refs || []).length : 0;
       const b = el('button', {
         cls: cls + (confirming ? ' confirming' : ''),
-        text: confirming ? confirmLabel : label,
-        title: confirming ? 'Click again to submit, or press Esc to cancel' : '',
+        text: confirming ? `${confirmLabel} (#${g.seq} · ${refCount} refs)` : label,
+        title: confirming ? `Click again to sign ${g.scope ? shortId(g.scope, 8, 4) : ''} or press Esc to cancel` : '',
+        attrs: { 'data-focus-key': `gate:${g.seq}:${decision}` },
         disabled: IN_FLIGHT_APPROVAL
       });
       b.addEventListener('click', (e) => { e.stopPropagation(); handleGateButtonClick(g, decision, b); });
@@ -1223,7 +1377,7 @@ function render(scrollToSelected = false) {
     const d = el('div', {
       cls,
       style: { borderLeftColor: nodeAccent(n, gMap) },
-      attrs: { tabindex: '0' }
+      attrs: { tabindex: '0', role: 'option', 'aria-selected': String(SELECTED_SEQ === n.seq), 'data-focus-key': `node:${n.seq}` }
     },
       el('div', { cls: 'node-row' },
         el('div', { cls: 'node-main' },
@@ -1244,12 +1398,33 @@ function render(scrollToSelected = false) {
   }));
   if (!scrollToSelected) nEl.scrollTop = prevScrollTop;
   updateABChips();
+  if (prevFocusKey) {
+    const restoreEl = document.querySelector(`[data-focus-key="${CSS.escape(prevFocusKey)}"]`);
+    if (restoreEl && restoreEl.focus) restoreEl.focus({ preventScroll: true });
+  }
 }
 
 const gateByScope = (scope) => ((DATA && DATA.gates) || []).find(g => g.scope === scope) || null;
 const gateTag = (scope) => { const g = gateByScope(scope); return g ? `Gate #${g.seq}` : `scope ${shortId(scope, 8, 4)}`; };
 
+function restoreModalTrigger() {
+  const t = LAST_MODAL_TRIGGER;
+  LAST_MODAL_TRIGGER = null;
+  if (t && document.contains(t) && t.focus) t.focus({ preventScroll: true });
+}
+
+function trapModalTab(e, modalId) {
+  const modal = $(modalId);
+  if (!modal) return;
+  const focusables = [...modal.querySelectorAll('button:not(:disabled), input:not(:disabled), textarea:not(:disabled), [tabindex="0"]')];
+  if (!focusables.length) return;
+  const first = focusables[0], last = focusables[focusables.length - 1];
+  if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+  else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+}
+
 function openPassModal(scope, decision, errText) {
+  if (!isModalOpen('passModal')) LAST_MODAL_TRIGGER = document.activeElement;
   PENDING_DECISION = { scope, decision };
   $('passModalDesc').textContent = `Enter passphrase for human.key to mark ${gateTag(scope)} as "${decision}". Never persisted in browser storage.`;
   $('passError').textContent = errText || '';
@@ -1264,6 +1439,7 @@ function closePassModal() {
   $('passInput').value = '';
   $('passError').textContent = '';
   $('passModal').classList.add('hidden');
+  restoreModalTrigger();
 }
 
 function closeOfflineModal() {
@@ -1272,9 +1448,11 @@ function closeOfflineModal() {
   $('offlineReqJson').value = '';
   $('offlineSignedJson').value = '';
   $('offlineModal').classList.add('hidden');
+  restoreModalTrigger();
 }
 
 async function openOfflineModal(scope, decision) {
+  if (!isModalOpen('offlineModal')) LAST_MODAL_TRIGGER = document.activeElement;
   IN_FLIGHT_APPROVAL = true;
   render(false);
   try {
@@ -1357,6 +1535,31 @@ async function decide(scope, decision, passphrase, btnEl) {
 }
 
 $('uiBannerClose').addEventListener('click', hideBanner);
+$('uiBannerRetry').addEventListener('click', () => { hideBanner(); load(true); });
+$('dagZoomOut').addEventListener('click', () => applyDagZoom(DAG_ZOOM / 1.25));
+$('dagZoomIn').addEventListener('click', () => applyDagZoom(DAG_ZOOM * 1.25));
+$('dagZoomReset').addEventListener('click', () => applyDagZoom(1));
+$('dagFit').addEventListener('click', fitDagZoom);
+
+(function setupDagPan() {
+  const wrap = $('dagWrap');
+  let dragging = false, sx = 0, sy = 0, sl = 0, st = 0;
+  wrap.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0 || (e.target && e.target.closest && e.target.closest('.dag-node'))) return;
+    dragging = true; sx = e.clientX; sy = e.clientY; sl = wrap.scrollLeft; st = wrap.scrollTop;
+    wrap.classList.add('panning');
+  });
+  window.addEventListener('pointermove', (e) => {
+    if (!dragging) return;
+    wrap.scrollLeft = sl - (e.clientX - sx);
+    wrap.scrollTop = st - (e.clientY - sy);
+  });
+  window.addEventListener('pointerup', () => {
+    if (!dragging) return;
+    dragging = false;
+    wrap.classList.remove('panning');
+  });
+})();
 const chainBadge = $('chainIdBadge');
 onActivate(chainBadge, () => { if (DATA && DATA.chain_id) copyText(DATA.chain_id, chainBadge, 'Copied!'); });
 $('btnHideLogs').addEventListener('click', () => { HIDE_LOGS = !HIDE_LOGS; render(false); });
@@ -1386,6 +1589,10 @@ offlineCopyBtn.addEventListener('click', () => {
   const val = $('offlineReqJson').value;
   if (val) copyText(val, offlineCopyBtn, 'Copied!');
 });
+const offlineCmdCopyBtn = $('offlineCmdCopy');
+offlineCmdCopyBtn.addEventListener('click', () => {
+  copyText($('offlineCmdText').textContent, offlineCmdCopyBtn, 'Copied!');
+});
 
 const submitPass = () => {
   if (!PENDING_DECISION) return;
@@ -1405,7 +1612,11 @@ document.addEventListener('keydown', (e) => {
     if (offOpen) return closeOfflineModal();
     if (CONFIRM_GATE_KEY) { CONFIRM_GATE_KEY = null; return render(false); }
   }
-  if (passOpen || offOpen) return;
+  if (passOpen || offOpen) {
+    if (e.key === 'Tab') trapModalTab(e, passOpen ? 'passModal' : 'offlineModal');
+    return;
+  }
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
   const tag = (e.target && e.target.tagName) ? e.target.tagName.toUpperCase() : '';
   if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
   if (e.key === 'ArrowDown' || e.key === 'j' || e.key === 'ArrowUp' || e.key === 'k') {
