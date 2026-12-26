@@ -1,3 +1,6 @@
+use std::collections::HashMap;
+use std::sync::{Mutex, OnceLock};
+use crate::layer1::{load_records_after, verify_delta_records_l1};
 use std::collections::{BTreeMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -21,7 +24,7 @@ use crate::layer2::{
     parse_body_op, validate_and_apply_layer2_with_hook, ParsedOp, StateView,
 };
 use crate::layer3::{
-    replay_and_verify_l2_l3, rule_allows_empty_register, run_layer3_stack_with_bytes, RuleRegistry,
+    replay_and_verify_l2_l3, replay_records_into_state, rule_allows_empty_register, run_layer3_stack_with_bytes, RuleRegistry,
 };
 use crate::path_safety::{
     ingest_open_file_to_cas, open_workspace_file_nofollow, verify_ddp_dir_no_symlinks,
@@ -86,6 +89,127 @@ pub(crate) fn find_project_root(start: &Path) -> Result<PathBuf> {
             ));
         }
     }
+}
+
+
+struct CachedRuntimeState {
+    chain_id: Option<String>,
+    head_seq: i64,
+    head_hash: Hash32,
+    state: StateView,
+}
+
+fn runtime_state_cache() -> &'static Mutex<HashMap<PathBuf, CachedRuntimeState>> {
+    static CACHE: OnceLock<Mutex<HashMap<PathBuf, CachedRuntimeState>>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn cache_key(project_root: &Path) -> PathBuf {
+    fs::canonicalize(project_root).unwrap_or_else(|_| project_root.to_path_buf())
+}
+
+/// Take a verified in-process `StateView` for `project_root` (zero-clone):
+/// - Exact `(chain_id, head_seq, head_hash)` hit -> O(1), zero SQLite scan.
+/// - Monotonic forward delta (`head_seq > cached.head_seq` with same `chain_id`) -> loads & verifies ONLY `seq > cached.head_seq`.
+/// - Miss / reset / fork / mismatch -> full cold Layer 2+3 replay.
+pub(crate) fn take_or_load_runtime_state(
+    conn: &Connection,
+    project_root: &Path,
+    blobs_dir: &Path,
+    reg: &RuleRegistry,
+) -> Result<(StateView, Option<(i64, Hash32)>, Option<String>)> {
+    let head = get_head(conn)?;
+    let chain_id = get_meta(conn, "chain_id")?;
+    let key = cache_key(project_root);
+
+    let cached_opt = runtime_state_cache()
+        .lock()
+        .ok()
+        .and_then(|mut map| map.remove(&key));
+
+    if let (Some((db_seq, db_hash)), Some(mut cached)) = (head, cached_opt) {
+        if cached.chain_id == chain_id {
+            if cached.head_seq == db_seq && cached.head_hash == db_hash {
+                return Ok((cached.state, head, chain_id));
+            }
+            if db_seq > cached.head_seq {
+                let delta = load_records_after(conn, cached.head_seq)?;
+                if !delta.is_empty()
+                    && verify_delta_records_l1(cached.head_seq + 1, cached.head_hash, &delta).is_ok()
+                    && delta.last().map(|r| (r.seq, r.record_hash)) == Some((db_seq, db_hash))
+                {
+                    if replay_records_into_state(
+                        &mut cached.state,
+                        &delta,
+                        conn,
+                        Some(blobs_dir),
+                        reg,
+                        chain_id.as_deref(),
+                    )
+                    .is_ok()
+                    {
+                        return Ok((cached.state, head, chain_id));
+                    }
+                }
+            }
+        }
+    }
+
+    let records = load_all_records(conn)?;
+    let state = if records.is_empty() {
+        StateView::new()
+    } else {
+        replay_and_verify_l2_l3(&records, conn, Some(blobs_dir), reg, chain_id.as_deref())?
+    };
+    Ok((state, head, chain_id))
+}
+
+/// Store a verified `StateView` back into the in-process runtime cache after a read or committed tx.
+pub(crate) fn put_runtime_state(
+    project_root: &Path,
+    chain_id: Option<String>,
+    head_seq: i64,
+    head_hash: Hash32,
+    state: StateView,
+) {
+    let key = cache_key(project_root);
+    if let Ok(mut map) = runtime_state_cache().lock() {
+        if map.len() >= 16 && !map.contains_key(&key) {
+            map.clear();
+        }
+        map.insert(
+            key,
+            CachedRuntimeState {
+                chain_id,
+                head_seq,
+                head_hash,
+                state,
+            },
+        );
+    }
+}
+
+/// Borrow the verified runtime `StateView` for read-only callers (e.g. MCP tools) with zero `StateView::clone()`.
+pub(crate) fn with_cached_runtime_state<R>(
+    project_root: &Path,
+    f: impl FnOnce(&StateView) -> Result<R>,
+) -> Result<R> {
+    verify_ddp_dir_no_symlinks(project_root)?;
+    let db = chain_db_path(project_root);
+    if !db.is_file() {
+        return Err(DdpError::NotStarted(
+            "chain not started (.ddp/chain.ddp missing); run `ddp start`".into(),
+        ));
+    }
+    let conn = open_readonly(&db)?;
+    let blobs_dir = blobs_dir_path(project_root);
+    let reg = project_registry(Some(project_root));
+    let (state, head, chain_id) = take_or_load_runtime_state(&conn, project_root, &blobs_dir, &reg)?;
+    let res = f(&state);
+    if let Some((hseq, hhash)) = head {
+        put_runtime_state(project_root, chain_id, hseq, hhash, state);
+    }
+    res
 }
 
 pub fn load_verified_runtime_state(project_root: &Path) -> Result<(StateView, Vec<crate::layer1::RecordRow>)> {
@@ -242,13 +366,8 @@ pub fn append_record_locked(
     let blobs_dir = blobs_dir_path(project_root);
     let reg = project_registry(Some(project_root));
 
-    let records = load_all_records(&conn)?;
-    let chain_id = get_meta(&conn, "chain_id")?;
-    let pre_state = if records.is_empty() {
-        StateView::new()
-    } else {
-        replay_and_verify_l2_l3(&records, &conn, Some(&blobs_dir), &reg, chain_id.as_deref())?
-    };
+    let (pre_state, pre_head, chain_id) =
+        take_or_load_runtime_state(&conn, project_root, &blobs_dir, &reg)?;
 
     let writer = sk.verifying_key().to_bytes();
 
@@ -278,6 +397,9 @@ pub fn append_record_locked(
         if let Some((existing_seq, existing_hash)) =
             pre_state.check_idempotency(norm_scope, writer, key, &body_hash, &refs)?
         {
+            if let Some((hseq, hhash)) = pre_head {
+                put_runtime_state(project_root, chain_id, hseq, hhash, pre_state);
+            }
             return Ok((existing_seq, existing_hash, true));
         }
     }
@@ -319,6 +441,12 @@ pub fn append_record_locked(
     };
     insert_record_in_tx(&tx, &rec, &body_bytes, cid_opt)?;
     tx.commit()?;
+    let final_cid = if rec.seq == 1 {
+        cid_opt.map(|s| s.to_string()).or(chain_id)
+    } else {
+        chain_id
+    };
+    put_runtime_state(project_root, final_cid, rec.seq, rec.record_hash, state);
     Ok((rec.seq, rec.record_hash, false))
 }
 
@@ -953,15 +1081,14 @@ pub fn apply_signed_approval(
     let blobs_dir = blobs_dir_path(project_root);
     let reg = project_registry(Some(project_root));
 
-    let records = load_all_records(&conn)?;
-    let chain_id = get_meta(&conn, "chain_id")?;
+    let (pre_state, _pre_head, chain_id) =
+        take_or_load_runtime_state(&conn, project_root, &blobs_dir, &reg)?;
     if chain_id.as_deref() != Some(req.chain_id.as_str()) {
         return Err(DdpError::InvalidInput(format!(
             "signed approval chain_id mismatch (expected {:?}, got {})",
             chain_id, req.chain_id
         )));
     }
-    let pre_state = replay_and_verify_l2_l3(&records, &conn, Some(&blobs_dir), &reg, chain_id.as_deref())?;
     if pre_state.roles.get(&writer) != Some(&crate::layer2::Role::Human) {
         return Err(DdpError::Layer2(
             "signed approval writer is not registered as human role".into(),
@@ -1004,5 +1131,6 @@ pub fn apply_signed_approval(
     )?;
     insert_record_in_tx(&tx, &rec, &body_bytes, None)?;
     tx.commit()?;
+    put_runtime_state(project_root, chain_id, rec.seq, rec.record_hash, state);
     Ok((rec.seq, rec.record_hash))
 }

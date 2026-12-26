@@ -15,14 +15,13 @@ use serde_json::json;
 use crate::crypto::{decode_hex32, hex_encode, random_hex16, sha256, Hash32, PubKey32};
 use crate::error::{DdpError, Result};
 use crate::layer1::{
-    blobs_dir_path, get_head, get_meta, insert_record_in_tx, load_all_records, normalize_refs,
+    blobs_dir_path, get_head, insert_record_in_tx, normalize_refs,
     open_runtime_rw, read_blob_verified, sign_new_record, CommitLock,
 };
 use crate::layer2::parse_body_op;
-use crate::layer3::replay_and_verify_l2_l3;
 use crate::ops::{
-    guess_mime, load_role_key, project_registry, upsert_extra_blobs,
-    validate_and_apply_l2_l3_in_tx, ExtraBlob,
+    guess_mime, load_role_key, project_registry, put_runtime_state, take_or_load_runtime_state,
+    upsert_extra_blobs, validate_and_apply_l2_l3_in_tx, ExtraBlob,
 };
 use crate::path_safety::{
     hash_open_file, ingest_open_file_to_cas, open_external_file_nofollow,
@@ -273,18 +272,11 @@ pub fn execute_controlled(project_root: &Path, mut req: ExecRequest) -> Result<E
     let blobs_dir = blobs_dir_path(project_root);
     let reg = project_registry(Some(project_root));
     let mut conn = open_runtime_rw(project_root)?;
-    let initial_records = load_all_records(&conn)?;
-    if initial_records.is_empty() {
+    let (state, pre_head, chain_id) =
+        take_or_load_runtime_state(&conn, project_root, &blobs_dir, &reg)?;
+    if pre_head.is_none() {
         return Err(DdpError::NotStarted("chain not started".into()));
     }
-    let chain_id = get_meta(&conn, "chain_id")?;
-    let state = replay_and_verify_l2_l3(
-        &initial_records,
-        &conn,
-        Some(&blobs_dir),
-        &reg,
-        chain_id.as_deref(),
-    )?;
 
     let env_entry = state.resolve_env_profile(req.env_profile.as_deref())?.clone();
     let env_sk = load_role_key(project_root, &format!("env_{}", env_entry.profile), None)?;
@@ -487,6 +479,10 @@ pub fn execute_controlled(project_root: &Path, mut req: ExecRequest) -> Result<E
             hash: entry.item.hash.clone(),
             size: entry.item.size,
         });
+    }
+
+    if let Some((hseq, hhash)) = pre_head {
+        put_runtime_state(project_root, chain_id, hseq, hhash, state);
     }
 
     // Step C: Spawn subprocess in its own process group (from here on, fence stays 'uncertain' on crash/error)
@@ -721,15 +717,8 @@ pub fn execute_controlled(project_root: &Path, mut req: ExecRequest) -> Result<E
     // Step E: Acquire `.ddp/commit.lock` and atomically validate + sign + commit all 3 steps + fence='committed'
     let _commit_lock = CommitLock::acquire(project_root)?;
     let mut conn = open_runtime_rw(project_root)?;
-    let latest_records = load_all_records(&conn)?;
-    let latest_cid = get_meta(&conn, "chain_id")?;
-    let mut cur_state = replay_and_verify_l2_l3(
-        &latest_records,
-        &conn,
-        Some(&blobs_dir),
-        &reg,
-        latest_cid.as_deref(),
-    )?;
+    let (mut cur_state, _latest_head, latest_cid) =
+        take_or_load_runtime_state(&conn, project_root, &blobs_dir, &reg)?;
 
     let (mut cur_seq, mut cur_prev) = get_head(&conn)?.ok_or_else(|| {
         DdpError::NotStarted("missing chain head during exec commit".into())
@@ -881,6 +870,7 @@ pub fn execute_controlled(project_root: &Path, mut req: ExecRequest) -> Result<E
         )));
     }
     tx.commit()?;
+    put_runtime_state(project_root, latest_cid, drec.seq, drec.record_hash, cur_state);
 
     Ok(ExecResult {
         submit_seq,

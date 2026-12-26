@@ -77,7 +77,7 @@ pub(crate) struct SlotHead {
 
 #[derive(Debug, Clone)]
 pub struct RuleRegistry {
-    builtin_toml: HashMap<String, (String, String)>, // name -> (raw_toml, sha256_hex)
+    builtin_toml: HashMap<String, (TomlRule, String)>, // name -> (pre-parsed TomlRule, sha256_hex)
     search_dirs: Vec<PathBuf>,
 }
 
@@ -87,14 +87,14 @@ impl RuleRegistry {
         builtin_toml.insert(
             "ooda".to_string(),
             (
-                BUILTIN_OODA_TOML.to_string(),
+                parse_toml_rule(BUILTIN_OODA_TOML).expect("valid builtin ooda.toml"),
                 hex_encode(&sha256(BUILTIN_OODA_TOML.as_bytes())),
             ),
         );
         builtin_toml.insert(
             "execution".to_string(),
             (
-                BUILTIN_EXECUTION_TOML.to_string(),
+                parse_toml_rule(BUILTIN_EXECUTION_TOML).expect("valid builtin execution.toml"),
                 hex_encode(&sha256(BUILTIN_EXECUTION_TOML.as_bytes())),
             ),
         );
@@ -136,10 +136,9 @@ impl RuleRegistry {
 
     /// Load a rule/checker strictly verifying SHA-256 against `expected_pin_hex` (Fail-Closed).
     pub(crate) fn load_pinned(&self, name: &str, expected_pin_hex: &str) -> Result<LoadedRule> {
-        if let Some((raw, h)) = self.builtin_toml.get(name) {
+        if let Some((parsed, h)) = self.builtin_toml.get(name) {
             if h == expected_pin_hex {
-                let parsed = parse_toml_rule(raw)?;
-                return Ok(LoadedRule::Declarative(parsed));
+                return Ok(LoadedRule::Declarative(parsed.clone()));
             }
         }
         for dir in &self.search_dirs {
@@ -1144,6 +1143,19 @@ pub fn replay_and_verify_l2_l3(
     expected_chain_id: Option<&str>,
 ) -> Result<StateView> {
     let mut state = StateView::new();
+    replay_records_into_state(&mut state, records, conn, blobs_dir, registry, expected_chain_id)?;
+    Ok(state)
+}
+
+/// Incrementally replay and verify a contiguous slice of records into an existing `StateView`.
+pub(crate) fn replay_records_into_state(
+    state: &mut StateView,
+    records: &[RecordRow],
+    conn: &Connection,
+    blobs_dir: Option<&Path>,
+    registry: &RuleRegistry,
+    expected_chain_id: Option<&str>,
+) -> Result<()> {
     for rec in records {
         let body_bytes = read_blob_verified(conn, blobs_dir, &rec.body)?;
         let (body_val, op) = parse_body_op(&body_bytes)?;
@@ -1176,7 +1188,7 @@ pub fn replay_and_verify_l2_l3(
 
         // Validate Layer 2 first, run Layer 3 on unmodified pre_state, then apply Layer 2 in place (zero clones).
         validate_and_apply_layer2_with_hook(
-            &mut state,
+            state,
             rec,
             &op,
             allow_empty,
@@ -1195,6 +1207,6 @@ pub fn replay_and_verify_l2_l3(
             },
         )?;
     }
-    Ok(state)
+    Ok(())
 }
 

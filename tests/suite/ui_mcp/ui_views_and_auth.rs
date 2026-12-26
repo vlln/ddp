@@ -785,3 +785,165 @@ fn ui_local_approve_validates_decision_and_preserves_note() {
     let last_body: Value = serde_json::from_slice(&last_bytes).unwrap();
     assert_eq!(last_body["meta"]["note"], "Verified repro logs and patches");
 }
+
+#[test]
+fn obs_runtime_state_cache_external_delta_and_ui_incremental_graph() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    fs::write(root.join("seed.txt"), b"delta-seed").unwrap();
+
+    let start = start_project(
+        root,
+        &["seed.txt".to_string()],
+        &["ooda".to_string()],
+        "default",
+        Some("Verify incremental RuntimeStateCache and UI graph delta"),
+        None,
+    )
+    .unwrap();
+
+    let port = pick_free_port();
+    let ui = spawn_ui(root, port, &[]);
+
+    let fetch_graph = || -> (String, Value, Vec<u8>) {
+        let (hdr, body) = http_raw_bytes(
+            port,
+            &format!("GET /api/graph HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n"),
+        );
+        let val: Value = serde_json::from_slice(&body).unwrap();
+        (hdr, val, body)
+    };
+
+    // 1. Cold load + warm exact-hit on UI graph cache
+    let (hdr1, g1, raw1) = fetch_graph();
+    assert!(hdr1.starts_with("HTTP/1.1 200 OK"), "cold status: {hdr1}");
+    assert_eq!(g1["nodes"].as_array().unwrap().len(), 3);
+    let (hdr2, _g2, raw2) = fetch_graph();
+    assert!(hdr2.starts_with("HTTP/1.1 200 OK"), "warm status: {hdr2}");
+    assert_eq!(raw1, raw2, "warm hit must return identical serialized graph bytes");
+
+    // 2. External writer appends 2 records while UI server stays alive
+    let agent_sk = ddp::ops::load_role_key(root, "agent", None).unwrap();
+    let seed_coord = g1["nodes"].as_array().unwrap().iter().find(|n| n["seq"] == 2).unwrap()["hash"].as_str().unwrap().to_string();
+    let mut seed_ref = [0u8; 32]; for i in 0..32 { seed_ref[i] = u8::from_str_radix(&seed_coord[i*2..i*2+2], 16).unwrap(); }
+    let ori_bytes = b"orient analysis".to_vec();
+    let ori_hash_bytes = ddp::crypto::sha256(&ori_bytes);
+    let ori_hash = hex_encode(&ori_hash_bytes);
+    let ori_body = json!({
+        "op": "register",
+        "scope": start.task_scope_hash,
+        "kind": "orient",
+        "item": { "name": "ori.txt", "hash": ori_hash, "size": ori_bytes.len(), "mime": "text/plain" },
+        "meta": {}
+    });
+    let (seq4, ori_rec_hash, _) = ddp::ops::append_record_locked(
+        root,
+        &agent_sk,
+        &ori_body,
+        vec![seed_ref],
+        vec![ddp::ops::ExtraBlob::Inline(ori_hash_bytes, ori_bytes)],
+        false,
+        false,
+    )
+    .unwrap();
+    assert_eq!(seq4, 4);
+
+    let dec_bytes = b"decision plan".to_vec();
+    let dec_hash_bytes = ddp::crypto::sha256(&dec_bytes);
+    let dec_hash = hex_encode(&dec_hash_bytes);
+    let dec_body = json!({
+        "op": "register",
+        "scope": start.task_scope_hash,
+        "kind": "decision",
+        "item": { "name": "dec.txt", "hash": dec_hash, "size": dec_bytes.len(), "mime": "text/plain" },
+        "meta": {}
+    });
+    let (seq5, dec_rec_hash, _) = ddp::ops::append_record_locked(
+        root,
+        &agent_sk,
+        &dec_body,
+        vec![ori_rec_hash],
+        vec![ddp::ops::ExtraBlob::Inline(dec_hash_bytes, dec_bytes)],
+        false,
+        false,
+    )
+    .unwrap();
+    assert_eq!(seq5, 5);
+
+    // 3. UI server must catch up via verified forward delta (3 -> 5 nodes)
+    let (hdr3, g3, _) = fetch_graph();
+    assert!(hdr3.starts_with("HTTP/1.1 200 OK"), "delta status: {hdr3}");
+    let nodes3 = g3["nodes"].as_array().unwrap();
+    assert_eq!(nodes3.len(), 5, "UI incremental delta must reflect both new records");
+    let ori_hex = hex_encode(&ori_rec_hash);
+    let dec_hex = hex_encode(&dec_rec_hash);
+    assert!(nodes3.iter().any(|n| n["hash"] == ori_hex), "orient node missing after delta");
+    assert!(nodes3.iter().any(|n| n["hash"] == dec_hex), "decision node missing after delta");
+
+    // 4. Separate external MCP subprocess appends seq 6 -> in-process RuntimeStateCache catches up on seq 7
+    let mut mcp = Command::new(bin())
+        .current_dir(root)
+        .args(["mcp", "serve"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    {
+        let stdin = mcp.stdin.as_mut().unwrap();
+        let init_req = json!({
+            "jsonrpc": "2.0", "id": 1, "method": "initialize",
+            "params": { "protocolVersion": "2024-11-05", "capabilities": {}, "clientInfo": { "name": "test", "version": "1" } }
+        });
+        let reg_req = json!({
+            "jsonrpc": "2.0", "id": 2, "method": "tools/call",
+            "params": {
+                "name": "ddp_register",
+                "arguments": {
+                    "scope": start.task_scope_hash,
+                    "kind": "orient",
+                    "item": { "name": "ext.txt", "content_utf8": "from external mcp" },
+                    "predecessors": [seed_coord]
+                }
+            }
+        });
+        writeln!(stdin, "{init_req}").unwrap();
+        writeln!(stdin, "{reg_req}").unwrap();
+    }
+    let mcp_out = mcp.wait_with_output().unwrap();
+    assert!(mcp_out.status.success(), "external mcp failed: {}", String::from_utf8_lossy(&mcp_out.stderr));
+
+    // In-process writer (whose RuntimeStateCache is still at seq 5) appends seq 7 via verified delta catch-up
+    let ori2_bytes = b"after external mcp".to_vec();
+    let ori2_hash_bytes = ddp::crypto::sha256(&ori2_bytes);
+    let ori2_hash = hex_encode(&ori2_hash_bytes);
+    let ori2_body = json!({
+        "op": "register",
+        "scope": start.task_scope_hash,
+        "kind": "orient",
+        "item": { "name": "ori2.txt", "hash": ori2_hash, "size": ori2_bytes.len(), "mime": "text/plain" },
+        "meta": {}
+    });
+    let (seq7, _, _) = ddp::ops::append_record_locked(
+        root,
+        &agent_sk,
+        &ori2_body,
+        vec![seed_ref],
+        vec![ddp::ops::ExtraBlob::Inline(ori2_hash_bytes, ori2_bytes)],
+        false,
+        false,
+    )
+    .unwrap();
+    assert_eq!(seq7, 7, "in-process RuntimeStateCache must catch up past external seq 6 to seq 7");
+
+    // UI must also catch up to all 7 nodes
+    let (hdr4, g4, _) = fetch_graph();
+    assert!(hdr4.starts_with("HTTP/1.1 200 OK"));
+    assert_eq!(g4["nodes"].as_array().unwrap().len(), 7);
+
+    kill_and_wait(ui);
+
+    // Cold offline verification must confirm all 7 records
+    let (_state, recs, _) = verify_target_path(root, None, None).unwrap();
+    assert_eq!(recs.len(), 7);
+}

@@ -480,10 +480,15 @@ fn layer3_02_blob_dir_cleaned_on_nonzero_exit_and_timeout() {
     }
     assert_eq!(before, after_nz, "blob_dir leaked after checker nonzero exit");
 
-    // Timeout (> 5s)
-    let before_to = snapshot_ddp_chk_dirs();
+    // Timeout (> 5s): record exact blob_dir created for this invocation to avoid /tmp race with parallel tests
+    let marker_file = tempfile::NamedTempFile::new().unwrap();
+    let marker_path = marker_file.path().to_path_buf();
+    let timeout_script = format!(
+        "#!/bin/sh\npython3 -c 'import json,sys; d=json.load(sys.stdin); open({:?}, \"w\").write(d[\"blob_dir\"])'\nsleep 15\n",
+        marker_path.to_str().unwrap()
+    );
     let (dir_to, _, scope_to) =
-        setup_external_checker_project("#!/bin/sh\nsleep 15\n", 0o755);
+        setup_external_checker_project(&timeout_script, 0o755);
     let (state_to, rec_to, bv_to, bb_to) = make_candidate_register(dir_to.path(), &scope_to);
     let (_, op_to) = parse_body_op(&bb_to).unwrap();
     let conn_to = open_runtime_rw(dir_to.path()).unwrap();
@@ -499,13 +504,18 @@ fn layer3_02_blob_dir_cleaned_on_nonzero_exit_and_timeout() {
         &conn_to,
         Some(&blobs_dir_path(dir_to.path())),
     );
-    let after_to = snapshot_ddp_chk_dirs();
     eprintln!("[PROBE layer3_02b] timeout => {res_to:?}");
     match res_to {
         Err(DdpError::Layer3 { code, .. }) => assert_eq!(code, "checker_timeout"),
         other => panic!("expected checker_timeout, got {other:?}"),
     }
-    assert_eq!(before_to, after_to, "blob_dir leaked after checker timeout");
+    let recorded_blob_dir = std::fs::read_to_string(&marker_path).unwrap_or_default();
+    assert!(!recorded_blob_dir.trim().is_empty(), "checker should have recorded its blob_dir before timing out");
+    assert!(
+        !std::path::Path::new(recorded_blob_dir.trim()).exists(),
+        "blob_dir '{}' leaked after checker timeout",
+        recorded_blob_dir.trim()
+    );
 }
 
 #[test]

@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde_json::{json, Value};
@@ -10,11 +10,22 @@ use serde_json::{json, Value};
 use crate::crypto::{decode_hex32, hex_encode, random_hex16, StoredKey};
 use crate::error::{DdpError, Result};
 use crate::layer1::{
-    blobs_dir_path, chain_db_path, get_blob_meta, get_head, get_meta, open_readonly,
-    read_blob_verified,
+    blobs_dir_path, chain_db_path, get_blob_meta, get_head, get_meta, load_records_after,
+    open_readonly, read_blob_verified, verify_delta_records_l1,
 };
 use crate::layer2::parse_body_op;
 use crate::ops::{append_record_locked, keys_dir, load_role_key, verify_target_path_with_rules};
+
+struct CachedGraphState {
+    chain_id: Option<String>,
+    head_seq: i64,
+    head_hash: crate::crypto::Hash32,
+    human_key_mode: &'static str,
+    human_key_encrypted: bool,
+    state: crate::layer2::StateView,
+    nodes: Vec<Value>,
+    json_bytes: Vec<u8>,
+}
 
 struct UiConfig {
     target_path: PathBuf,
@@ -23,6 +34,7 @@ struct UiConfig {
     port: u16,
     csrf_token: String,
     rules_dir: Option<PathBuf>,
+    graph_cache: Mutex<Option<CachedGraphState>>,
 }
 
 /// Start localhost-only live decision graph HTTP + SSE server with optional external rules directory.
@@ -72,6 +84,7 @@ pub(crate) fn serve_ui_with_rules(
         port: actual_port,
         csrf_token,
         rules_dir: rules_dir.map(|p| p.to_path_buf()),
+        graph_cache: Mutex::new(None),
     });
 
     eprintln!(
@@ -267,9 +280,8 @@ fn handle_connection(mut stream: TcpStream, cfg: &UiConfig) -> Result<()> {
             write_response(&mut stream, "200 OK", "text/html; charset=utf-8", html.as_bytes())?;
         }
         ("GET", "/api/graph") => {
-            match build_graph_json(&cfg.target_path, cfg.is_runtime, cfg.read_only, cfg.rules_dir.as_deref()) {
-                Ok(v) => {
-                    let body = serde_json::to_vec(&v).unwrap();
+            match build_graph_bytes_cached(cfg) {
+                Ok(body) => {
                     write_response(&mut stream, "200 OK", "application/json", &body)?;
                 }
                 Err(e) => {
@@ -767,52 +779,140 @@ fn handle_blob_request(stream: &mut TcpStream, cfg: &UiConfig, raw_hex: &str) ->
     Ok(())
 }
 
-fn build_graph_json(
-    target: &Path,
-    is_runtime: bool,
-    read_only: bool,
-    rules_dir: Option<&Path>,
+fn build_graph_node(
+    rec: &crate::layer1::RecordRow,
+    state: &crate::layer2::StateView,
+    conn: &rusqlite::Connection,
+    blobs_dir: Option<&Path>,
 ) -> Result<Value> {
-    let (state, records, _) = verify_target_path_with_rules(target, None, None, rules_dir)?;
-    let db_path = if target.is_dir() {
-        chain_db_path(target)
+    let body_bytes = read_blob_verified(conn, blobs_dir, &rec.body)?;
+    let (body_val, _) = parse_body_op(&body_bytes)?;
+    let op = body_val.get("op").and_then(|v| v.as_str()).unwrap_or("");
+    let scope = body_val.get("scope").and_then(|v| v.as_str());
+    let item_hash = body_val
+        .get("item")
+        .and_then(|i| i.get("hash"))
+        .and_then(|v| v.as_str());
+    let role = state
+        .role_of(&rec.writer)
+        .map(|r| r.as_str())
+        .unwrap_or("unknown");
+    Ok(json!({
+        "seq": rec.seq,
+        "hash": hex_encode(&rec.record_hash),
+        "body_hash": hex_encode(&rec.body),
+        "item_hash": item_hash,
+        "scope": scope,
+        "op": op,
+        "writer_role": role,
+        "refs": rec.refs.iter().map(|h| state.hash_to_seq.get(h).copied().unwrap_or(0)).collect::<Vec<_>>(),
+        "body": body_val
+    }))
+}
+
+fn build_graph_bytes_cached(cfg: &UiConfig) -> Result<Vec<u8>> {
+    let db_path = if cfg.is_runtime {
+        chain_db_path(&cfg.target_path)
     } else {
-        target.to_path_buf()
+        cfg.target_path.clone()
     };
-    let blobs_dir = if target.is_dir() {
-        Some(blobs_dir_path(target))
+    let blobs_dir = if cfg.is_runtime {
+        Some(blobs_dir_path(&cfg.target_path))
     } else {
         None
     };
     let conn = open_readonly(&db_path)?;
+    let head_opt = get_head(&conn)?;
+    let chain_id = get_meta(&conn, "chain_id")?;
+    let human_key_mode = if cfg.read_only || !cfg.is_runtime {
+        "read-only"
+    } else {
+        crate::ops::detect_human_key_mode(&cfg.target_path)
+    };
+    let human_key_encrypted = is_human_key_encrypted(&cfg.target_path, cfg.is_runtime, cfg.read_only);
 
-    let mut nodes = Vec::with_capacity(records.len());
-    for rec in &records {
-        let body_bytes = read_blob_verified(&conn, blobs_dir.as_deref(), &rec.body)?;
-        let (body_val, _) = parse_body_op(&body_bytes)?;
-        let op = body_val.get("op").and_then(|v| v.as_str()).unwrap_or("");
-        let scope = body_val.get("scope").and_then(|v| v.as_str());
-        let item_hash = body_val
-            .get("item")
-            .and_then(|i| i.get("hash"))
-            .and_then(|v| v.as_str());
-        let role = state
-            .role_of(&rec.writer)
-            .map(|r| r.as_str())
-            .unwrap_or("unknown");
-        nodes.push(json!({
-            "seq": rec.seq,
-            "hash": hex_encode(&rec.record_hash),
-            "body_hash": hex_encode(&rec.body),
-            "item_hash": item_hash,
-            "scope": scope,
-            "op": op,
-            "writer_role": role,
-            "refs": rec.refs.iter().map(|h| state.hash_to_seq.get(h).copied().unwrap_or(0)).collect::<Vec<_>>(),
-            "body": body_val
-        }));
+    // Fast path: exact hit or runtime monotonic forward delta
+    if let Some((db_seq, db_hash)) = head_opt {
+        if let Ok(mut guard) = cfg.graph_cache.lock() {
+            if let Some(cached) = guard.as_mut() {
+                if cached.chain_id == chain_id
+                    && cached.head_seq == db_seq
+                    && cached.head_hash == db_hash
+                    && cached.human_key_mode == human_key_mode
+                    && cached.human_key_encrypted == human_key_encrypted
+                {
+                    return Ok(cached.json_bytes.clone());
+                }
+                if cfg.is_runtime
+                    && cached.chain_id == chain_id
+                    && db_seq > cached.head_seq
+                {
+                    let delta = load_records_after(&conn, cached.head_seq)?;
+                    let reg = crate::ops::project_registry_with_extra(
+                        Some(&cfg.target_path),
+                        cfg.rules_dir.as_deref(),
+                    );
+                    if !delta.is_empty()
+                        && verify_delta_records_l1(cached.head_seq + 1, cached.head_hash, &delta).is_ok()
+                        && delta.last().map(|r| (r.seq, r.record_hash)) == Some((db_seq, db_hash))
+                        && crate::layer3::replay_records_into_state(
+                            &mut cached.state,
+                            &delta,
+                            &conn,
+                            blobs_dir.as_deref(),
+                            &reg,
+                            chain_id.as_deref(),
+                        )
+                        .is_ok()
+                    {
+                        let mut ok_nodes = true;
+                        let mut new_nodes = Vec::with_capacity(delta.len());
+                        for rec in &delta {
+                            match build_graph_node(rec, &cached.state, &conn, blobs_dir.as_deref()) {
+                                Ok(n) => new_nodes.push(n),
+                                Err(_) => {
+                                    ok_nodes = false;
+                                    break;
+                                }
+                            }
+                        }
+                        if ok_nodes {
+                            cached.nodes.extend(new_nodes);
+                            cached.head_seq = db_seq;
+                            cached.head_hash = db_hash;
+                            cached.human_key_mode = human_key_mode;
+                            cached.human_key_encrypted = human_key_encrypted;
+                            let payload = json!({
+                                "verified": true,
+                                "read_only": cfg.read_only,
+                                "export_mode": "runtime",
+                                "head_seq": db_seq,
+                                "slice_targets": Vec::<String>::new(),
+                                "human_key_mode": human_key_mode,
+                                "human_key_encrypted": human_key_encrypted,
+                                "chain_id": cached.state.bootstrap.as_ref().map(|b| b.chain_id.clone()),
+                                "nodes": cached.nodes,
+                                "spine": Vec::<Value>::new(),
+                                "gates": cached.state.gates()
+                            });
+                            cached.json_bytes = serde_json::to_vec(&payload).unwrap();
+                            return Ok(cached.json_bytes.clone());
+                        }
+                    }
+                    // Delta failed: drop cache and fall through to full verified rebuild
+                    *guard = None;
+                }
+            }
+        }
     }
 
+    // Cold path: full L1 + L2 + L3 verification
+    let (state, records, _) =
+        verify_target_path_with_rules(&cfg.target_path, None, None, cfg.rules_dir.as_deref())?;
+    let mut nodes = Vec::with_capacity(records.len());
+    for rec in &records {
+        nodes.push(build_graph_node(rec, &state, &conn, blobs_dir.as_deref())?);
+    }
     let export_mode = get_meta(&conn, "export_mode")?.unwrap_or_else(|| "runtime".into());
     let head_seq = get_meta(&conn, "head_seq")?
         .and_then(|s| s.parse::<i64>().ok())
@@ -829,29 +929,39 @@ fn build_graph_json(
             })
         })
         .collect();
-
     let slice_targets: Vec<String> = get_meta(&conn, "targets")?
         .and_then(|raw| serde_json::from_str::<Vec<String>>(&raw).ok())
         .unwrap_or_default();
-    let human_key_mode = if read_only || !is_runtime {
-        "read-only"
-    } else {
-        crate::ops::detect_human_key_mode(target)
-    };
 
-    Ok(json!({
+    let payload = json!({
         "verified": true,
-        "read_only": read_only,
+        "read_only": cfg.read_only,
         "export_mode": export_mode,
         "head_seq": head_seq,
         "slice_targets": slice_targets,
         "human_key_mode": human_key_mode,
-        "human_key_encrypted": is_human_key_encrypted(target, is_runtime, read_only),
+        "human_key_encrypted": human_key_encrypted,
         "chain_id": state.bootstrap.as_ref().map(|b| b.chain_id.clone()),
         "nodes": nodes,
         "spine": spine_json,
         "gates": state.gates()
-    }))
+    });
+    let json_bytes = serde_json::to_vec(&payload).unwrap();
+    if let Some((db_seq, db_hash)) = head_opt {
+        if let Ok(mut guard) = cfg.graph_cache.lock() {
+            *guard = Some(CachedGraphState {
+                chain_id,
+                head_seq: db_seq,
+                head_hash: db_hash,
+                human_key_mode,
+                human_key_encrypted,
+                state,
+                nodes,
+                json_bytes: json_bytes.clone(),
+            });
+        }
+    }
+    Ok(json_bytes)
 }
 
 fn write_response(stream: &mut TcpStream, status: &str, ctype: &str, body: &[u8]) -> Result<()> {

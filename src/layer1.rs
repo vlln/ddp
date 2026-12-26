@@ -319,10 +319,14 @@ pub fn verify_refs_strictly_ascending(refs: &[Hash32]) -> Result<()> {
 }
 
 pub fn load_all_records(conn: &Connection) -> Result<Vec<RecordRow>> {
+    load_records_after(conn, 0)
+}
+
+pub(crate) fn load_records_after(conn: &Connection, after_seq: i64) -> Result<Vec<RecordRow>> {
     let mut stmt = conn.prepare(
-        "SELECT seq, record_hash, prev, writer, body, refs, sig FROM records ORDER BY seq ASC",
+        "SELECT seq, record_hash, prev, writer, body, refs, sig FROM records WHERE seq > ?1 ORDER BY seq ASC",
     )?;
-    let rows = stmt.query_map([], |r| {
+    let rows = stmt.query_map(params![after_seq], |r| {
         let seq: i64 = r.get(0)?;
         let rh: Vec<u8> = r.get(1)?;
         let prev: Vec<u8> = r.get(2)?;
@@ -347,6 +351,45 @@ pub fn load_all_records(conn: &Connection) -> Result<Vec<RecordRow>> {
         });
     }
     Ok(out)
+}
+
+
+/// Verify Layer 1 continuity, canonical refs order, record_hash, and RFC 8032 Ed25519 signatures
+/// for a contiguous forward delta starting at `expected_start_seq` with predecessor `expected_prev`.
+pub(crate) fn verify_delta_records_l1(
+    expected_start_seq: i64,
+    expected_prev: Hash32,
+    delta: &[RecordRow],
+) -> Result<()> {
+    let mut exp_seq = expected_start_seq;
+    let mut exp_prev = expected_prev;
+    for rec in delta {
+        if rec.seq != exp_seq {
+            return Err(DdpError::Layer1(format!(
+                "delta sequence discontinuity: expected #{exp_seq}, got #{}",
+                rec.seq
+            )));
+        }
+        if rec.prev != exp_prev {
+            return Err(DdpError::Layer1(format!(
+                "delta prev hash mismatch at #{}",
+                rec.seq
+            )));
+        }
+        verify_refs_strictly_ascending(&rec.refs)?;
+        let frame = build_sign_frame(&rec.prev, &rec.writer, &rec.body, &rec.refs)?;
+        verify_sig_strict(&rec.writer, &frame, &rec.sig)?;
+        let computed = compute_record_hash(&frame, &rec.sig);
+        if computed != rec.record_hash {
+            return Err(DdpError::Layer1(format!(
+                "delta record_hash mismatch at #{}",
+                rec.seq
+            )));
+        }
+        exp_seq += 1;
+        exp_prev = rec.record_hash;
+    }
+    Ok(())
 }
 
 pub fn get_head(conn: &Connection) -> Result<Option<(i64, Hash32)>> {

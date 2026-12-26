@@ -11,7 +11,7 @@ use crate::layer1::{blobs_dir_path, chain_db_path, open_readonly, read_blob_veri
 use crate::layer2::{DelegationStatus, StateView};
 use crate::ops::{
     append_record_locked, find_project_root, guess_mime, load_role_key,
-    load_verified_runtime_state, ExtraBlob,
+    with_cached_runtime_state, ExtraBlob,
 };
 use crate::path_safety::{
     hash_open_file, ingest_open_file_to_cas, open_external_file_nofollow,
@@ -307,7 +307,7 @@ fn parse_opt_u32(args: &Value, key: &str, default: u32) -> Result<u32> {
 }
 
 fn handle_list(project_root: &Path, args: &Value) -> Result<Vec<Value>> {
-    let (state, _) = load_verified_runtime_state(project_root)?;
+    with_cached_runtime_state(project_root, |state| {
     let agent_sk = load_role_key(project_root, "agent", None)?;
     let agent_pk = agent_sk.verifying_key().to_bytes();
 
@@ -422,6 +422,7 @@ fn handle_list(project_root: &Path, args: &Value) -> Result<Vec<Value>> {
         "next_cursor": next_cursor
     });
     Ok(vec![json!({ "type": "text", "text": serde_json::to_string_pretty(&out).unwrap() })])
+    })
 }
 
 fn handle_read(project_root: &Path, args: &Value) -> Result<Vec<Value>> {
@@ -433,7 +434,7 @@ fn handle_read(project_root: &Path, args: &Value) -> Result<Vec<Value>> {
     let offset = parse_opt_usize(args, "offset", 0, 0)?;
     let limit = parse_opt_usize(args, "limit", 16384, 1)?;
 
-    let (state, _) = load_verified_runtime_state(project_root)?;
+    with_cached_runtime_state(project_root, |state| {
     let coord = state.resolve_coord(ref_str)?;
     let entry = state
         .entries_by_coord
@@ -498,17 +499,16 @@ fn handle_read(project_root: &Path, args: &Value) -> Result<Vec<Value>> {
         "content": slice
     });
     Ok(vec![json!({ "type": "text", "text": serde_json::to_string_pretty(&out).unwrap() })])
+    })
 }
 
 fn handle_register(project_root: &Path, args: &Value) -> Result<Vec<Value>> {
-    let (state, _) = load_verified_runtime_state(project_root)?;
     let agent_sk = load_role_key(project_root, "agent", None)?;
 
     let scope_str = args
         .get("scope")
         .and_then(|v| v.as_str())
         .ok_or_else(|| DdpError::InvalidInput("ddp_register missing 'scope'".into()))?;
-    let scope = state.resolve_coord(scope_str)?;
     let kind = args
         .get("kind")
         .and_then(|v| v.as_str())
@@ -517,13 +517,17 @@ fn handle_register(project_root: &Path, args: &Value) -> Result<Vec<Value>> {
         .get("predecessors")
         .and_then(|v| v.as_array())
         .ok_or_else(|| DdpError::InvalidInput("ddp_register missing array 'predecessors'".into()))?;
-    let mut refs = Vec::with_capacity(preds_arr.len());
-    for p in preds_arr {
-        let ps = p
-            .as_str()
-            .ok_or_else(|| DdpError::InvalidInput("predecessor must be string".into()))?;
-        refs.push(state.resolve_coord(ps)?);
-    }
+    let (scope, refs) = with_cached_runtime_state(project_root, |state| {
+        let scope = state.resolve_coord(scope_str)?;
+        let mut refs = Vec::with_capacity(preds_arr.len());
+        for p in preds_arr {
+            let ps = p
+                .as_str()
+                .ok_or_else(|| DdpError::InvalidInput("predecessor must be string".into()))?;
+            refs.push(state.resolve_coord(ps)?);
+        }
+        Ok((scope, refs))
+    })?;
 
     let item_obj = args
         .get("item")
@@ -620,39 +624,43 @@ fn handle_register(project_root: &Path, args: &Value) -> Result<Vec<Value>> {
 }
 
 fn handle_submit(project_root: &Path, args: &Value) -> Result<Vec<Value>> {
-    let (state, _) = load_verified_runtime_state(project_root)?;
     let agent_sk = load_role_key(project_root, "agent", None)?;
-
-    let parent_scope = match args.get("parent_scope").and_then(|v| v.as_str()) {
-        Some(ps) => Some(hex_encode(&state.resolve_coord(ps)?)),
-        None => None,
-    };
 
     let to_str = args
         .get("to")
         .and_then(|v| v.as_str())
         .ok_or_else(|| DdpError::InvalidInput("ddp_submit missing 'to'".into()))?;
-    let to_pk = if to_str == "human" {
-        state
-            .bootstrap
-            .as_ref()
-            .ok_or_else(|| DdpError::NotStarted("missing bootstrap".into()))?
-            .human
-    } else {
-        decode_hex32(to_str)?
-    };
-
     let refs_arr = args
         .get("refs")
         .and_then(|v| v.as_array())
         .ok_or_else(|| DdpError::InvalidInput("ddp_submit missing array 'refs'".into()))?;
-    let mut refs = Vec::with_capacity(refs_arr.len());
-    for r in refs_arr {
-        let rs = r
-            .as_str()
-            .ok_or_else(|| DdpError::InvalidInput("ref must be string".into()))?;
-        refs.push(state.resolve_coord(rs)?);
-    }
+
+    let (parent_scope, to_pk, refs, to_is_unknown, is_human) =
+        with_cached_runtime_state(project_root, |state| {
+            let parent_scope = match args.get("parent_scope").and_then(|v| v.as_str()) {
+                Some(ps) => Some(hex_encode(&state.resolve_coord(ps)?)),
+                None => None,
+            };
+            let to_pk = if to_str == "human" {
+                state
+                    .bootstrap
+                    .as_ref()
+                    .ok_or_else(|| DdpError::NotStarted("missing bootstrap".into()))?
+                    .human
+            } else {
+                decode_hex32(to_str)?
+            };
+            let mut refs = Vec::with_capacity(refs_arr.len());
+            for r in refs_arr {
+                let rs = r
+                    .as_str()
+                    .ok_or_else(|| DdpError::InvalidInput("ref must be string".into()))?;
+                refs.push(state.resolve_coord(rs)?);
+            }
+            let to_is_unknown = state.role_of(&to_pk).is_none();
+                    let is_human = state.bootstrap.as_ref().map(|b| b.human == to_pk).unwrap_or(false);
+            Ok((parent_scope, to_pk, refs, to_is_unknown, is_human))
+        })?;
 
     let rule = args.get("rule").cloned().unwrap_or_else(|| json!([]));
     let contract = args.get("contract").cloned().unwrap_or_else(|| {
@@ -667,7 +675,7 @@ fn handle_submit(project_root: &Path, args: &Value) -> Result<Vec<Value>> {
     // Spec 05 §3.1 #4: default to_role="agent" ONLY when to ∉ I_{k-1} and to_role omitted
     if let Some(tr) = args.get("to_role").and_then(|v| v.as_str()) {
         meta.insert("to_role".into(), json!(tr));
-    } else if state.role_of(&to_pk).is_none() {
+    } else if to_is_unknown {
         meta.insert("to_role".into(), json!("agent"));
     }
     if let Some(instr) = args.get("instructions").and_then(|v| v.as_str()) {
@@ -702,7 +710,6 @@ fn handle_submit(project_root: &Path, args: &Value) -> Result<Vec<Value>> {
         false,
     )?;
 
-    let is_human = state.bootstrap.as_ref().map(|b| b.human == to_pk).unwrap_or(false);
     let out = json!({
         "ok": true,
         "idempotent_hit": idemp_hit,
@@ -714,25 +721,14 @@ fn handle_submit(project_root: &Path, args: &Value) -> Result<Vec<Value>> {
 }
 
 fn handle_exec(project_root: &Path, args: &Value) -> Result<Vec<Value>> {
-    let (state, _) = load_verified_runtime_state(project_root)?;
     let scope_str = args
         .get("scope")
         .and_then(|v| v.as_str())
         .ok_or_else(|| DdpError::InvalidInput("ddp_exec missing 'scope'".into()))?;
-    let scope = state.resolve_coord(scope_str)?;
-
     let preds_arr = args
         .get("predecessors")
         .and_then(|v| v.as_array())
         .ok_or_else(|| DdpError::InvalidInput("ddp_exec missing array 'predecessors'".into()))?;
-    let mut predecessors = Vec::with_capacity(preds_arr.len());
-    for p in preds_arr {
-        let ps = p
-            .as_str()
-            .ok_or_else(|| DdpError::InvalidInput("predecessor must be string".into()))?;
-        predecessors.push(state.resolve_coord(ps)?);
-    }
-
     let argv: Vec<String> = args
         .get("argv")
         .and_then(|v| v.as_array())
@@ -744,19 +740,30 @@ fn handle_exec(project_root: &Path, args: &Value) -> Result<Vec<Value>> {
                 .ok_or_else(|| DdpError::InvalidInput("argv elements must be strings".into()))
         })
         .collect::<Result<Vec<_>>>()?;
-
     let inputs_obj = args
         .get("inputs")
         .and_then(|v| v.as_object())
         .ok_or_else(|| DdpError::InvalidInput("ddp_exec missing object 'inputs'".into()))?;
-    let mut inputs = Vec::with_capacity(inputs_obj.len());
-    for (coord_k, path_v) in inputs_obj {
-        let c = state.resolve_coord(coord_k)?;
-        let p = path_v
-            .as_str()
-            .ok_or_else(|| DdpError::InvalidInput("inputs values must be relpath strings".into()))?;
-        inputs.push((c, p.to_string()));
-    }
+
+    let (scope, predecessors, inputs) = with_cached_runtime_state(project_root, |state| {
+        let scope = state.resolve_coord(scope_str)?;
+        let mut predecessors = Vec::with_capacity(preds_arr.len());
+        for p in preds_arr {
+            let ps = p
+                .as_str()
+                .ok_or_else(|| DdpError::InvalidInput("predecessor must be string".into()))?;
+            predecessors.push(state.resolve_coord(ps)?);
+        }
+        let mut inputs = Vec::with_capacity(inputs_obj.len());
+        for (coord_k, path_v) in inputs_obj {
+            let c = state.resolve_coord(coord_k)?;
+            let p = path_v.as_str().ok_or_else(|| {
+                DdpError::InvalidInput("inputs values must be relpath strings".into())
+            })?;
+            inputs.push((c, p.to_string()));
+        }
+        Ok((scope, predecessors, inputs))
+    })?;
 
     let outputs = match args.get("outputs") {
         None | Some(Value::Null) => OutputPolicy::ObservedDiff,
@@ -835,41 +842,42 @@ fn handle_exec(project_root: &Path, args: &Value) -> Result<Vec<Value>> {
 }
 
 fn handle_deliver(project_root: &Path, args: &Value) -> Result<Vec<Value>> {
-    let (state, _) = load_verified_runtime_state(project_root)?;
     let agent_sk = load_role_key(project_root, "agent", None)?;
 
     let scope_str = args
         .get("scope")
         .and_then(|v| v.as_str())
         .ok_or_else(|| DdpError::InvalidInput("ddp_deliver missing 'scope'".into()))?;
-    let scope = state.resolve_coord(scope_str)?;
-
-    // In strict mode (deny-gate hook installed), refuse closing a scope while a direct child human gate is pending.
-    if crate::harness::is_strict_mode_enabled(project_root) {
-        for del in state.delegations.values() {
-            if del.parent_scope == Some(scope)
-                && del.status == crate::layer2::DelegationStatus::Open
-                && state.roles.get(&del.to) == Some(&crate::layer2::Role::Human)
-            {
-                return Err(DdpError::Layer2(format!(
-                    "strict mode: cannot close scope while child human approval gate #{} is still pending; run `ddp approve` first",
-                    del.seq
-                )));
-            }
-        }
-    }
-
     let refs_arr = args
         .get("refs")
         .and_then(|v| v.as_array())
         .ok_or_else(|| DdpError::InvalidInput("ddp_deliver missing array 'refs'".into()))?;
-    let mut refs = Vec::with_capacity(refs_arr.len());
-    for r in refs_arr {
-        let rs = r
-            .as_str()
-            .ok_or_else(|| DdpError::InvalidInput("ref must be string".into()))?;
-        refs.push(state.resolve_coord(rs)?);
-    }
+
+    let (scope, refs) = with_cached_runtime_state(project_root, |state| {
+        let scope = state.resolve_coord(scope_str)?;
+        // In strict mode (deny-gate hook installed), refuse closing a scope while a direct child human gate is pending.
+        if crate::harness::is_strict_mode_enabled(project_root) {
+            for del in state.delegations.values() {
+                if del.parent_scope == Some(scope)
+                    && del.status == crate::layer2::DelegationStatus::Open
+                    && state.roles.get(&del.to) == Some(&crate::layer2::Role::Human)
+                {
+                    return Err(DdpError::Layer2(format!(
+                        "strict mode: cannot close scope while child human approval gate #{} is still pending; run `ddp approve` first",
+                        del.seq
+                    )));
+                }
+            }
+        }
+        let mut refs = Vec::with_capacity(refs_arr.len());
+        for r in refs_arr {
+            let rs = r
+                .as_str()
+                .ok_or_else(|| DdpError::InvalidInput("ref must be string".into()))?;
+            refs.push(state.resolve_coord(rs)?);
+        }
+        Ok((scope, refs))
+    })?;
 
     let mut meta = serde_json::Map::new();
     if let Some(k) = args.get("idempotency_key").and_then(|v| v.as_str()) {
