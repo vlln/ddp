@@ -761,3 +761,68 @@ fn obs_wrap_embedded_daemon_honest_tcb_claim_and_require_landlock_gate() {
         ("isolated-uid".to_string(), true)
     );
 }
+
+/// Regression: `tempfile::tempdir()` projects live under /tmp. Granting blanket RW to /tmp
+/// would silently bypass Landlock's `.ddp` isolation (env key read + chain write).
+#[test]
+#[cfg(target_os = "linux")]
+fn obs_wrap_landlock_denies_env_key_and_chain_write_for_tmp_projects() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let start = Command::new(ddp_bin())
+        .current_dir(root)
+        .args(["start", "--instructions", "wrap-landlock-isolation"])
+        .output()
+        .expect("ddp start");
+    assert!(start.status.success());
+
+    let doc = Command::new(ddp_bin())
+        .current_dir(root)
+        .args(["doctor", root.to_str().unwrap()])
+        .output()
+        .expect("ddp doctor");
+    let doc_json: Value = serde_json::from_slice(&doc.stdout).expect("doctor json");
+    if doc_json["sandbox"]["landlock_abi"].is_null() {
+        eprintln!("skipping: Landlock unavailable on this kernel");
+        return;
+    }
+
+    let read_key = Command::new(ddp_bin())
+        .current_dir(root)
+        .args([
+            "wrap",
+            "--project",
+            root.to_str().unwrap(),
+            "--require-landlock",
+            "--",
+            "/bin/sh",
+            "-c",
+            "cat .ddp/keys/env_default.key",
+        ])
+        .output()
+        .expect("wrap cat env key");
+    assert!(
+        !read_key.status.success()
+            && !String::from_utf8_lossy(&read_key.stdout).contains("secret_key"),
+        "Landlock must deny env key read for /tmp projects"
+    );
+
+    let write_chain = Command::new(ddp_bin())
+        .current_dir(root)
+        .args([
+            "wrap",
+            "--project",
+            root.to_str().unwrap(),
+            "--require-landlock",
+            "--",
+            "/bin/sh",
+            "-c",
+            "echo x >> .ddp/chain.ddp",
+        ])
+        .output()
+        .expect("wrap append chain");
+    assert!(
+        !write_chain.status.success(),
+        "Landlock must deny chain write for /tmp projects"
+    );
+}

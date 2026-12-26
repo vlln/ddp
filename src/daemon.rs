@@ -1097,8 +1097,35 @@ pub fn run_wrap(project_root: &Path, require_landlock: bool, cmd_args: &[String]
                 }
             }
         }
-        let mut rw =
-            crate::layer3::canonical_landlock_paths(&[Path::new("/tmp"), sock_dir.as_path()]);
+        let canonical_tmp = std::env::temp_dir()
+            .canonicalize()
+            .unwrap_or_else(|_| std::env::temp_dir());
+        let tmp_is_project_ancestor = project_root.starts_with(&canonical_tmp);
+        let mut rw_paths: Vec<&Path> = vec![sock_dir.as_path()];
+        if !tmp_is_project_ancestor {
+            rw_paths.push(canonical_tmp.as_path());
+        }
+        let mut rw = crate::layer3::canonical_landlock_paths(&rw_paths);
+        // Landlock is allowlist-only: granting blanket RW to /tmp when the project itself
+        // lives under /tmp would also allow reading `.ddp/keys/env_*.key` and writing
+        // `.ddp/chain.ddp`. In that case grant RW only to sibling temp entries (skipping
+        // symlinks and any ancestor of project_root), plus the project's own top-level
+        // non-.ddp entries below.
+        if tmp_is_project_ancestor {
+            if let Ok(entries) = std::fs::read_dir(&canonical_tmp) {
+                for entry in entries.flatten() {
+                    let p = entry.path();
+                    if project_root.starts_with(&p) {
+                        continue;
+                    }
+                    if let Ok(md) = std::fs::symlink_metadata(&p) {
+                        if !md.file_type().is_symlink() {
+                            rw.extend(to_c(&p));
+                        }
+                    }
+                }
+            }
+        }
         // Grant RW to top-level workspace entries except `.ddp` and any symlinks
         // (never grant RW to project_root itself or follow top-level symlinks that could target `.ddp/`).
         if let Ok(rd) = std::fs::read_dir(&project_root) {
@@ -1115,6 +1142,15 @@ pub fn run_wrap(project_root: &Path, require_landlock: bool, cmd_args: &[String]
                         rw.push(cs);
                     }
                 }
+            }
+        }
+        // Grant read+execute on the wrapped executable itself when it lives outside system
+        // paths (e.g. target/debug/ddp or a user-installed tool). Without this, Landlock
+        // enforcement in pre_exec makes the subsequent execve fail with EACCES. The canonical
+        // file path is granted only READ_FILE|EXECUTE (no WRITE_FILE, no parent directory).
+        if let Ok(exe) = std::fs::canonicalize(&cmd_args[0]) {
+            if !exe.is_dir() {
+                ro.extend(to_c(&exe));
             }
         }
         (ro, rw)

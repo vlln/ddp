@@ -604,8 +604,11 @@ fn obs_exec_explicit_output_rejects_intermediate_dir_symlink_and_fifo() {
         "unexpected error for intermediate symlink: {msg}"
     );
 
-    // 2. FIFO output MUST NOT hang and MUST fail closed
-    let err_fifo = execute_controlled(
+    // 2. FIFO output MUST NOT hang and MUST fail closed.
+    // With Landlock active on Linux, MAKE_FIFO is denied to the sandboxed child, so mkfifo
+    // itself fails before ddp observes the FIFO; without Landlock (macOS), ddp's own output
+    // validation (open_sandbox_output_nofollow) rejects the FIFO. Both are fail-closed.
+    let res_fifo = execute_controlled(
         root,
         ExecRequest {
             scope,
@@ -619,13 +622,28 @@ fn obs_exec_explicit_output_rejects_intermediate_dir_symlink_and_fifo() {
             idempotency_key: Some("audit-explicit-fifo-2".into()),
             net_isolated: false,
         },
-    )
-    .expect_err("FIFO output must fail closed without hanging");
-    let msg_fifo = err_fifo.to_string();
-    assert!(
-        msg_fifo.contains("regular file") || msg_fifo.contains("fifo"),
-        "unexpected error for FIFO output: {msg_fifo}"
     );
+    match res_fifo {
+        Err(e) => {
+            let msg = e.to_string();
+            assert!(
+                msg.contains("regular file") || msg.contains("fifo"),
+                "unexpected error for FIFO output: {msg}"
+            );
+        }
+        Ok(res) => {
+            assert_eq!(
+                res.witness.exit_code, 1,
+                "FIFO output must fail closed: {res:?}"
+            );
+            assert!(
+                res.stderr_preview.contains("mkfifo")
+                    && (res.stderr_preview.contains("Permission denied")
+                        || res.stderr_preview.contains("Operation not permitted")),
+                "FIFO output must fail closed without hanging: {res:?}"
+            );
+        }
+    }
 
     // 3. Legitimate explicit output + missing optional explicit output still succeed cleanly
     let ok = execute_controlled(

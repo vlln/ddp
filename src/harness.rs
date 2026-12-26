@@ -33,14 +33,10 @@ pub(crate) fn detect_default_agent(cwd: &Path) -> &'static str {
 /// Check whether strict mode (Deny Gate) is enabled for a project root.
 pub fn is_strict_mode_enabled(project_root: &Path) -> bool {
     let manifest = read_manifest(project_root);
-    if manifest
+    manifest
         .get("strict")
         .and_then(|v| v.as_bool())
         .unwrap_or(false)
-    {
-        return true;
-    }
-    false
 }
 
 fn set_manifest_strict(base_dir: &Path, enabled: Option<bool>) -> Result<()> {
