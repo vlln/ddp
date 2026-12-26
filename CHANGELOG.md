@@ -4,6 +4,28 @@ All notable changes to DDP are documented in this file. Format follows [Keep a C
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-26
+
+### Added
+- **Zero-Privilege Landlock Wrapper (`ddp wrap [--require-landlock] -- <cmd...>`)**: Spawns an embedded private `ddp daemon` and executes the agent process inside a Linux Landlock LSM sandbox that denies direct filesystem access to `.ddp/keys` and `.ddp/chain.ddp` without requiring root or extra system UIDs, reporting honest `tcb_claim: "landlock-wrapped"` only when Landlock actually activates (and failing closed when `--require-landlock` is set).
+- **macOS APFS Native CoW (`fclonefileat`) & `ddp doctor` Capability Probes**: Added zero-dependency `fclonefileat` CoW materialization for sandbox inputs on macOS APFS (tightening permissions to `0o600` before RW open) and extended `ddp doctor` with live probes for Landlock ABI, `FICLONE` / APFS CoW, and user/net namespace support.
+- **5D Adversarial Security Observers (`tests/suite/exec_fence/phi_r7_adversarial.rs`)**: Added 7 new adversarial regression observers covering IPC reserved-prefix blocking, GC fail-closed guards, MCP space isolation and payload exclusivity, Layer 3b large-stdin timeout & symlink rejection, client anti-confused-deputy verification, harness marker/traversal hardening, and non-default `env_profile` + pre-sign validation (107/107 tests passing).
+
+### Changed
+- **Sunset All 3 `v0.4.0` Compatibility Shims**: Removed legacy compatibility shims in MCP and harness code and unified `#N` coordinate formatting (Active compatibility shims: `0`).
+
+### Security
+- **Architectural Audit Hardening (Phi Round 7, `F-01..F-18`)**:
+  - Blocked `allow_reserved_idemp_prefix` over daemon IPC; hardened `ddp daemon` socket cleanup to refuse unlinking non-socket paths; expanded client-side anti-confused-deputy verification to check `to != agent_pk`, `rule == ["execution"]`, `contract`, `argv`, `env_profile`, and `idempotency_key`.
+  - Upgraded Linux Landlock enforcement to `O_PATH | O_CLOEXEC | O_NOFOLLOW` + `fstat` (blocking symlink escapes and distinguishing file vs. directory Landlock access masks) with fail-closed error propagation; added `setgroups(0, NULL)` before `setgid`/`setuid` in `pre_exec`; refactored `executor` Step E into a 5-attempt OCC loop invoking `sign_agent_submit` outside `CommitLock` and SQLite write transactions.
+  - Enforced `agent_pk` space visibility in `ddp_read`, mutually exclusive payloads in `ddp_register`, `net_isolated` schema exposure in `ddp_exec`, strict error propagation in `gc_orphan_blobs`, `O_NOFOLLOW` + dedicated stdin writer thread in Layer 3b, pre-sign L2/L3 dry-run in `append_record_with_signer`, reversed/duplicate `DDP:BEGIN`/`DDP:END` marker rejection and normalized path-traversal blocking in `harness`, and `gemini-cli` init rollback symmetry.
+  - Added zero-dependency RAII `ZeroizeGuard` (`write_volatile` + `SeqCst` compiler fence) in `src/crypto.rs` to zeroize derived KDF keys, plaintext secret keys, and raw keyfile buffers on drop across normal and error paths.
+
+### Performance
+- **Pareto Round 5 Algorithmic & Structural Optimizations**:
+  - Reduced `unpack` prefix-conflict detection from $O(M^2)$ to $O(M \cdot D)$ via single-pass `seen_files`/`seen_dirs` maps, causal-slice BFS prefix scans from $O(M^2)$ to strictly $O(M)$ via per-key `partition_point` watermarks, and `verify_layer1` record/spine reconciliation to an $O(N)$ two-pointer merge.
+  - Replaced `StateView.spaces` `SpaceEntry` clones with `HashSet<Hash32>` references into `entries_by_coord`, switched `delivered_names` to `HashSet<&str>`, added zero-alloc fast paths + 1D rolling DP to `glob_match`, shared `Arc<TomlRule>` in `RuleRegistry`, eliminated heap allocations in Layer 3a predecessor matching via `split_once(':')`, unified full/sliced bundle export with prepared `INSERT` statements and zero-copy `get_ref()`, removed redundant `sync_all()` on ephemeral sandbox/checker directories, and replaced fixed `try_wait` polling with exponential backoff (`1→2→4→…ms`).
+
 ## [0.3.0] - 2026-12-26
 
 ### Added

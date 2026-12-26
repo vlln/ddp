@@ -80,10 +80,10 @@ ddp start --input README.md --checker ooda --checker code-audit
 2. **命题 2（执行前决策时序与防事后回填）**：启用 `ooda` Checker 时，任意正式执行前必有同委托内 `orient → decision` 因果链，且事后追加的记录无法进入更早记录的 `refs`（拦截记录级 F2）。
 3. **命题 3（在线与离线校验等价）**：所有检查器均为无副作用纯函数，离线 `ddp verify` 对单文件 `delivery.ddp` 全链重放与在线写入判定完全等价（供审计暴露 F3/F4）。
 
-## v0.3.0 已实现能力与诚实安全边界
+## v0.4.0 已实现能力与诚实安全边界
 
 - **核心协议与存储**：完整实现 Layer 1（RFC 8032 严格模式验签、单文件 SQLite + `flock` 单写者、全链离线导出 `--full` 与 **因果切片导出 `--targets` + `spine` 骨架表防断链核验**、`meta.targets` 完整性校验、`ddp verify/unpack --rules-dir` 外部插件离线验证与安全解包）、Layer 2（角色不可变表 $\mathcal{I}$、空间可见性 $\mathcal{V}$、委托状态机 $\mathcal{D}$、幂等键与字符净化）、Layer 3（内置声明式微引擎 + 外部 Checker Linux FD 执行防 TOCTOU、原始 `body_bytes` `blob_dir` 物化、Unix 插件目录权限检查、`PR_SET_NO_NEW_PRIVS` + `rlimit` + Landlock 尽力隔离及真实内核探测）。
-- **TCB 与运行期安全**：内置 `wrapper-cow`（Linux `FICLONE` / 独立 inode 流式复制、禁止硬链入 CAS）、三态执行围栏（`started` / `committed` / `uncertain` → `resolved`）、离线孤儿 CAS Blob 回收（`ddp gc [--dry-run]`）；同 UID 下诚实标注为 `dev-same-uid`；支持 `ddp daemon`（Unix Domain Socket + `SO_PEERCRED`/`getpeereid` + 双向两阶段握手 + 4 重运行时证明门禁），满足独立 UID 与权限分离时诚实升级为 `isolated-uid`。
+- **TCB 与运行期安全**：内置 `wrapper-cow`（Linux `FICLONE` / macOS APFS `fclonefileat` / 独立 inode 流式复制、禁止硬链入 CAS）、三态执行围栏（`started` / `committed` / `uncertain` → `resolved`）、离线孤儿 CAS Blob 回收（`ddp gc [--dry-run]`）；同 UID 下诚实标注为 `dev-same-uid`；支持 `ddp daemon`（Unix Domain Socket + `SO_PEERCRED`/`getpeereid` + 双向两阶段握手 + 4 重运行时证明门禁），满足独立 UID 与权限分离时诚实升级为 `isolated-uid`；另提供零特权 `ddp wrap [--require-landlock]`（内嵌私有 daemon + Linux Landlock LSM 沙箱），激活时诚实上报 `landlock-wrapped`。
 - **CLI / MCP / UI**：
   - `ddp init --strict` 自动探测当前项目 Agent（`.claude` / `.gemini` / `.codex` / `.cursor`）并为 Claude Code（`PreToolUse`）与 Gemini CLI（`BeforeTool`）注册原生零依赖二进制钩子 `ddp hook claude` / `ddp hook gemini`（自动清理旧版 `.ddp/hooks/deny-gate.sh`）与托管 `SKILL.md`（含外部 Checker 契约、OODA 循环与多轮迭代交付纪律），支持回滚、`--dry-run` 预览与 `--uninstall` 清理；
   - `ddp_list` / `ddp_read` / `ddp_exec` 严格校验分页与超时参数边界（防 `limit=0` 死循环与整数截断），支持 `kind` / `exclude_logs` 过滤与 PNG/JPEG/WebP/GIF 图片读取；
@@ -93,13 +93,13 @@ ddp start --input README.md --checker ooda --checker code-audit
 - **形式化验证与质量门禁**：
   - **无界归纳证明**：[`docs/06-formal-guarantees.md`](docs/06-formal-guarantees.md) 证明切片重放等价性（及 `spine` 不抗隐瞒的反面边界）、权限与规则单调性、在线/离线等价与围栏至多一次提交。
   - **TLA+ / TLC 穷举检验与 Trace Checking**：[`formal/`](formal/README.md) 包含 `DDPLayer2Slice`（30,609 状态）、`DDPFenceCrash`（1,918 状态）、防伪绿色变异校准与 Rust → TLC 轨迹校验（`scripts/trace-check.py`）。
-  - **随机属性与对抗测试**：98 项集成、属性与轨迹验证测试（含 `tests/prop_causal_slice_and_l2.rs` 支持 `DDP_PROP_CHAINS=100` 压测）+ `scripts/release-check.py` 正向架构不变量与兼容日落门禁。
+  - **随机属性与对抗测试**：107 项集成、属性与轨迹验证测试（含 `tests/prop_causal_slice_and_l2.rs` 支持 `DDP_PROP_CHAINS=100` 压测）+ `scripts/release-check.py` 正向架构不变量与兼容日落门禁。
 
-## 后续路线图（v0.4+）
+## 后续路线图（v0.5+）
 
-以下能力按规格延后至后续版本，当前 v0.3.0 不宣称支持：
+以下能力按规格延后至后续版本，当前 v0.4.0 不宣称支持：
 - **强隔离 TCB 后端**：`overlayfs-ns`（Mount/PID/Net Namespace + `fanotify`）、`oci-isolated`（OCI 容器 / VM 级隔离 `isolated-vm`）与 Strict Mode Transparent Proxy；
-- **跨平台专项优化**：macOS APFS `clonefile` 原生 CoW、OS Keychain 密钥集成、Windows 保留设备名/NTFS ADS 与 Unicode NFC/NFD 冲突检测。
+- **跨平台专项优化**：OS Keychain 密钥集成、Windows 保留设备名/NTFS ADS 与 Unicode NFC/NFD 冲突检测。
 
 ## 文档索引
 
