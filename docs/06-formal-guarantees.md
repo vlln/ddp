@@ -105,4 +105,4 @@ $$F(S) = S \cup E_{\text{refs}}(S) \cup E_{\text{scope}}(S) \cup E_{\text{intro}
 | **有界穷举模型检验** | `formal/DDPLayer2Slice.tla`, `formal/DDPFenceCrash.tla` | 全状态空间穷举 + 变异校准（反例捕获） | 受限于有界参数（`MaxSeq = 6`） |
 | **规约-实现 Trace Checking** | `formal/DDPLayer2Trace.tla`, `scripts/trace-check.py` | 校验真实 Rust 运行轨迹是 TLA+ 规约的合法行为（含篡改轨迹反例校准） | 覆盖抽样轨迹，防止实现与规约漂移 |
 | **随机状态机属性测试** | `tests/prop_causal_slice_and_l2.rs` | 100 链 / 2,629 记录 / 600 切片真实全栈压测 | 概率采样，补足大深度与多扇入组合 |
-| **对抗与端到端集成测试** | `tests/*.rs`（74 项） | 密码学篡改、路径穿越、TOCTOU、Hook、UI 安全、发版正交门禁 | 针对具体工程与 OS 安全边界 |
+| **对抗与端到端集成测试** | `tests/*.rs`（macOS 112 项 / Linux 109 项） | 密码学篡改、路径穿越、TOCTOU、Hook、UI 安全、发版正交门禁 | 针对具体工程与 OS 安全边界 |

@@ -53,7 +53,7 @@ ddp unpack slice.ddp -o ./verified-out
 
 > 审计者收到 `delivery.ddp` 或 `slice.ddp` 后，可直接 `ddp ui slice.ddp` 只读浏览因果图，或传 `--all-records` 按 `#seq` 目录展开全部记录。
 
-## 诚实安全边界与隔离梯度（v0.4.0）
+## 诚实安全边界与隔离梯度（v0.4.1）
 
 `ddp` 在每条执行见证（`exec_witness.tcb_claim`）与 `ddp doctor` 中只上报经内核/运行时实证成立的隔离等级，绝不虚标：
 
@@ -66,6 +66,8 @@ ddp unpack slice.ddp -o ./verified-out
 | **`offline-external`**（人审） | `ddp approve --prepare \| --sign \| --apply-sig` 或 UI 离机弹窗 | 计算节点仅存 `human.pub`，人类私钥零字节离开可信设备；支持 Argon2id + ChaCha20-Poly1305 加密存储与内存 `ZeroizeGuard` 清零 | 高敏决策审批与零信任计算节点 |
 
 可选在 Linux 沙箱执行时叠加 `--net-isolated`（`CLONE_NEWUSER | CLONE_NEWNET` 无网命名空间隔离）。
+
+> **macOS `human` 私钥 Keychain 托管（v0.4.1）**：`ddp start --keychain` 或 `ddp keychain import` 可将 `human` 私钥迁入系统 Keychain（`WhenUnlockedThisDeviceOnly`，按项目根哈希命名服务项），由 `.ddp/keys/human.keychain` 非机密标记门控读取；`human.pub` 仍落盘，且 Keychain 托管属于密钥保管增强，**不改变上表 `tcb_claim` 隔离等级**。
 
 ## 领域插件（零内核改动）
 
@@ -99,11 +101,11 @@ ddp start --input README.md --checker ooda --checker code-audit
 3. **在线与离线校验等价**：所有检查器均为无副作用纯函数，离线 `ddp verify` 对全链包或因果切片包（`spine`）的冷启动全链重放与在线写入判定完全等价。
 
 - **TLA+ / TLC 穷举检验与 Trace Checking**：[`formal/`](formal/README.md) 包含 `DDPLayer2Slice`（30,609 状态）、`DDPFenceCrash`（1,918 状态）、防伪绿色变异校准与 Rust → TLC 轨迹校验（`scripts/trace-check.py`）。
-- **自动化回归与压测**：110 项集成、安全对抗、随机属性与轨迹测试（macOS / Linux 双端）（Release 模式 `DDP_PROP_CHAINS=100` 压测覆盖 2,629 条记录 / 600 次切片验证）+ `scripts/release-check.py` 正向架构不变量与兼容日落门禁（活跃兼容垫片：`0`）。
+- **自动化回归与压测**：macOS 112 项 / Linux 109 项集成、安全对抗、随机属性与轨迹测试（含平台专属 Keychain 与安全边界用例；Release 模式 `DDP_PROP_CHAINS=100` 压测覆盖 2,629 条记录 / 600 次切片验证）+ `scripts/release-check.py` 正向架构不变量与兼容日落门禁（活跃兼容垫片：`0`）。
 
 ## 后续路线图（v0.5+）
 
-以下能力按规格延后至后续版本，当前 `v0.4.0` 不宣称支持：
+以下能力按规格延后至后续版本，当前 `v0.4.1` 不宣称支持：
 - **更强隔离 TCB 后端**：`overlayfs-ns`（Mount/PID/Net Namespace + `fanotify`）、`oci-isolated`（OCI 容器 / VM 级隔离 `isolated-vm`）与 Strict Mode Transparent Proxy；
 - **跨平台专项优化**：Windows 保留设备名/NTFS ADS 与 Unicode NFC/NFD 冲突检测。
 

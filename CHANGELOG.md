@@ -4,6 +4,17 @@ All notable changes to DDP are documented in this file. Format follows [Keep a C
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-26
+
+### Added
+- **macOS OS Keychain `human` Key Custody (`--keychain`, `ddp keychain status|import|delete`)**: Added zero-dependency Security.framework / CoreFoundation storage for the `human` private key (`kSecClassGenericPassword`, `WhenUnlockedThisDeviceOnly`, per-project service `ddp-v2:<sha256(canon_root)[:16]>`). Custody is gated by a non-secret marker `.ddp/keys/human.keychain` so `offline-external` projects never touch `securityd` during `doctor` or UI `/api/graph` polling. `human.pub` stays on disk; Keychain custody never upgrades `tcb_claim`.
+- **macOS Seatbelt Zero-Privilege Wrap Backend (`ddp wrap --require-seatbelt` / `--require-sandbox`)**: Added fail-closed SBPL profile generation (`(deny default)`) and a cached live `sandbox-exec` probe. Wrapped child processes cannot read `.ddp/keys/human.key` / `env_*.key` or write `.ddp/`, and report honest `tcb_claim: "seatbelt-wrapped"` via the embedded daemon (`seatbelt-wrapped` / `landlock-wrapped` unified under `--require-sandbox`).
+
+### Fixed
+- **Closed Linux Landlock Wrap Escapes (verified on OrbStack Landlock ABI 8)**: `ddp wrap` now canonicalizes and adds `cmd_args[0]` (`O_NOFOLLOW`) to the read-only Landlock set so non-system binaries execute, and stops granting blanket `/tmp` read-write when the project lives under a temp directory (granting only sibling temp entries instead), closing wrapped reads of environment keys and writes to `chain.ddp`.
+- **Eliminated Keychain GUI Password Prompt Storms in Tests and Polling**: Keychain item label (`kSecAttrLabel`) and non-secret marker gating avoid unlabeled securityd lookups; tests keep each item's lifecycle (including Drop cleanup) inside a single binary/process to respect ad-hoc creator-only ACLs. `keychain_macos` dropped from ~139 s (stacked GUI dialogs) to <1 s with zero prompts.
+- **Platform & Test Hygiene**: Aligned macOS `ddp doctor` APFS CoW assertion (`cow_clone_supported` vs Linux `ficlone_supported`), isolated `layer3_02` blob-dir marker checks, and added cfg-gated imports, clippy 1.99/1.101 compatibility, and rustfmt cleanups.
+
 ## [0.4.0] - 2026-12-26
 
 ### Added
