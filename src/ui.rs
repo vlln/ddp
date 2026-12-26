@@ -92,10 +92,30 @@ pub(crate) fn serve_ui_with_rules(
         if read_only { "read-only" } else { "runtime" }
     );
 
+    const MAX_UI_CONCURRENT_CONNS: usize = 64;
+    let active_conns = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    struct ConnSlot(Arc<std::sync::atomic::AtomicUsize>);
+    impl Drop for ConnSlot {
+        fn drop(&mut self) {
+            self.0.fetch_sub(1, std::sync::atomic::Ordering::AcqRel);
+        }
+    }
     for stream_res in listener.incoming() {
-        let Ok(stream) = stream_res else { continue };
+        let Ok(mut stream) = stream_res else { continue };
+        if active_conns.fetch_add(1, std::sync::atomic::Ordering::AcqRel) >= MAX_UI_CONCURRENT_CONNS {
+            active_conns.fetch_sub(1, std::sync::atomic::Ordering::AcqRel);
+            let _ = write_response(
+                &mut stream,
+                "503 Service Unavailable",
+                "application/json",
+                br#"{"error":"Too many concurrent connections"}"#,
+            );
+            continue;
+        }
+        let slot = ConnSlot(Arc::clone(&active_conns));
         let cfg_clone = Arc::clone(&cfg);
         std::thread::spawn(move || {
+            let _slot = slot;
             let _ = handle_connection(stream, &cfg_clone);
         });
     }
@@ -575,9 +595,18 @@ fn verify_mutation_csrf_and_read_json<R: BufRead>(
     };
     let mut body_buf = vec![0u8; content_len];
     reader.read_exact(&mut body_buf)?;
-    Ok(Some(
-        serde_json::from_slice(&body_buf).unwrap_or(Value::Null),
-    ))
+    match serde_json::from_slice(&body_buf) {
+        Ok(val) => Ok(Some(val)),
+        Err(_) => {
+            write_response(
+                stream,
+                "400 Bad Request",
+                "application/json",
+                br#"{"error":"Invalid JSON body"}"#,
+            )?;
+            Ok(None)
+        }
+    }
 }
 
 const MAX_BLOB_TEXT_PREVIEW_BYTES: usize = 2 * 1024 * 1024;

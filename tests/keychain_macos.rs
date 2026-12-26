@@ -17,7 +17,7 @@ use std::process::Command;
 use serde_json::Value;
 
 use ddp::crypto::hex_encode;
-use ddp::ops::{detect_human_key_mode, load_role_key, start_project_with_keychain};
+use ddp::ops::{detect_human_key_mode, load_role_key, start_project_with_custody, HumanKeyCustody};
 
 fn ddp_bin() -> &'static str {
     env!("CARGO_BIN_EXE_ddp")
@@ -137,8 +137,8 @@ fn keychain_library_roundtrip_single_process() {
     let _clean = LibGuard(root.to_path_buf());
 
     let summary =
-        start_project_with_keychain(root, &[], &[], "default", Some("keychain-lib"), None, true)
-            .expect("start_project_with_keychain");
+        start_project_with_custody(root, &[], &[], "default", Some("keychain-lib"), HumanKeyCustody::Keychain)
+            .expect("start_project_with_custody");
     assert_eq!(summary.human_key_mode, "keychain");
     assert!(ddp::keychain::marker_path(root).is_file());
 

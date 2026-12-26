@@ -102,6 +102,16 @@ struct FenceLock {
 
 impl FenceLock {
     fn try_acquire(project_root: &Path, intent_id: &str) -> Result<Self> {
+        if intent_id.is_empty()
+            || intent_id.len() > 128
+            || !intent_id
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+        {
+            return Err(DdpError::InvalidInput(format!(
+                "invalid fence intent_id '{intent_id}'"
+            )));
+        }
         let locks_dir = project_root.join(".ddp").join("locks");
         fs::create_dir_all(&locks_dir)?;
         let lock_path = locks_dir.join(format!("{intent_id}.lock"));
@@ -563,6 +573,12 @@ where
         }
     };
 
+    let exec_tmp_dir = logs_tmp_dir.join("tmp");
+    if let Err(e) = fs::create_dir_all(&exec_tmp_dir) {
+        resolve_pre_spawn(&conn);
+        cleanup_tmp();
+        return Err(DdpError::Io(e));
+    }
     let mut cmd = Command::new(&req.argv[0]);
     cmd.args(&req.argv[1..])
         .current_dir(&sandbox_dir)
@@ -571,6 +587,7 @@ where
             "PATH",
             std::env::var("PATH").unwrap_or_else(|_| "/usr/local/bin:/usr/bin:/bin".into()),
         )
+        .env("TMPDIR", &exec_tmp_dir)
         .stdin(Stdio::null())
         .stdout(Stdio::from(stdout_file))
         .stderr(Stdio::from(stderr_file));
@@ -580,10 +597,11 @@ where
             cmd.env(k, v);
         }
     }
+    let drop_uid_gid = exec_uid_gid.filter(|&(u, _)| u != unsafe { libc::geteuid() });
     #[cfg(target_os = "linux")]
     let (uid_map_buf, gid_map_buf) = if effective_net_isolated {
-        let uid = unsafe { libc::getuid() };
-        let gid = unsafe { libc::getgid() };
+        let (uid, gid) =
+            drop_uid_gid.unwrap_or_else(|| unsafe { (libc::getuid(), libc::getgid()) });
         (
             format!("{uid} {uid} 1\n").into_bytes(),
             format!("{gid} {gid} 1\n").into_bytes(),
@@ -603,21 +621,32 @@ where
             Path::new("/dev"),
             Path::new("/proc"),
         ]);
-        let rw =
-            crate::layer3::canonical_landlock_paths(&[sandbox_dir.as_path(), Path::new("/tmp")]);
+        let rw = crate::layer3::canonical_landlock_paths(&[
+            sandbox_dir.as_path(),
+            exec_tmp_dir.as_path(),
+        ]);
         (ro, rw)
     };
-    let drop_uid_gid = exec_uid_gid.filter(|&(u, _)| u != unsafe { libc::geteuid() });
     if let Some((uid, gid)) = drop_uid_gid {
-        let s_c = match std::ffi::CString::new(sandbox_dir.as_os_str().as_encoded_bytes()) {
-            Ok(c) => c,
-            Err(_) => {
+        for dir in [sandbox_dir.as_path(), exec_tmp_dir.as_path()] {
+            let s_c = match std::ffi::CString::new(dir.as_os_str().as_encoded_bytes()) {
+                Ok(c) => c,
+                Err(_) => {
+                    resolve_pre_spawn(&conn);
+                    cleanup_tmp();
+                    return Err(DdpError::ExecError("invalid sandbox/tmp path".into()));
+                }
+            };
+            if unsafe { libc::chown(s_c.as_ptr(), uid, gid) } != 0 {
+                let err = std::io::Error::last_os_error();
                 resolve_pre_spawn(&conn);
                 cleanup_tmp();
-                return Err(DdpError::ExecError("invalid sandbox path".into()));
+                return Err(DdpError::ExecError(format!(
+                    "failed to chown '{}' to {uid}:{gid}: {err}",
+                    dir.display()
+                )));
             }
-        };
-        let _ = unsafe { libc::chown(s_c.as_ptr(), uid, gid) };
+        }
     }
     unsafe {
         cmd.pre_exec(move || {
@@ -652,7 +681,14 @@ where
             }
             #[cfg(target_os = "linux")]
             {
-                crate::layer3::apply_linux_landlock_rules(&ll_ro_paths, &ll_rw_paths)?;
+                let applied =
+                    crate::layer3::apply_linux_landlock_rules(&ll_ro_paths, &ll_rw_paths)?;
+                if crate::layer3::probe_landlock_abi().is_some() && !applied {
+                    return Err(std::io::Error::new(
+                        std::io::ErrorKind::PermissionDenied,
+                        "Landlock enforcement did not activate in executor pre_exec",
+                    ));
+                }
             }
             libc::setsid();
             Ok(())

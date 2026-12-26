@@ -576,6 +576,13 @@ pub struct StartSummary {
 /// - Signs #1 genesis submit (host -> human) with rule_pins and bootstrap.environments
 /// - Registers initial `--input` files as human in #1
 /// - Submits root task delegation to agent with `--checker` rules (default `["ooda"]`)
+/// Custody mechanism for the project's `human` Ed25519 signing key.
+#[derive(Debug, Clone, Copy)]
+pub enum HumanKeyCustody<'a> {
+    File { passphrase: Option<&'a str> },
+    Keychain,
+}
+
 pub fn start_project(
     project_root: &Path,
     inputs: &[String],
@@ -584,27 +591,27 @@ pub fn start_project(
     instructions: Option<&str>,
     human_passphrase: Option<&str>,
 ) -> Result<StartSummary> {
-    start_project_with_keychain(
+    start_project_with_custody(
         project_root,
         inputs,
         checkers,
         env_profile,
         instructions,
-        human_passphrase,
-        false,
+        HumanKeyCustody::File {
+            passphrase: human_passphrase,
+        },
     )
 }
 
-/// Like `start_project`, with opt-in macOS OS Keychain custody for the `human` key.
+/// Like `start_project`, selecting explicit `HumanKeyCustody` for the `human` signing key.
 /// Host/agent/env keys remain `0600` files so the four-proof `isolated-uid` claim is unchanged.
-pub fn start_project_with_keychain(
+pub fn start_project_with_custody(
     project_root: &Path,
     inputs: &[String],
     checkers: &[String],
     env_profile: &str,
     instructions: Option<&str>,
-    human_passphrase: Option<&str>,
-    keychain_human: bool,
+    custody: HumanKeyCustody<'_>,
 ) -> Result<StartSummary> {
     fs::create_dir_all(project_root.join(".ddp"))?;
     verify_ddp_dir_no_symlinks(project_root)?;
@@ -616,29 +623,53 @@ pub fn start_project_with_keychain(
 
     let kdir = keys_dir(project_root);
     let host_sk = get_or_create_key(&kdir.join("host.key"), None)?;
-    let human_sk = if keychain_human {
-        if !crate::keychain::available() {
-            return Err(DdpError::InvalidInput(
-                "--keychain requires macOS OS Keychain".into(),
-            ));
-        }
-        if kdir.join("human.key").exists() {
-            return Err(DdpError::InvalidInput(
-                "--keychain refuses to mix with an existing .ddp/keys/human.key; migrate via `ddp keychain import` first".into(),
-            ));
-        }
-        let sk = match crate::keychain::load_human_key(project_root)? {
-            Some(existing) => existing,
-            None => {
+    let human_sk = match custody {
+        HumanKeyCustody::Keychain => {
+            if !crate::keychain::available() {
+                return Err(DdpError::InvalidInput(
+                    "--keychain requires macOS OS Keychain".into(),
+                ));
+            }
+            if kdir.join("human.key").exists() {
+                return Err(DdpError::InvalidInput(
+                    "--keychain refuses to mix with an existing .ddp/keys/human.key; migrate via `ddp keychain import` first".into(),
+                ));
+            }
+            let pub_path = kdir.join("human.pub");
+            let sk = if crate::keychain::contains_human_key(project_root) {
+                if !pub_path.is_file() {
+                    return Err(DdpError::InvalidInput(
+                        "an existing OS Keychain item was found for this project path without .ddp/keys/human.pub; delete it via `ddp keychain delete` before re-initializing".into(),
+                    ));
+                }
+                let expected = fs::read_to_string(&pub_path)?;
+                let existing = crate::keychain::load_human_key(project_root)?.ok_or_else(|| {
+                    DdpError::KeyMissing("macOS Keychain human key disappeared during start".into())
+                })?;
+                if crate::crypto::hex_encode(existing.verifying_key().as_bytes()) != expected.trim()
+                {
+                    return Err(DdpError::InvalidInput(
+                        "existing OS Keychain human key does not match .ddp/keys/human.pub".into(),
+                    ));
+                }
+                existing
+            } else {
                 let generated = generate_keypair();
                 crate::keychain::save_human_key(project_root, &generated)?;
+                if let Err(e) = crate::keychain::write_marker(project_root) {
+                    let _ = crate::keychain::delete_human_key(project_root);
+                    return Err(e);
+                }
                 generated
+            };
+            if crate::keychain::marker_service(project_root).is_none() {
+                crate::keychain::write_marker(project_root)?;
             }
-        };
-        crate::keychain::write_marker(project_root)?;
-        sk
-    } else {
-        get_or_create_key(&kdir.join("human.key"), human_passphrase)?
+            sk
+        }
+        HumanKeyCustody::File { passphrase } => {
+            get_or_create_key(&kdir.join("human.key"), passphrase)?
+        }
     };
     let agent_sk = get_or_create_key(&kdir.join("agent.key"), None)?;
     let env_sk = get_or_create_key(&kdir.join(format!("env_{env_profile}.key")), None)?;

@@ -333,10 +333,7 @@ mod macos {
     /// Check item presence without reading key material into memory.
     pub fn contains_human_key(project_root: &Path) -> bool {
         match base_query(&service_for_project(project_root)) {
-            Ok(q) => {
-                let mut found: *const c_void = null();
-                unsafe { SecItemCopyMatching(q.0, &mut found) == 0 }
-            }
+            Ok(q) => unsafe { SecItemCopyMatching(q.0, null_mut()) == 0 },
             Err(_) => false,
         }
     }

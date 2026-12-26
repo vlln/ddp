@@ -496,6 +496,115 @@ pub(crate) fn probe_landlock_abi() -> Option<i64> {
     }
 }
 
+/// Canonical non-secret `.ddp/` read-only paths permitted inside `ddp wrap` sandboxes.
+/// Shared by both Linux Landlock and macOS Seatbelt so cross-platform policies never drift.
+/// Includes `agent.key` (required by the wrapped `agent` MCP lane) and all public `*.pub` keys
+/// (dynamically enumerating `env_*.pub`), while strictly excluding `human.key`, `env_*.key`,
+/// and any other secret/backup files under `.ddp/keys/`.
+pub struct DdpReadPolicy {
+    pub files: Vec<PathBuf>,
+    pub dirs: Vec<PathBuf>,
+}
+
+pub fn collect_ddp_read_policy(project_root: &Path) -> DdpReadPolicy {
+    let mut files = Vec::new();
+    let mut dirs = Vec::new();
+    for rel in [
+        ".ddp/chain.ddp",
+        ".ddp/keys/agent.key",
+        ".ddp/keys/agent.pub",
+        ".ddp/keys/human.pub",
+    ] {
+        let full = project_root.join(rel);
+        if let Ok(md) = fs::symlink_metadata(&full) {
+            if !md.file_type().is_symlink() {
+                files.push(full);
+            }
+        }
+    }
+    let keys_dir = project_root.join(".ddp").join("keys");
+    if let Ok(rd) = fs::read_dir(&keys_dir) {
+        for entry in rd.flatten() {
+            let p = entry.path();
+            let Some(name) = p.file_name().and_then(|n| n.to_str()) else {
+                continue;
+            };
+            if name.starts_with("env_") && name.ends_with(".pub") {
+                if let Ok(md) = fs::symlink_metadata(&p) {
+                    if !md.file_type().is_symlink() && md.is_file() {
+                        files.push(p);
+                    }
+                }
+            }
+        }
+    }
+    files.sort();
+    for rel in [".ddp/blobs", ".ddp/rules"] {
+        let full = project_root.join(rel);
+        if let Ok(md) = fs::symlink_metadata(&full) {
+            if !md.file_type().is_symlink() && md.is_dir() {
+                dirs.push(full);
+            }
+        }
+    }
+    DdpReadPolicy { files, dirs }
+}
+
+/// Build `(ro_paths, rw_paths)` for Linux Landlock enforcement in `ddp wrap`.
+/// Strictly excludes `/tmp` sibling entries and `.ddp/` (except the shared read-only policy).
+#[cfg(target_os = "linux")]
+pub fn build_linux_landlock_allowlists(
+    project_root: &Path,
+    sock_dir: &Path,
+    cmd_exe: Option<&Path>,
+) -> (Vec<std::ffi::CString>, Vec<std::ffi::CString>) {
+    use std::ffi::CString;
+    let to_c = |p: &Path| CString::new(p.as_os_str().as_encoded_bytes()).ok();
+    let mut ro = canonical_landlock_paths(&[
+        Path::new("/usr"),
+        Path::new("/lib"),
+        Path::new("/lib64"),
+        Path::new("/bin"),
+        Path::new("/sbin"),
+        Path::new("/etc"),
+        Path::new("/proc"),
+        Path::new("/dev"),
+    ]);
+    let policy = collect_ddp_read_policy(project_root);
+    for p in policy.files.into_iter().chain(policy.dirs.into_iter()) {
+        if let Some(cs) = to_c(&p) {
+            ro.push(cs);
+        }
+    }
+    if let Some(exe) = cmd_exe {
+        if !exe.is_dir() {
+            if let Some(cs) = to_c(exe) {
+                ro.push(cs);
+            }
+        }
+    }
+    // Only grant RW to the private socket/TMPDIR directory and non-.ddp, non-symlink
+    // top-level workspace entries. Never grant blanket `/tmp` or enumerate sibling `/tmp` dirs.
+    let mut rw = canonical_landlock_paths(&[sock_dir]);
+    if let Ok(rd) = fs::read_dir(project_root) {
+        for entry in rd.flatten() {
+            if entry.file_name() == ".ddp" {
+                continue;
+            }
+            let entry_path = entry.path();
+            if let Ok(md) = fs::symlink_metadata(&entry_path) {
+                if md.file_type().is_symlink() {
+                    continue;
+                }
+                if let Some(cs) = to_c(&entry_path) {
+                    rw.push(cs);
+                }
+            }
+        }
+    }
+    (ro, rw)
+}
+
 /// Probe whether macOS Seatbelt (`sandbox-exec`) can actually apply a profile.
 /// Returns `false` (fail-closed) when unavailable, e.g. inside another sandbox that forbids
 /// nested `sandbox_apply`. Result is cached for the process lifetime.
@@ -515,13 +624,20 @@ pub fn probe_macos_seatbelt() -> bool {
         let dir = base.join(format!("ddp-sb-probe-{}-{nanos}", std::process::id()));
         let proj = dir.join("proj");
         let sock = dir.join("sock");
-        if fs::create_dir_all(&proj).is_err() || fs::create_dir_all(&sock).is_err() {
+        let keys_dir = proj.join(".ddp").join("keys");
+        let dummy_secret = keys_dir.join("human.key");
+        if fs::create_dir_all(&keys_dir).is_err()
+            || fs::create_dir_all(&sock).is_err()
+            || fs::write(&dummy_secret, b"PROBE_SECRET").is_err()
+        {
             let _ = fs::remove_dir_all(&dir);
             return false;
         }
-        let ok = match build_macos_seatbelt_profile(&proj, &sock, Path::new("/usr/bin/true")) {
+        // Positive check: /usr/bin/true must boot under the real profile.
+        let boot_ok = match build_macos_seatbelt_profile(&proj, &sock, Path::new("/usr/bin/true")) {
             Ok(profile) => std::process::Command::new("/usr/bin/sandbox-exec")
                 .args(["-p", &profile, "--", "/usr/bin/true"])
+                .env("TMPDIR", &sock)
                 .stdin(std::process::Stdio::null())
                 .stdout(std::process::Stdio::null())
                 .stderr(std::process::Stdio::null())
@@ -529,8 +645,25 @@ pub fn probe_macos_seatbelt() -> bool {
                 .is_ok_and(|s| s.success()),
             Err(_) => false,
         };
+        // Negative enforcement check: reading `.ddp/keys/human.key` MUST be denied.
+        let deny_ok = if boot_ok {
+            match build_macos_seatbelt_profile(&proj, &sock, Path::new("/bin/cat")) {
+                Ok(profile) => std::process::Command::new("/usr/bin/sandbox-exec")
+                    .args(["-p", &profile, "--", "/bin/cat"])
+                    .arg(&dummy_secret)
+                    .env("TMPDIR", &sock)
+                    .stdin(std::process::Stdio::null())
+                    .stdout(std::process::Stdio::null())
+                    .stderr(std::process::Stdio::null())
+                    .status()
+                    .is_ok_and(|s| !s.success()),
+                Err(_) => false,
+            }
+        } else {
+            false
+        };
         let _ = fs::remove_dir_all(&dir);
-        ok
+        boot_ok && deny_ok
     })
 }
 
@@ -604,99 +737,46 @@ pub fn build_macos_seatbelt_profile(
         format!("(allow network-outbound (remote unix-socket (subpath {sock_lit})))"),
     ];
 
-    // DDP read-only chain state (files use literal; directories MUST use subpath to cover contents).
-    let mut ddp_read_files = Vec::new();
-    let mut ddp_read_dirs = Vec::new();
-    for rel in [
-        ".ddp/chain.ddp",
-        ".ddp/keys/agent.key",
-        ".ddp/keys/agent.pub",
-        ".ddp/keys/human.pub",
-        ".ddp/keys/env_default.pub",
-    ] {
-        let full = project_root.join(rel);
-        if let Ok(md) = fs::symlink_metadata(&full) {
-            if !md.file_type().is_symlink() {
-                ddp_read_files.push(format!("(literal {})", lit(&full)?));
-            }
-        }
-    }
-    for rel in [".ddp/blobs", ".ddp/rules"] {
-        let full = project_root.join(rel);
-        if let Ok(md) = fs::symlink_metadata(&full) {
-            if !md.file_type().is_symlink() && md.is_dir() {
-                ddp_read_dirs.push(format!("(subpath {})", lit(&full)?));
-            }
-        }
-    }
-    if !ddp_read_files.is_empty() {
-        lines.push(format!(
-            "(allow file-read* file-test-existence {})",
-            ddp_read_files.join(" ")
-        ));
-    }
-    if !ddp_read_dirs.is_empty() {
-        lines.push(format!(
-            "(allow file-read* file-test-existence {})",
-            ddp_read_dirs.join(" ")
-        ));
-    }
-    let ddp_dir = project_root.join(".ddp");
-    let ddp_lit = lit(&ddp_dir)?;
-    lines.push(format!(
-        "(allow file-read-metadata file-test-existence (literal {ddp_lit}))"
-    ));
-
     // Read access to workspace files (including files created inside the sandbox, which need
-    // file-read-metadata for fstat) and the private socket dir. Secret *.key files under .ddp/keys
-    // are explicitly denied below (SBPL explicit `deny` overrides any `allow`).
+    // file-read-metadata for fstat) and the private socket dir. `.ddp/` is then denied by default
+    // and re-opened strictly via the shared `collect_ddp_read_policy` allowlist (parity with
+    // Linux Landlock: `agent.key` and `*.pub` allowed; `human.key`, `env_*.key`, and any
+    // non-`.key` secrets/backups under `.ddp/keys/` stay denied).
     let read_targets = [
         format!("(subpath {sock_lit})"),
         format!("(literal {sock_lit})"),
         format!("(subpath {root_lit})"),
     ];
-    // Still fail closed if a workspace entry has characters unsafe for SBPL profile generation.
-    if let Ok(rd) = fs::read_dir(project_root) {
-        for entry in rd.flatten() {
-            lit(&entry.path())?;
-        }
-    }
     lines.push(format!(
         "(allow file-read* file-test-existence {})",
         read_targets.join(" ")
     ));
 
-    // Hard-deny every `*.key` private key under `.ddp/keys/` (both existing key files via literal
-    // and future/other key profiles via regex). Public `.pub` files are not matched.
-    let keys_dir = project_root.join(".ddp").join("keys");
-    let mut key_deny_filters = Vec::new();
-    let mut re_escape = String::new();
-    for ch in keys_dir.to_string_lossy().chars() {
-        if matches!(
-            ch,
-            '\\' | '.' | '^' | '$' | '*' | '+' | '?' | '(' | ')' | '[' | ']' | '{' | '}' | '|'
-        ) {
-            re_escape.push('\\');
-        }
-        re_escape.push(ch);
-    }
-    key_deny_filters.push(format!("(regex #\"^{re_escape}/[^/]+\\.key$\")"));
-    if let Ok(rd) = fs::read_dir(&keys_dir) {
-        for entry in rd.flatten() {
-            let p = entry.path();
-            if p.extension().is_some_and(|ext| ext == "key") {
-                if let Ok(md) = fs::symlink_metadata(&p) {
-                    if !md.file_type().is_symlink() {
-                        key_deny_filters.push(format!("(literal {})", lit(&p)?));
-                    }
-                }
-            }
-        }
-    }
+    let ddp_dir = project_root.join(".ddp");
+    let ddp_lit = lit(&ddp_dir)?;
+    let keys_dir = ddp_dir.join("keys");
+    let keys_lit = lit(&keys_dir)?;
     lines.push(format!(
-        "(deny file-read* file-map-executable {})",
-        key_deny_filters.join(" ")
+        "(deny file-read* file-map-executable (subpath {ddp_lit}))"
     ));
+    lines.push(format!(
+        "(allow file-read-metadata file-test-existence (literal {ddp_lit}) (literal {keys_lit}))"
+    ));
+
+    let policy = collect_ddp_read_policy(project_root);
+    let mut ddp_read_targets = Vec::new();
+    for f in policy.files {
+        ddp_read_targets.push(format!("(literal {})", lit(&f)?));
+    }
+    for d in policy.dirs {
+        ddp_read_targets.push(format!("(subpath {})", lit(&d)?));
+    }
+    if !ddp_read_targets.is_empty() {
+        lines.push(format!(
+            "(allow file-read* file-test-existence {})",
+            ddp_read_targets.join(" ")
+        ));
+    }
 
     // Workspace + scratch writes (covers creating brand-new files); explicit deny protects .ddp.
     // `file-write-times` (utimes/setattrlist timestamps) is a newer XNU op outside `file-write*`.
@@ -735,7 +815,16 @@ fn verify_plugin_dir_permissions(exe_path: &Path) -> Result<()> {
     let Some(parent) = exe_path.parent() else {
         return Ok(());
     };
-    let meta = fs::metadata(parent)?;
+    let meta = fs::symlink_metadata(parent)?;
+    if meta.file_type().is_symlink() {
+        return Err(DdpError::Layer3 {
+            code: "checker_dir_symlink".into(),
+            hint: sanitize_hint(&format!(
+                "plugin directory '{}' must not be a symlink",
+                parent.display()
+            )),
+        });
+    }
     let mode = meta.permissions().mode();
     if mode & 0o022 != 0 {
         return Err(DdpError::Layer3 {
@@ -1353,10 +1442,59 @@ fn check_layer3b(
             OwnedExecFd(dup_fd)
         };
 
+        struct CheckerTempDir(PathBuf);
+        impl Drop for CheckerTempDir {
+            fn drop(&mut self) {
+                let _ = fs::remove_dir_all(&self.0);
+            }
+        }
+        let tmp_rw_dir = {
+            let pid = std::process::id();
+            let nanos = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0);
+            let dir = std::env::temp_dir().join(format!("ddp-chk-rw-{pid}-{nanos}"));
+            let mut db = fs::DirBuilder::new();
+            db.recursive(true);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::DirBuilderExt;
+                db.mode(0o700);
+            }
+            db.create(&dir)?;
+            CheckerTempDir(dir)
+        };
+
         #[cfg(target_os = "linux")]
         let spawn_path = PathBuf::from(format!("/proc/self/fd/{}", exec_fd_guard.0));
         #[cfg(not(target_os = "linux"))]
-        let spawn_path = exe_path.to_path_buf();
+        let _verified_exe_copy = {
+            let copy_path = tmp_rw_dir.0.join("checker-bin");
+            let mut f = {
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::OpenOptionsExt;
+                    std::fs::OpenOptions::new()
+                        .write(true)
+                        .create_new(true)
+                        .mode(0o500)
+                        .open(&copy_path)?
+                }
+                #[cfg(not(unix))]
+                {
+                    std::fs::OpenOptions::new()
+                        .write(true)
+                        .create_new(true)
+                        .open(&copy_path)?
+                }
+            };
+            f.write_all(&exe_bytes)?;
+            drop(f);
+            copy_path
+        };
+        #[cfg(not(target_os = "linux"))]
+        let spawn_path = _verified_exe_copy.clone();
 
         #[cfg(target_os = "linux")]
         let (ll_ro_paths, ll_rw_paths, nofile_limit) = {
@@ -1370,7 +1508,7 @@ fn check_layer3b(
                 Path::new("/proc/self"),
             ];
             let ro = canonical_landlock_paths(&ro_in);
-            let rw = canonical_landlock_paths(&[Path::new("/tmp")]);
+            let rw = canonical_landlock_paths(&[tmp_rw_dir.0.as_path()]);
             let limit = 64u64.max((exec_fd_guard.0 as u64).saturating_add(8));
             (ro, rw, limit)
         };
@@ -1378,6 +1516,7 @@ fn check_layer3b(
         let mut cmd = Command::new(&spawn_path);
         cmd.env_clear()
             .env("PATH", "/usr/bin:/bin")
+            .env("TMPDIR", &tmp_rw_dir.0)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
