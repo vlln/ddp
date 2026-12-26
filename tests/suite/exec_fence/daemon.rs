@@ -739,7 +739,7 @@ fn obs_wrap_embedded_daemon_honest_tcb_claim_and_require_landlock_gate() {
             root.to_str().unwrap(),
             "--require-landlock",
             "--",
-            "/bin/true",
+            "/usr/bin/true",
         ])
         .output()
         .expect("ddp wrap --require-landlock");
@@ -874,7 +874,7 @@ fn obs_wrap_require_sandbox_matches_backend_availability() {
             root.to_str().unwrap(),
             "--require-sandbox",
             "--",
-            "/bin/true",
+            "/usr/bin/true",
         ])
         .output()
         .unwrap();
