@@ -864,30 +864,15 @@ button, input, textarea, select {
   padding-left: 15px;
   word-break: break-word;
 }
-.dos-inputs {
-  padding-left: 15px;
-  display: flex;
-  align-items: center;
-  gap: var(--gap-1);
-  flex-wrap: wrap;
-  font-size: var(--text-xs);
-  color: var(--ink-muted);
-}
-.dos-input-link {
-  border: none;
-  background: transparent;
-  padding: 1px 4px;
-  border-radius: var(--radius-xs);
-  font-family: var(--font-mono);
-  font-size: var(--text-2xs);
-  color: var(--ink-secondary);
-  cursor: pointer;
-  text-decoration: underline;
-}
-.dos-input-link:hover {
-  color: var(--accent);
-  background: var(--accent-soft);
-}
+.lane-band { fill: transparent; }
+.lane-band.alt { fill: var(--surface-subtle); }
+.lane-sep { stroke: var(--border); stroke-width: 1; }
+.lane-hdr-sep { stroke: var(--border-strong); stroke-width: 1; }
+.lane-title { font-size: var(--text-sm); font-weight: 600; fill: var(--ink); }
+.lane-sub { font-size: var(--text-2xs); fill: var(--ink-muted); font-family: var(--font-mono); }
+.lane-dot-human { fill: var(--ink); }
+.lane-dot-env { fill: var(--ok-dot); }
+.lane-dot-agent { fill: var(--surface); stroke: var(--ink-muted); stroke-width: 1.5; }
 
 .dos-files {
   display: flex;
@@ -998,16 +983,21 @@ button, input, textarea, select {
 }
 .gate-confirm-bar {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
+  flex-direction: column;
   gap: var(--gap-2);
-  flex-wrap: wrap;
-  padding: 8px 10px;
+  padding: 10px 12px;
   border-radius: var(--radius-xs);
   background: var(--warn-bg);
   border: 1px solid var(--warn-border);
   font-size: var(--text-xs);
   color: var(--warn-ink);
+}
+.gate-confirm-hdr {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--gap-2);
   font-weight: 600;
 }
 .gate-inline-msg {
@@ -1395,7 +1385,7 @@ button, input, textarea, select {
   .dos-scope.nested { margin-left: 4px; padding-left: var(--gap-3); }
   .dos-files { padding-left: 8px; }
   .dos-gate-panel { padding-left: 8px; }
-  .dos-scope-cmd, .dos-inputs { padding-left: 8px; }
+  .dos-scope-cmd { padding-left: 8px; }
   .rail-btn { width: 38px; height: 38px; }
 }
 @media (max-width: 640px) {
@@ -1419,8 +1409,8 @@ button, input, textarea, select {
         <span>ddp</span>
       </div>
       <nav class="nav-tabs" aria-label="Primary Views">
-        <button id="navDossier" class="nav-tab active" type="button">Dossier</button>
-        <button id="navLineage" class="nav-tab" type="button">Lineage</button>
+        <button id="navLineage" class="nav-tab active" type="button">Lineage</button>
+        <button id="navDossier" class="nav-tab" type="button">Dossier</button>
       </nav>
     </div>
     <div class="topnav-right">
@@ -1452,7 +1442,7 @@ button, input, textarea, select {
     </div>
     <div class="subbar-right">
       <div id="modeSeg" class="seg" role="group" aria-label="Graph Mode">
-        <button id="btnGraphFlow" class="seg-btn active" type="button">Groups</button>
+        <button id="btnGraphFlow" class="seg-btn active" type="button">Swimlanes</button>
         <button id="btnGraphFiles" class="seg-btn" type="button">Files</button>
       </div>
       <button id="btnHideLogs" class="btn" type="button" aria-pressed="false">Logs</button>
@@ -1466,13 +1456,13 @@ button, input, textarea, select {
       <div id="treeScroll" class="tree-scroll"></div>
     </aside>
 
-    <!-- Default Primary View: Nested Delegation & Trust Dossier -->
-    <main id="dossierView" class="dossier-view">
+    <!-- Secondary View: Linear Audit Dossier -->
+    <main id="dossierView" class="dossier-view hidden">
       <div id="dossierInner" class="dos-inner"></div>
     </main>
 
-    <!-- Secondary View: Lineage Topology Canvas -->
-    <main id="lineageView" class="canvas-area hidden">
+    <!-- Primary View: Identity Swimlane & Lineage Canvas -->
+    <main id="lineageView" class="canvas-area">
       <div id="dagWrap" class="dag-wrap">
         <svg id="dagSvg" class="dag-svg" aria-label="Provenance Lineage Graph"></svg>
       </div>
@@ -1560,7 +1550,7 @@ button, input, textarea, select {
 
   // ── Application State ───────────────────────────────────────────────────
   let DATA = null;
-  let PRIMARY_VIEW = 'dossier';     // 'dossier' | 'lineage'
+  let PRIMARY_VIEW = 'lineage';     // 'lineage' | 'dossier'
   let OPEN_FILES = new Set();       // seqs expanded inline inside Dossier
   let EXPANDED_BLOBS = new Set();   // blob hashes expanded past clamp
   let WB_EVIDENCE_SEQ = null;       // active artifact preview tab inside Timeline workbench
@@ -1836,8 +1826,9 @@ button, input, textarea, select {
   function updateChrome() {
     if (!DATA) return;
     const chainTxt = DATA.chain_id ? shortHash(DATA.chain_id, 14) : `head #${DATA.head_seq || 0}`;
-    $('chainIdBadge').textContent = chainTxt;
-    $('chainPill').title = DATA.chain_id || chainTxt;
+    const verPrefix = DATA.verified ? '✓ Verified · ' : '⚠ Unverified · ';
+    $('chainIdBadge').textContent = verPrefix + chainTxt;
+    $('chainPill').title = (DATA.verified ? 'Chain verified' : 'Chain unverified') + ' · ' + (DATA.chain_id || chainTxt);
     $('liveDot').className = DATA.read_only ? 'live-dot readonly' : 'live-dot';
 
     const pendingGates = (DATA.gates || []).filter(g => g.status === 'pending').length;
@@ -2141,7 +2132,7 @@ button, input, textarea, select {
     return { roots, byHash };
   }
 
-  // ── Shared Gate Signing Boundary & Approval Panel (P0-1, P1-1, P1-5, P1-6)
+  // ── Shared Gate Approval Panel (Progressive Disclosure for Signing Boundary)
   function renderGatePanel(gate, gateNode, bySeq, byHash, idRes, rerenderFn) {
     const scope = gate.scope;
     const meta = (gateNode && gateNode.body && gateNode.body.meta) || {};
@@ -2151,26 +2142,6 @@ button, input, textarea, select {
     if (meta.instructions) {
       wrap.appendChild(el('div', { cls: 'dos-gate-instr', text: String(meta.instructions) }));
     }
-
-    // Explicit Cryptographic Signing Boundary (No Blind Signing!)
-    const bound = el('div', { cls: 'gate-bound' }, [
-      el('div', { cls: 'gate-bound-hdr' }, [
-        el('span', { text: 'Signed Scope Boundary' }),
-        el('span', { cls: 'mono', text: `scope ${shortHash(scope, 12)}` })
-      ])
-    ]);
-    for (const ref of refs) {
-      const h = shortHash(ref.item_hash || ref.hash, 10);
-      bound.appendChild(el('div', { cls: 'gate-bound-row' }, [
-        el('span', { text: `${nodeTitle(ref)} (${idRes.displayName(ref)})` }),
-        el('span', { text: h })
-      ]));
-    }
-    bound.appendChild(el('div', {
-      cls: 'gate-bound-note',
-      text: 'Signing cryptographically binds this scope hash and all referenced hashes above.'
-    }));
-    wrap.appendChild(bound);
 
     if (DATA && DATA.read_only) {
       wrap.appendChild(el('div', {
@@ -2182,7 +2153,7 @@ button, input, textarea, select {
 
     const noteInput = el('textarea', {
       cls: 'gate-note',
-      attrs: { placeholder: 'Optional review note (preserved while inspecting files)…' }
+      attrs: { placeholder: 'Optional review note…' }
     });
     noteInput.value = GATE_NOTES.get(scope) || '';
     noteInput.addEventListener('input', () => { GATE_NOTES.set(scope, noteInput.value); });
@@ -2192,8 +2163,29 @@ button, input, textarea, select {
     const armed = GATE_CONFIRM.get(scope);
 
     if (armed) {
+      const bound = el('div', { cls: 'gate-bound' }, [
+        el('div', { cls: 'gate-bound-hdr' }, [
+          el('span', { text: 'Signed Scope Boundary' }),
+          el('span', { cls: 'mono', text: `scope ${shortHash(scope, 12)}` })
+        ])
+      ]);
+      for (const ref of refs) {
+        const h = shortHash(ref.item_hash || ref.hash, 10);
+        bound.appendChild(el('div', { cls: 'gate-bound-row' }, [
+          el('span', { text: `${nodeTitle(ref)} (${idRes.displayName(ref)})` }),
+          el('span', { text: h })
+        ]));
+      }
+      bound.appendChild(el('div', {
+        cls: 'gate-bound-note',
+        text: 'Confirming cryptographically binds this scope hash and all referenced hashes above.'
+      }));
+
       wrap.appendChild(el('div', { cls: 'gate-confirm-bar' }, [
-        el('span', { text: `Confirm ${armed === 'approved' ? 'Approve' : 'Reject'} on ${shortHash(scope, 10)}?` }),
+        el('div', { cls: 'gate-confirm-hdr' }, [
+          el('span', { text: `Confirm ${armed === 'approved' ? 'Approve' : 'Reject'} on ${shortHash(scope, 10)}?` })
+        ]),
+        bound,
         el('div', { cls: 'gate-actions' }, [
           el('button', {
             cls: armed === 'approved' ? 'btn ok sm' : 'btn danger sm',
@@ -2221,12 +2213,8 @@ button, input, textarea, select {
           on: {
             click: () => {
               GATE_ERRORS.delete(scope);
-              if (DATA && DATA.human_key_encrypted) {
-                triggerApprove(scope, 'approved', GATE_NOTES.get(scope) || '');
-              } else {
-                GATE_CONFIRM.set(scope, 'approved');
-                rerenderFn();
-              }
+              GATE_CONFIRM.set(scope, 'approved');
+              rerenderFn();
             }
           }
         }),
@@ -2238,12 +2226,8 @@ button, input, textarea, select {
           on: {
             click: () => {
               GATE_ERRORS.delete(scope);
-              if (DATA && DATA.human_key_encrypted) {
-                triggerApprove(scope, 'rejected', GATE_NOTES.get(scope) || '');
-              } else {
-                GATE_CONFIRM.set(scope, 'rejected');
-                rerenderFn();
-              }
+              GATE_CONFIRM.set(scope, 'rejected');
+              rerenderFn();
             }
           }
         }),
@@ -2386,32 +2370,6 @@ button, input, textarea, select {
 
       if (Array.isArray(meta.argv) && meta.argv.length) {
         scopeEl.appendChild(el('div', { cls: 'dos-scope-cmd', text: meta.argv.join(' ') }));
-      }
-
-      // Causal Inputs (refs) row for child execution scopes (P0-2)
-      if (depth > 0 && !isPendingGate && sc.submit && Array.isArray(sc.submit.refs) && sc.submit.refs.length) {
-        const refNodes = sc.submit.refs
-          .map(r => resolveRef(r, bySeq, byHash))
-          .filter(r => r && r.op === 'register');
-        if (refNodes.length) {
-          const inRow = el('div', { cls: 'dos-inputs' }, [el('span', { text: '←' })]);
-          for (const rn of refNodes) {
-            inRow.appendChild(el('button', {
-              cls: 'dos-input-link',
-              type: 'button',
-              title: `Jump to input ${nodeTitle(rn)} (#${rn.seq})`,
-              on: {
-                click: () => {
-                  OPEN_FILES.add(rn.seq);
-                  renderDossier();
-                  const target = $(`dosFile_${rn.seq}`);
-                  if (target && target.scrollIntoView) target.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                }
-              }
-            }, [nodeTitle(rn)]));
-          }
-          scopeEl.appendChild(inRow);
-        }
       }
 
       // Registered artifacts (honoring HIDE_LOGS, consistent origin · size metadata)
@@ -2855,10 +2813,86 @@ button, input, textarea, select {
 
     const pos = new Map();       // vnode.id -> { x, y, w, h }
     const groupBoxes = [];       // { group, x, y, w, h }
+    const laneBands = [];        // { key, label, sub, role, y, h }
     let totalW = 480, totalH = 300;
     const PAD = 48;
+    const LANE_HDR_W = 164;
+    const LANE_PAD_Y = 26;
 
-    if (orient === 'lr') {
+    if (orient === 'lr' && GRAPH_MODE === 'flow') {
+      const idRes = buildIdentityResolver(DATA.nodes || []);
+      const laneInfoFor = (u) => {
+        const refNode = u.isGroup
+          ? (u.group.deliver || (u.members[0] && u.members[0].node) || u.group.submit)
+          : u.vnode.node;
+        const rk = roleKey(refNode && refNode.writer_role);
+        if (rk === 'human' || rk === 'host') {
+          return { key: '0:human', label: 'Human / Host', sub: 'trust anchor', role: 'human' };
+        }
+        if (rk === 'environment') {
+          const nm = idRes.displayName(refNode);
+          return { key: `2:env:${nm}`, label: nm, sub: 'environment', role: 'env' };
+        }
+        const nm = idRes.displayName(refNode);
+        return { key: `1:agent:${nm}`, label: nm, sub: 'agent', role: 'agent' };
+      };
+
+      const colWidths = new Map();
+      for (let d = 0; d <= maxDepth; d++) {
+        const list = byCol.get(d) || [];
+        colWidths.set(d, Math.max(CARD_W, ...list.map(u => u.w)));
+      }
+      const colX = new Map();
+      let curX = LANE_HDR_W + PAD;
+      for (let d = 0; d <= maxDepth; d++) {
+        colX.set(d, curX);
+        curX += colWidths.get(d) + COL_GAP;
+      }
+      totalW = Math.max(560, curX - COL_GAP + PAD);
+
+      const laneMap = new Map();
+      for (const u of units) {
+        const info = laneInfoFor(u);
+        if (!laneMap.has(info.key)) laneMap.set(info.key, { ...info, byDepth: new Map() });
+        const lane = laneMap.get(info.key);
+        if (!lane.byDepth.has(u.depth)) lane.byDepth.set(u.depth, []);
+        lane.byDepth.get(u.depth).push(u);
+      }
+
+      const orderedLanes = [...laneMap.values()].sort((a, b) => a.key.localeCompare(b.key));
+      let curLaneY = 16;
+      for (const lane of orderedLanes) {
+        let maxStackH = CARD_H;
+        for (const list of lane.byDepth.values()) {
+          const sh = list.reduce((a, u) => a + u.h, 0) + Math.max(0, list.length - 1) * ROW_GAP;
+          if (sh > maxStackH) maxStackH = sh;
+        }
+        const laneH = maxStackH + LANE_PAD_Y * 2;
+        laneBands.push({ key: lane.key, label: lane.label, sub: lane.sub, role: lane.role, y: curLaneY, h: laneH });
+
+        for (const [d, list] of lane.byDepth.entries()) {
+          const cw = colWidths.get(d);
+          const stackH = list.reduce((a, u) => a + u.h, 0) + Math.max(0, list.length - 1) * ROW_GAP;
+          let uy = curLaneY + (laneH - stackH) / 2;
+          for (const u of list) {
+            const ux = colX.get(d) + (cw - u.w) / 2;
+            if (u.isGroup) {
+              groupBoxes.push({ group: u.group, x: ux, y: uy, w: u.w, h: u.h });
+              let my = uy + GROUP_HDR_H;
+              for (const m of u.members) {
+                pos.set(m.id, { x: ux + GROUP_PAD_X, y: my, w: CARD_W, h: CARD_H });
+                my += CARD_H + ITEM_GAP;
+              }
+            } else {
+              pos.set(u.vnode.id, { x: ux, y: uy, w: u.w, h: u.h });
+            }
+            uy += u.h + ROW_GAP;
+          }
+        }
+        curLaneY += laneH;
+      }
+      totalH = Math.max(300, curLaneY + 24);
+    } else if (orient === 'lr') {
       const colWidths = new Map();
       const colHeights = new Map();
       for (let d = 0; d <= maxDepth; d++) {
@@ -2951,6 +2985,42 @@ button, input, textarea, select {
 
     const camRoot = svgEl('g', { id: 'dagCameraRoot' });
     svg.appendChild(camRoot);
+
+    // Layer 0: Identity / Trust Swimlanes
+    if (laneBands.length) {
+      const laneLayer = svgEl('g', { id: 'dagLanes' });
+      camRoot.appendChild(laneLayer);
+      laneBands.forEach((lb, idx) => {
+        laneLayer.appendChild(svgEl('rect', {
+          x: 0, y: lb.y, width: totalW, height: lb.h,
+          class: idx % 2 === 1 ? 'lane-band alt' : 'lane-band'
+        }));
+        if (idx > 0) {
+          laneLayer.appendChild(svgEl('line', {
+            x1: 0, y1: lb.y, x2: totalW, y2: lb.y,
+            class: 'lane-sep'
+          }));
+        }
+        const cy = lb.y + lb.h / 2;
+        laneLayer.appendChild(svgEl('circle', {
+          cx: 22, cy: cy - 6, r: 4,
+          class: `lane-dot-${lb.role}`
+        }));
+        laneLayer.appendChild(svgEl('text', {
+          x: 34, y: cy - 2,
+          class: 'lane-title'
+        }, [fitTextPx(lb.label, LANE_HDR_W - 44, 7.2)]));
+        laneLayer.appendChild(svgEl('text', {
+          x: 34, y: cy + 14,
+          class: 'lane-sub'
+        }, [lb.sub]));
+      });
+      laneLayer.appendChild(svgEl('line', {
+        x1: LANE_HDR_W, y1: laneBands[0].y,
+        x2: LANE_HDR_W, y2: laneBands[laneBands.length - 1].y + laneBands[laneBands.length - 1].h,
+        class: 'lane-hdr-sep'
+      }));
+    }
 
     // Layer 1: Collapsible Scope Group Containers
     const groupsLayer = svgEl('g', { id: 'dagGroups' });
