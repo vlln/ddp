@@ -311,6 +311,7 @@ header h2{margin:0;font-size:var(--fs-lg);font-weight:600;letter-spacing:-0.02em
 .edge-key{display:inline-block;width:14px;height:0;border-top:1.5px solid var(--text-muted)}
 .edge-key.dash{border-top-style:dashed}
 .edge-key.dotl{border-top-style:dotted}
+.edge-key.env{border-top-color:var(--op-deliver)}
 
 @container (max-width:440px){
   .canvas-legend-pop{max-width:calc(100cqi - 24px)}
@@ -690,6 +691,7 @@ tr.diff-same td{color:var(--text-dim);opacity:0.5}
             <div class="legend-row">
               <span class="legend-group">
                 <span><i class="edge-key"></i>ref</span>
+                <span><i class="edge-key env"></i>env</span>
                 <span><i class="edge-key dash"></i>gate</span>
                 <span><i class="edge-key dotl"></i>log</span>
               </span>
@@ -1272,6 +1274,8 @@ function fitDagZoom(animate = false) {
 function buildFlowProjection(allNodes, gMap) {
   const sorted = [...allNodes].sort((a, b) => a.seq - b.seq);
   const bySeq = new Map(sorted.map(n => [n.seq, n]));
+  const byHash = new Map(sorted.filter(n => n.hash).map(n => [n.hash, n]));
+  const rootScope = sorted[0] ? (sorted[0].hash || sorted[0].scope || (sorted[0].body && sorted[0].body.scope) || null) : null;
   const scopeGroups = new Map();
   for (const n of sorted) {
     const sc = n.scope ?? (n.body && n.body.scope);
@@ -1280,22 +1284,21 @@ function buildFlowProjection(allNodes, gMap) {
     scopeGroups.get(sc).push(n);
   }
 
-  // Detect environment execution scopes (submit -> N*register -> deliver)
+  // Detect environment execution scopes (real src/executor.rs: submit.hash === exec_scope; env registers carry scope=exec_scope, refs=predecessors)
   const execBundleBySeq = new Map();
   const vnodes = [];
   for (const [sc, members] of scopeGroups.entries()) {
-    const hasEnv = members.some(n => roleKey(n.writer_role) === 'environment' || Boolean(n.body && n.body.meta && n.body.meta.exec_witness));
-    if (!hasEnv) continue;
-    const bundleSet = new Set(members.map(n => n.seq));
-    // Also attach the initiating submit if its hash matches scope or if it is the direct parent of env nodes with argv
-    const envFirst = members.find(n => roleKey(n.writer_role) === 'environment');
-    if (envFirst) {
-      for (const r of envFirst.refs || []) {
-        const p = bySeq.get(r);
-        if (p && p.op === 'submit' && (p.hash === sc || (p.scope ?? (p.body && p.body.scope)) === sc)) {
-          bundleSet.add(p.seq);
-        }
-      }
+    const envMembers = members.filter(n => roleKey(n.writer_role) === 'environment' || Boolean(n.body && n.body.meta && n.body.meta.exec_witness));
+    if (!envMembers.length) continue;
+    const bundleSet = new Set(envMembers.map(n => n.seq));
+    // Primary protocol match: initiating submit record whose record_hash === exec_scope
+    const submitByHash = byHash.get(sc);
+    if (submitByHash && submitByHash.op === 'submit') {
+      bundleSet.add(submitByHash.seq);
+    } else if (sc !== rootScope) {
+      // Fallback for synthetic fixtures where submit carries child scope directly
+      const subInScope = members.find(n => n.op === 'submit');
+      if (subInScope) bundleSet.add(subInScope.seq);
     }
     const bundleNodes = [...bundleSet].map(s => bySeq.get(s)).filter(Boolean).sort((a, b) => a.seq - b.seq);
     const submitN = bundleNodes.find(n => n.op === 'submit');
@@ -1313,7 +1316,8 @@ function buildFlowProjection(allNodes, gMap) {
 
     const primaryN = deliverN || submitN || bundleNodes[0];
     const w = deliverN && deliverN.body && deliverN.body.meta && deliverN.body.meta.exec_witness;
-    const cmdTitle = submitN && nodeLabel(submitN) ? nodeLabel(submitN) : (deliverN && nodeLabel(deliverN)) || 'Environment exec';
+    const subLbl = submitN ? nodeLabel(submitN) : '';
+    const cmdTitle = subLbl || (w && w.tcb_claim ? `${w.tcb_claim} exec` : 'Environment exec');
     const seqSpan = bundleNodes.length > 1 ? `#${bundleNodes[0].seq}–#${bundleNodes[bundleNodes.length - 1].seq}` : `#${primaryN.seq}`;
     const metaStr = w
       ? `${seqSpan} · exit ${w.exit_code}${w.timed_out ? ' (timeout)' : ''}${w.tcb_claim ? ' · ' + w.tcb_claim : ''}`
@@ -1450,16 +1454,19 @@ function buildFilesProjection(allNodes, gMap) {
     };
   });
 
-  // Transitively bridge through non-file protocol nodes (submit, deliver, logs)
+  // Transitively bridge through non-file protocol nodes (submit, deliver, logs) with flag-aware bitmask BFS
   for (const vn of vnodes) {
     const startNode = bySeq.get(vn.primarySeq);
     const pMap = new Map();
-    const seen = new Set();
-    const queue = (startNode.refs || []).map(r => ({ seq: r, viaEnv: roleKey(startNode.writer_role) === 'environment', viaGate: false }));
+    const seenMask = new Map();
+    const initEnv = roleKey(startNode.writer_role) === 'environment';
+    const queue = (startNode.refs || []).map(r => ({ seq: r, viaEnv: initEnv, viaGate: false }));
     while (queue.length) {
       const cur = queue.shift();
-      if (seen.has(cur.seq)) continue;
-      seen.add(cur.seq);
+      const mask = (cur.viaEnv ? 1 : 0) | (cur.viaGate ? 2 : 0);
+      const prevMask = seenMask.get(cur.seq);
+      if (prevMask !== undefined && (prevMask & mask) === mask) continue;
+      seenMask.set(cur.seq, (prevMask || 0) | mask);
       const raw = bySeq.get(cur.seq);
       if (!raw) continue;
       if (fileBySeq.has(cur.seq) && cur.seq !== vn.primarySeq) {
@@ -1486,6 +1493,7 @@ function setGraphMode(mode) {
   $('btnGraphFlow').setAttribute('aria-pressed', String(mode === 'flow'));
   $('btnGraphFiles').classList.toggle('active', mode === 'files');
   $('btnGraphFiles').setAttribute('aria-pressed', String(mode === 'files'));
+  DAG_CAM_USER_MOVED = false;
   DAG_CAM_READY = false;
   render(false);
 }
@@ -1635,7 +1643,6 @@ function renderDagSvg(hlInfo, scrollToSelected = false) {
         for (const [d, list] of byD.entries()) {
           const totalW = list.length * nodeW + (list.length - 1) * stackGap;
           let x = curX + (lw - totalW) / 2;
-          const y = depthY.get(d) + (depthRowH.get(d) - list[0].h) / 2;
           for (const v of list) {
             pos.set(v.id, { x, y: depthY.get(d) + (depthRowH.get(d) - v.h) / 2 });
             x += nodeW + stackGap;
@@ -1722,10 +1729,12 @@ function renderDagSvg(hlInfo, scrollToSelected = false) {
     mk.appendChild(svgEl('path', { d: 'M 0 1 L 10 5 L 0 9 z', fill: color }));
     defs.appendChild(mk);
   }
+  const maxClipH = Math.max(320, ...vnodes.map(v => v.h + 16));
   for (const [id, rect] of [
-    ['dag-text-clip', { x: 10, y: 0, width: nodeW - 20, height: 320 }],
-    ['dag-title-ab-clip', { x: 10, y: 0, width: nodeW - 44, height: 320 }],
-    ['dag-title-gate-clip', { x: 10, y: 0, width: nodeW - 88, height: 320 }]
+    ['dag-text-clip', { x: 10, y: 0, width: nodeW - 20, height: maxClipH }],
+    ['dag-title-ab-clip', { x: 10, y: 0, width: nodeW - 44, height: maxClipH }],
+    ['dag-title-gate-clip', { x: 10, y: 0, width: nodeW - 88, height: maxClipH }],
+    ['dag-file-name-clip', { x: 0, y: 0, width: nodeW - 82, height: 22 }]
   ]) {
     const cp = svgEl('clipPath', { id });
     cp.appendChild(svgEl('rect', rect));
@@ -1885,30 +1894,38 @@ function renderDagSvg(hlInfo, scrollToSelected = false) {
     };
 
     if (v.kind === 'exec-bundle') {
+      const fileSeqs = new Set(v.files.map(f => f.seq));
+      const hdrA = v.members.has(DIFF_A) && !fileSeqs.has(DIFF_A);
+      const hdrB = v.members.has(DIFF_B) && !fileSeqs.has(DIFF_B);
+      const hdrAb = hdrA && hdrB ? 'A/B' : (hdrA ? 'A' : (hdrB ? 'B' : null));
       tg.appendChild(svgEl('circle', { cx: 14, cy: 16.5, r: 3.3, fill: v.accent }));
-      const t1 = svgEl('text', { x: 23, y: 20, 'clip-path': abTag ? 'url(#dag-title-ab-clip)' : 'url(#dag-text-clip)' });
-      t1.textContent = shortDagLabel(v.title, abTag ? 22 : 26);
+      const t1 = svgEl('text', { x: 23, y: 20, 'clip-path': hdrAb ? 'url(#dag-title-ab-clip)' : 'url(#dag-text-clip)' });
+      t1.textContent = shortDagLabel(v.title, hdrAb ? 22 : 26);
       tg.appendChild(t1);
-      if (abTag) {
+      if (hdrAb) {
         const at = svgEl('text', { x: v.w - 12, y: 20, 'text-anchor': 'end', class: 'ab-tag' });
-        at.textContent = abTag;
+        at.textContent = hdrAb;
         tg.appendChild(at);
       }
       const t2 = svgEl('text', { x: 23, y: 36, class: 'card-meta' });
       t2.textContent = shortDagLabel(v.meta, 29);
       tg.appendChild(t2);
 
-      // Clickable per-file rows inside the multi-file execution card
+      // Clickable & keyboard-accessible per-file rows inside the multi-file execution card
       let fy = 46;
       for (const f of v.files) {
+        const fAb = DIFF_A === f.seq && DIFF_B === f.seq ? 'A/B'
+          : (DIFF_A === f.seq ? 'A' : (DIFF_B === f.seq ? 'B' : null));
         const fg = svgEl('g', {
           class: 'bundle-file' + (SELECTED_SEQ === f.seq ? ' active' : ''),
           transform: `translate(10, ${fy})`,
-          'data-file-seq': f.seq
+          'data-file-seq': f.seq,
+          tabindex: '0', role: 'button',
+          'aria-label': `Preview artifact ${f.name} (#${f.seq})`
         });
         fg.appendChild(svgEl('rect', { class: 'bundle-file-bg', width: v.w - 20, height: 20, rx: 5, ry: 5 }));
-        const ft = svgEl('text', { x: 7, y: 13.5 });
-        const disp = shortDagLabel(f.name, 22);
+        const ft = svgEl('text', { x: 7, y: 13.5, 'clip-path': 'url(#dag-file-name-clip)' });
+        const disp = shortDagLabel(f.name, 20);
         const sIdx = disp.lastIndexOf('/');
         if (sIdx > 0 && sIdx < disp.length - 1) {
           const dSp = svgEl('tspan', { class: 'bf-dir' }); dSp.textContent = disp.slice(0, sIdx + 1);
@@ -1918,21 +1935,30 @@ function renderDagSvg(hlInfo, scrollToSelected = false) {
           ft.textContent = disp;
         }
         fg.appendChild(ft);
-        if (f.size !== undefined) {
+        if (fAb) {
+          const fat = svgEl('text', { x: v.w - 26, y: 13.5, 'text-anchor': 'end', class: 'ab-tag' });
+          fat.textContent = fAb;
+          fg.appendChild(fat);
+        } else if (f.size !== undefined) {
           const sz = svgEl('text', { x: v.w - 26, y: 13.5, 'text-anchor': 'end', class: 'bf-size' });
           sz.textContent = formatBytes(f.size);
           fg.appendChild(sz);
         }
-        fg.addEventListener('click', (e) => { e.stopPropagation(); selectNode(f.seq); });
+        onActivate(fg, (e) => { e.stopPropagation(); selectNode(f.seq); });
         tg.appendChild(fg);
         fy += 24;
       }
       if (v.logs.length) {
-        const lg = svgEl('g', { class: 'bundle-log', transform: `translate(${v.w - 12}, ${fy + 11})` });
+        const lg = svgEl('g', {
+          class: 'bundle-log',
+          transform: `translate(${v.w - 12}, ${fy + 11})`,
+          tabindex: '0', role: 'button',
+          'aria-label': `Inspect ${v.logs.length} execution log${v.logs.length === 1 ? '' : 's'}`
+        });
         const lt = svgEl('text', { 'text-anchor': 'end' });
         lt.textContent = `+${v.logs.length} ${v.logs.length === 1 ? 'log' : 'logs'}`;
         lg.appendChild(lt);
-        lg.addEventListener('click', (e) => { e.stopPropagation(); selectNode(v.logs[0].seq); });
+        onActivate(lg, (e) => { e.stopPropagation(); selectNode(v.logs[0].seq); });
         tg.appendChild(lg);
       }
     } else if (v.meta) {
@@ -3123,6 +3149,9 @@ document.addEventListener('keydown', (e) => {
     resetDagZoom();
   } else if (e.key === 'o') {
     toggleDagOrientation();
+  } else if (e.key === 'f') {
+    e.preventDefault();
+    setGraphMode(GRAPH_MODE === 'flow' ? 'files' : 'flow');
   } else if (e.key === 'c' && !isMobileLayout()) {
     LIST_COLLAPSED = !LIST_COLLAPSED;
     render(false);
