@@ -1619,8 +1619,26 @@ function renderDagSvg(hlInfo, scrollToSelected = false) {
   for (const v of vnodes) { v.w = nodeW; v.h = cardHeightOf(v); }
 
   const pos = new Map();
-  let width = 440, height = 160;
+  let width = 440, height = 160, laneHeaderW = 0;
   const laneBands = [];
+  const estTextPx = (s, cw = 7.2) => {
+    let w = 0;
+    for (const ch of String(s || '')) w += ch.codePointAt(0) > 0x2e7f ? cw * 1.75 : cw;
+    return w;
+  };
+  const fitTextPx = (s, maxPx, cw = 7.2) => {
+    const str = String(s || '');
+    if (estTextPx(str, cw) <= maxPx) return str;
+    let out = '', w = 0;
+    const limit = Math.max(16, maxPx - cw);
+    for (const ch of str) {
+      const dw = ch.codePointAt(0) > 0x2e7f ? cw * 1.75 : cw;
+      if (w + dw > limit) break;
+      out += ch;
+      w += dw;
+    }
+    return (out || str.slice(0, 1)) + '…';
+  };
 
   if (GRAPH_MODE === 'flow') {
     const laneMeta = new Map();
@@ -1633,26 +1651,6 @@ function renderDagSvg(hlInfo, scrollToSelected = false) {
       .map(x => x.key);
     const laneLabelOf = (k) => (laneMeta.get(k) ? laneMeta.get(k).label : k);
     const laneKindOf = (k) => (laneMeta.get(k) ? laneMeta.get(k).kind : 'agent');
-
-    const estTextPx = (s, cw = 7.2) => {
-      let w = 0;
-      for (const ch of String(s || '')) w += ch.codePointAt(0) > 0x2e7f ? cw * 1.75 : cw;
-      return w;
-    };
-    const fitTextPx = (s, maxPx, cw = 7.2) => {
-      const str = String(s || '');
-      if (estTextPx(str, cw) <= maxPx) return str;
-      let out = '', w = 0;
-      const limit = Math.max(16, maxPx - cw);
-      for (const ch of str) {
-        const dw = ch.codePointAt(0) > 0x2e7f ? cw * 1.75 : cw;
-        if (w + dw > limit) break;
-        out += ch;
-        w += dw;
-      }
-      return (out || str.slice(0, 1)) + '…';
-    };
-    let laneHeaderW = 0;
     if (orient === 'lr') {
       const maxLblPx = Math.max(36, ...laneOrder.map(k => estTextPx(laneLabelOf(k), 7.2)));
       laneHeaderW = Math.min(144, Math.max(84, Math.ceil(maxLblPx + 24)));
