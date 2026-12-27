@@ -49,3 +49,11 @@ This document is the single source of truth for the visual language, design toke
 ## 5. Enforcement Invariant
 
 All CSS rules outside `:root` in `assets/ui.html` MUST reference tokens only: **0 stray hex colors, 0 stray `rgba(...)`, 0 raw `border-radius`, 0 raw `font-size`, and 0 raw `gap` literals**.
+
+## 6. Interaction Contract
+
+- **Zero-Rebuild Hover (`applyDagHighlights`)**: Hovering a Lineage card or left-tree item toggles `.hi-in` / `.hi-out` / `.dim` classes in place via `DAG_RENDER_META` without rebuilding the SVG DOM.
+- **Lineage Cards**: Single-click selects and opens Inspector; `Shift + Click` assigns A/B Diff slots; double-click centers and focuses (`focusNodeInDag`) or expands a collapsed scope card.
+- **Lineage Scope Groups**: Single-click on header selects the scope in Inspector; double-click collapses/expands the group.
+- **Lineage Blank Canvas**: Drag > 4px pans without triggering clicks; single-click clears selection & highlights; double-click resets zoom (`fitDagZoom`).
+- **Dossier**: Single-click on a file row toggles inline evidence preview; double-click opens the node in Inspector & Lineage.

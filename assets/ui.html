@@ -552,6 +552,8 @@ button, input, textarea, select {
 }
 
 /* SVG Dagster+ Group & 3-Band Asset Card Styling */
+.scope-group-hdr-hit { fill: transparent; cursor: pointer; }
+.scope-group-hdr-hit:hover { fill: var(--surface-hover); opacity: 0.65; }
 .scope-group-box {
   fill: var(--group-bg);
   stroke: var(--group-border);
@@ -1591,6 +1593,8 @@ button, input, textarea, select {
   let DAG_CAM_READY = false;
   let DAG_USER_MOVED = false;
   let PAN_STATE = null;
+  let PAN_MOVED = false;
+  let DAG_RENDER_META = { nodes: [], edges: [], posBySeq: new Map() };
 
   // ── Safe DOM Helpers (Zero innerHTML) ───────────────────────────────────
   function el(tag, opts, children) {
@@ -2012,9 +2016,16 @@ button, input, textarea, select {
             type: 'button',
             title: `${nodeTitle(n)} (#${n.seq})`,
             on: {
-              click: () => selectNode(n.seq, true),
-              mouseenter: () => { HOVER_SEQ = n.seq; renderDag(); },
-              mouseleave: () => { HOVER_SEQ = null; renderDag(); }
+              click: (ev) => {
+                if (ev.shiftKey) { quickAssignDiff(n.seq); return; }
+                selectNode(n.seq, true);
+              },
+              dblclick: () => {
+                selectNode(n.seq, true);
+                if (PRIMARY_VIEW === 'lineage') focusNodeInDag(n.seq);
+              },
+              mouseenter: () => { HOVER_SEQ = n.seq; applyDagHighlights(); },
+              mouseleave: () => { HOVER_SEQ = null; applyDagHighlights(); }
             }
           }, [
             el('span', { cls: `tree-dot ${st.dot}` }),
@@ -2424,6 +2435,11 @@ button, input, textarea, select {
                   if (OPEN_FILES.has(r.seq)) OPEN_FILES.delete(r.seq);
                   else OPEN_FILES.add(r.seq);
                   renderDossier();
+                },
+                dblclick: (ev) => {
+                  ev.stopPropagation();
+                  WB_EVIDENCE_SEQ = null;
+                  selectNode(r.seq, true);
                 }
               }
             }, [
@@ -2739,6 +2755,68 @@ button, input, textarea, select {
     DAG_CAM_READY = true;
     DAG_USER_MOVED = false;
     applyDagCamera();
+  }
+
+  function focusNodeInDag(seq) {
+    const p = DAG_RENDER_META.posBySeq.get(seq);
+    const wrap = $('dagWrap');
+    if (!p || !wrap) return;
+    const vw = Math.max(320, wrap.clientWidth || 900);
+    const vh = Math.max(240, wrap.clientHeight || 600);
+    DAG_SCALE = Math.max(0.85, Math.min(1.25, Math.max(DAG_SCALE, 0.95)));
+    DAG_TX = vw / 2 - (p.x + p.w / 2) * DAG_SCALE;
+    DAG_TY = vh / 2 - (p.y + p.h / 2) * DAG_SCALE;
+    DAG_CAM_READY = true;
+    DAG_USER_MOVED = true;
+    applyDagCamera();
+  }
+
+  function quickAssignDiff(seq) {
+    if (DIFF_A === null || (DIFF_A !== null && DIFF_B !== null)) {
+      DIFF_A = seq;
+      DIFF_B = null;
+    } else if (DIFF_A === seq) {
+      DIFF_A = null;
+    } else {
+      DIFF_B = seq;
+      INSP_TAB = 'diff';
+      $('inspector').classList.remove('collapsed');
+    }
+    updateChrome();
+    renderAll();
+  }
+
+  function applyDagHighlights() {
+    if (PRIMARY_VIEW !== 'lineage' || !DAG_RENDER_META.nodes.length) return;
+    const focusSeq = HOVER_SEQ !== null ? HOVER_SEQ : SELECTED_SEQ;
+    const focusHl = focusSeq !== null ? computeAncestorsAndDescendants(focusSeq) : { incoming: new Set(), outgoing: new Set() };
+    const hasFocus = (v) => focusSeq !== null && v.members.has(focusSeq);
+    const isIn = (v) => focusSeq !== null && [...v.members].some(s => focusHl.incoming.has(s));
+    const isOut = (v) => focusSeq !== null && [...v.members].some(s => focusHl.outgoing.has(s));
+
+    for (const item of DAG_RENDER_META.edges) {
+      let cls = 'dag-edge' + (item.isEnv ? ' env' : '');
+      let marker = item.isEnv ? 'url(#arr-env)' : 'url(#arr-def)';
+      if (focusSeq !== null) {
+        if ((hasFocus(item.v) && isIn(item.pv)) || (isIn(item.v) && isIn(item.pv))) {
+          cls = 'dag-edge hi-in';
+          marker = 'url(#arr-in)';
+        } else if ((hasFocus(item.pv) && isOut(item.v)) || (isOut(item.pv) && isOut(item.v))) {
+          cls = 'dag-edge hi-out';
+          marker = 'url(#arr-out)';
+        } else {
+          cls += ' dim';
+        }
+      }
+      item.el.setAttribute('class', cls);
+      item.el.setAttribute('marker-end', marker);
+    }
+
+    for (const item of DAG_RENDER_META.nodes) {
+      const selected = SELECTED_SEQ !== null && item.v.members.has(SELECTED_SEQ);
+      const dimmed = focusSeq !== null && !hasFocus(item.v) && !isIn(item.v) && !isOut(item.v);
+      item.el.setAttribute('class', 'asset-card' + (selected ? ' selected' : '') + (dimmed ? ' dim' : ''));
+    }
   }
 
   function renderDag() {
@@ -3074,6 +3152,22 @@ button, input, textarea, select {
         class: 'scope-group-box',
         x: gb.x, y: gb.y, width: gb.w, height: gb.h, rx: 10
       }));
+      const hdrHit = svgEl('rect', {
+        class: 'scope-group-hdr-hit',
+        x: gb.x + 2, y: gb.y + 2, width: gb.w - 32, height: GROUP_HDR_H - 4, rx: 8
+      });
+      hdrHit.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        if (PAN_MOVED) return;
+        const anchor = g.submit || g.deliver || g.regs[0];
+        if (anchor) selectNode(anchor.seq, true);
+      });
+      hdrHit.addEventListener('dblclick', (ev) => {
+        ev.stopPropagation();
+        COLLAPSED_GROUPS.add(g.scopeHash);
+        renderDag();
+      });
+      gEl.appendChild(hdrHit);
       const titleEl = svgEl('text', {
         class: 'scope-group-title',
         x: gb.x + 12, y: gb.y + 18
@@ -3111,6 +3205,9 @@ button, input, textarea, select {
     const isIn = (v) => focusSeq !== null && [...v.members].some(s => focusHl.incoming.has(s));
     const isOut = (v) => focusSeq !== null && [...v.members].some(s => focusHl.outgoing.has(s));
 
+    // Reset render meta cache for zero-rebuild hover highlights & focusNodeInDag
+    DAG_RENDER_META = { nodes: [], edges: [], posBySeq: new Map() };
+
     // Layer 2: Smooth Cubic Bezier Edges
     const edgesLayer = svgEl('g', { id: 'dagEdges' });
     for (const v of vnodes) {
@@ -3147,7 +3244,9 @@ button, input, textarea, select {
             cls += ' dim';
           }
         }
-        edgesLayer.appendChild(svgEl('path', { class: cls, d: dPath, 'marker-end': marker }));
+        const pathEl = svgEl('path', { class: cls, d: dPath, 'marker-end': marker });
+        DAG_RENDER_META.edges.push({ el: pathEl, v, pv, isEnv: p.isEnv });
+        edgesLayer.appendChild(pathEl);
       }
     }
     camRoot.appendChild(edgesLayer);
@@ -3244,10 +3343,24 @@ button, input, textarea, select {
 
       g.addEventListener('click', (ev) => {
         ev.stopPropagation();
-        selectNode(v.seq, false);
+        if (PAN_MOVED) return;
+        if (ev.shiftKey) { quickAssignDiff(v.seq); return; }
+        selectNode(v.seq, true);
       });
-      g.addEventListener('mouseenter', () => { HOVER_SEQ = v.seq; renderDag(); });
-      g.addEventListener('mouseleave', () => { HOVER_SEQ = null; renderDag(); });
+      g.addEventListener('dblclick', (ev) => {
+        ev.stopPropagation();
+        if (v.kind === 'group-collapsed') {
+          COLLAPSED_GROUPS.delete(v.scopeHash);
+          renderDag();
+          return;
+        }
+        selectNode(v.seq, true);
+        focusNodeInDag(v.seq);
+      });
+      g.addEventListener('mouseenter', () => { HOVER_SEQ = v.seq; applyDagHighlights(); });
+      g.addEventListener('mouseleave', () => { HOVER_SEQ = null; applyDagHighlights(); });
+      DAG_RENDER_META.nodes.push({ el: g, v });
+      for (const s of v.members) DAG_RENDER_META.posBySeq.set(s, p);
       nodesLayer.appendChild(g);
     }
     camRoot.appendChild(nodesLayer);
@@ -3732,6 +3845,7 @@ button, input, textarea, select {
       if (ev.button !== 0 && ev.pointerType === 'mouse') return;
       ACTIVE_POINTERS.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
       if (ACTIVE_POINTERS.size === 1) {
+        PAN_MOVED = false;
         PAN_STATE = { id: ev.pointerId, x: ev.clientX, y: ev.clientY, tx: DAG_TX, ty: DAG_TY };
         PINCH_START = null;
         wrap.classList.add('panning');
@@ -3764,8 +3878,11 @@ button, input, textarea, select {
         DAG_USER_MOVED = true;
         applyDagCamera();
       } else if (PAN_STATE && PAN_STATE.id === ev.pointerId) {
-        DAG_TX = PAN_STATE.tx + (ev.clientX - PAN_STATE.x);
-        DAG_TY = PAN_STATE.ty + (ev.clientY - PAN_STATE.y);
+        const dx = ev.clientX - PAN_STATE.x;
+        const dy = ev.clientY - PAN_STATE.y;
+        if (Math.hypot(dx, dy) > 4) PAN_MOVED = true;
+        DAG_TX = PAN_STATE.tx + dx;
+        DAG_TY = PAN_STATE.ty + dy;
         DAG_USER_MOVED = true;
         applyDagCamera();
       }
@@ -3780,6 +3897,18 @@ button, input, textarea, select {
     };
     window.addEventListener('pointerup', endPtr);
     window.addEventListener('pointercancel', endPtr);
+
+    wrap.addEventListener('click', () => {
+      if (PAN_MOVED) return;
+      if (SELECTED_SEQ !== null) {
+        SELECTED_SEQ = null;
+        applyDagHighlights();
+        renderTree();
+      }
+    });
+    wrap.addEventListener('dblclick', () => {
+      fitDagZoom();
+    });
 
     // Modals
     $('passCancel').addEventListener('click', () => { $('passModal').classList.add('hidden'); PENDING_APPROVE = null; });
