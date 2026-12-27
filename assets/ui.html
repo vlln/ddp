@@ -1409,8 +1409,8 @@ button, input, textarea, select {
         <span>ddp</span>
       </div>
       <nav class="nav-tabs" aria-label="Primary Views">
-        <button id="navLineage" class="nav-tab active" type="button">Lineage</button>
-        <button id="navDossier" class="nav-tab" type="button">Dossier</button>
+        <button id="navDossier" class="nav-tab active" type="button">Dossier</button>
+        <button id="navLineage" class="nav-tab" type="button">Lineage</button>
       </nav>
     </div>
     <div class="topnav-right">
@@ -1456,13 +1456,13 @@ button, input, textarea, select {
       <div id="treeScroll" class="tree-scroll"></div>
     </aside>
 
-    <!-- Secondary View: Linear Audit Dossier -->
-    <main id="dossierView" class="dossier-view hidden">
+    <!-- Default Primary View: Clean Delegation & Trust Dossier -->
+    <main id="dossierView" class="dossier-view">
       <div id="dossierInner" class="dos-inner"></div>
     </main>
 
-    <!-- Primary View: Identity Swimlane & Lineage Canvas -->
-    <main id="lineageView" class="canvas-area">
+    <!-- Secondary View: Identity Swimlane & Lineage Canvas -->
+    <main id="lineageView" class="canvas-area hidden">
       <div id="dagWrap" class="dag-wrap">
         <svg id="dagSvg" class="dag-svg" aria-label="Provenance Lineage Graph"></svg>
       </div>
@@ -1550,7 +1550,7 @@ button, input, textarea, select {
 
   // ── Application State ───────────────────────────────────────────────────
   let DATA = null;
-  let PRIMARY_VIEW = 'lineage';     // 'lineage' | 'dossier'
+  let PRIMARY_VIEW = 'dossier';     // 'dossier' | 'lineage'
   let OPEN_FILES = new Set();       // seqs expanded inline inside Dossier
   let EXPANDED_BLOBS = new Set();   // blob hashes expanded past clamp
   let WB_EVIDENCE_SEQ = null;       // active artifact preview tab inside Timeline workbench
@@ -2703,10 +2703,10 @@ button, input, textarea, select {
     if (!wrap) return;
     const vw = Math.max(320, wrap.clientWidth || 900);
     const vh = Math.max(240, wrap.clientHeight || 600);
-    const pad = 36;
+    const pad = 24;
     const sx = (vw - pad * 2) / Math.max(1, DAG_BASE_W);
     const sy = (vh - pad * 2) / Math.max(1, DAG_BASE_H);
-    DAG_SCALE = Math.max(0.3, Math.min(1.15, Math.min(sx, sy)));
+    DAG_SCALE = Math.max(0.14, Math.min(1.15, Math.min(sx, sy)));
     DAG_TX = (vw - DAG_BASE_W * DAG_SCALE) / 2;
     DAG_TY = (vh - DAG_BASE_H * DAG_SCALE) / 2;
     DAG_CAM_READY = true;
@@ -2851,16 +2851,31 @@ button, input, textarea, select {
       }
       totalW = Math.max(560, curX - COL_GAP + PAD);
 
+      const unitMinSeq = (u) => {
+        if (u.isGroup) {
+          const seqs = [];
+          if (u.group.submit) seqs.push(u.group.submit.seq);
+          for (const m of u.members) if (m.node) seqs.push(m.node.seq);
+          return seqs.length ? Math.min(...seqs) : 999999;
+        }
+        return (u.vnode && u.vnode.node) ? u.vnode.node.seq : 999999;
+      };
+      const laneTier = (role) => (role === 'human' ? 0 : (role === 'agent' ? 1 : 2));
+
       const laneMap = new Map();
       for (const u of units) {
         const info = laneInfoFor(u);
-        if (!laneMap.has(info.key)) laneMap.set(info.key, { ...info, byDepth: new Map() });
+        const seq = unitMinSeq(u);
+        if (!laneMap.has(info.key)) {
+          laneMap.set(info.key, { ...info, tier: laneTier(info.role), minSeq: seq, byDepth: new Map() });
+        }
         const lane = laneMap.get(info.key);
+        if (seq < lane.minSeq) lane.minSeq = seq;
         if (!lane.byDepth.has(u.depth)) lane.byDepth.set(u.depth, []);
         lane.byDepth.get(u.depth).push(u);
       }
 
-      const orderedLanes = [...laneMap.values()].sort((a, b) => a.key.localeCompare(b.key));
+      const orderedLanes = [...laneMap.values()].sort((a, b) => (a.tier - b.tier) || (a.minSeq - b.minSeq) || a.label.localeCompare(b.label));
       let curLaneY = 16;
       for (const lane of orderedLanes) {
         let maxStackH = CARD_H;
@@ -3172,8 +3187,8 @@ button, input, textarea, select {
         g.appendChild(svgEl('text', { class: 'asset-status-meta', x: p.w - 11, y: p.h - 9, 'text-anchor': 'end' }, [v.statusMeta]));
       }
 
-      // Bottom-Right Floating Identity / Environment Pill (Dagster Signature!)
-      if (!v.groupKey && v.idLabel) {
+      // Bottom-Right Floating Identity / Environment Pill (shown in Files mode; redundant inside Swimlanes)
+      if (!v.groupKey && v.idLabel && !laneBands.length) {
         const pillText = fitTextPx(v.idLabel, 118, 6.2);
         const pillW = Math.max(44, Math.ceil(estTextPx(pillText, 6.2) + 14));
         const pillX = p.w - pillW - 6;
@@ -3384,7 +3399,7 @@ button, input, textarea, select {
       }
       const evBox = renderEvidenceBox(activeEv, () => renderInspector());
       if (evBox) evWrap.appendChild(evBox);
-      ov.appendChild(makeSection('Evidence', evWrap, false, true));
+      ov.appendChild(makeSection('Evidence', evWrap, true, true));
     }
 
     // 3. Dagster Hairline Metadata Table
@@ -3408,7 +3423,7 @@ button, input, textarea, select {
         el('td', { cls: 'mono', text: v })
       ])))
     ]);
-    ov.appendChild(makeSection('Metadata', tbl, true, true));
+    ov.appendChild(makeSection('Metadata', tbl, false, true));
 
     // 4. Causal Lineage (Upstream & Downstream)
     const byHash = new Map((DATA.nodes || []).map(x => [x.hash, x]));
