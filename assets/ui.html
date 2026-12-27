@@ -14,7 +14,7 @@
   --glass:rgba(255,255,255,0.86);
   --glass-strong:rgba(255,255,255,0.94);
   --backdrop:rgba(24,24,22,0.38);
-  --dot-grid:rgba(24,24,22,0.13);
+  --dot-grid:rgba(24,24,22,0.085);
 
   /* Hairline Rims & Ink */
   --rim:rgba(24,24,22,0.07);
@@ -307,9 +307,9 @@ header h2{margin:0;font-size:var(--fs-lg);font-weight:600;letter-spacing:-0.02em
 .dag-edge.e-gate{stroke-dasharray:5 4}
 .dag-edge.e-log{stroke-dasharray:2 3;opacity:0.65}
 .dag-edge.e-bridge{stroke-dasharray:4 4;opacity:0.72}
-.dag-edge.in{stroke:var(--causal-in);stroke-width:2.1;opacity:1}
-.dag-edge.out{stroke:var(--causal-out);stroke-width:2.1;opacity:1}
-.dag-edge.dim{opacity:0.14}
+.dag-edge.in{stroke:var(--causal-in);stroke-width:1.7;opacity:0.92}
+.dag-edge.out{stroke:var(--causal-out);stroke-width:1.7;opacity:0.92}
+.dag-edge.dim{opacity:0.12}
 
 .dag-node{cursor:pointer;filter:var(--shadow-node);transition:opacity 0.15s,filter 0.15s}
 .dag-node .card-fill{fill:var(--node-register-bg);stroke:var(--node-register-rim);stroke-width:1.15;transition:fill 0.12s,stroke 0.12s,stroke-width 0.12s}
@@ -319,23 +319,24 @@ header h2{margin:0;font-size:var(--fs-lg);font-weight:600;letter-spacing:-0.02em
 .dag-node[data-kind="approved"] .card-fill{fill:var(--node-approved-bg);stroke:var(--node-approved-rim)}
 .dag-node[data-kind="rejected"] .card-fill{fill:var(--node-rejected-bg);stroke:var(--node-rejected-rim)}
 .dag-node[data-kind="log"] .card-fill{fill:var(--node-log-bg);stroke:var(--node-log-rim)}
-.dag-node[data-kind="log"]{opacity:0.72}
-.dag-node .card-port{fill:var(--surface);stroke:var(--edge);stroke-width:1.25;pointer-events:none;transition:stroke 0.12s,fill 0.12s}
+.dag-node[data-kind="log"]{opacity:0.65}
+.dag-node .card-port{fill:var(--surface);stroke:var(--edge);stroke-width:1.2;pointer-events:none;transition:stroke 0.12s,fill 0.12s}
 .dag-node:hover{filter:var(--shadow-node-hover)}
 .dag-node:hover .card-fill{stroke:var(--border-hover)}
 .dag-node.sel{filter:var(--shadow-node-sel);opacity:1}
-.dag-node.sel .card-fill{stroke:var(--causal-in);stroke-width:2}
-.dag-node.sel .card-port{stroke:var(--causal-in);fill:var(--causal-in-bg)}
-.dag-node.hl-in .card-fill{stroke:var(--causal-in);stroke-width:1.6}
+.dag-node.sel .card-fill{stroke:var(--text);stroke-width:1.85}
+.dag-node.sel .card-port{stroke:var(--text);fill:var(--surface)}
+.dag-node.hl-in{opacity:1}
 .dag-node.hl-in .card-port{stroke:var(--causal-in)}
-.dag-node.hl-out .card-fill{stroke:var(--causal-out);stroke-width:1.6}
+.dag-node.hl-out{opacity:1}
 .dag-node.hl-out .card-port{stroke:var(--causal-out)}
-.dag-node.dim{opacity:0.28;filter:none}
-.dag-node text{font-family:var(--mono);font-size:var(--fs-xs);font-weight:600;fill:var(--text);pointer-events:none}
-.dag-node .sub{font-family:var(--sans);font-size:var(--fs-sm);font-weight:400;fill:var(--text-muted)}
-.dag-node .sub-dir{fill:var(--text-dim)}
-.dag-node .sub-base{fill:var(--text);font-weight:500}
-.dag-node .role-tag{font-family:var(--mono);font-size:var(--fs-xs);font-weight:500;fill:var(--text-dim)}
+.dag-node.dim{opacity:0.32;filter:none}
+.dag-node text{font-family:var(--sans);font-size:var(--fs-sm);font-weight:600;fill:var(--text);pointer-events:none}
+.dag-node .card-meta{font-family:var(--mono);font-size:var(--fs-xs);font-weight:400;fill:var(--text-dim)}
+.dag-node .sub-dir{fill:var(--text-dim);font-weight:400}
+.dag-node .sub-base{fill:var(--text);font-weight:600}
+.dag-node .role-tag{font-family:var(--mono);font-size:var(--fs-xs);font-weight:500;fill:var(--text-muted)}
+.dag-node .role-tag.quiet{fill:var(--text-dim);opacity:0.65}
 .dag-node .gate-tag{font-family:var(--mono);font-size:var(--fs-xs);font-weight:700}
 .dag-node .ab-tag{font-family:var(--mono);font-size:var(--fs-xs);font-weight:700;fill:var(--causal-in)}
 
@@ -365,19 +366,21 @@ header h2{margin:0;font-size:var(--fs-lg);font-weight:600;letter-spacing:-0.02em
   display:flex;flex-direction:column;gap:var(--sp-1);
 }
 .node:hover{background:var(--surface-hover)}
-.node.hl{background:var(--causal-in-bg-hover)}
-.node.hl-out{background:var(--causal-out-bg)}
-.node.sel{background:var(--causal-in-bg-sel)}
-.node.is-log{opacity:0.62}
-.node.is-log:hover,.node.is-log.sel,.node.is-log.hl,.node.is-log.hl-out{opacity:1}
+.node.hl{background:transparent;box-shadow:inset 2px 0 0 var(--causal-in)}
+.node.hl-out{background:transparent;box-shadow:inset 2px 0 0 var(--causal-out)}
+.node.sel{background:var(--causal-in-bg-sel);box-shadow:inset 2px 0 0 var(--text)}
+.node.is-log{opacity:0.55}
+.node.is-log:hover,.node.is-log.sel{opacity:1}
 .node-top{display:flex;align-items:center;justify-content:space-between;gap:var(--sp-2);min-width:0}
-.node-id{display:flex;align-items:center;gap:var(--sp-2);min-width:0}
+.node-id{display:flex;align-items:center;gap:var(--sp-2);min-width:0;flex:1}
 .node-dot{width:7px;height:7px;border-radius:var(--r-pill);background:var(--node-accent,var(--text-dim));flex-shrink:0}
 .node-meta{display:flex;align-items:center;gap:var(--sp-1);flex-shrink:0}
-.node-seq{font-family:var(--mono);font-variant-numeric:tabular-nums;font-size:var(--fs-xs);font-weight:600;color:var(--text-dim);flex-shrink:0}
-.node-op{font-family:var(--mono);font-size:var(--fs-xs);color:var(--text-muted);flex-shrink:0}
-.node-lbl{color:var(--text);font-size:var(--fs-md);line-height:1.35;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;padding-left:15px}
-.node-lbl.muted{color:var(--text-dim);font-style:italic}
+.node-sub{display:flex;align-items:center;justify-content:space-between;gap:var(--sp-2);padding-left:15px;min-width:0}
+.node-sub-left{display:flex;align-items:center;gap:var(--sp-1);min-width:0;font-family:var(--mono);font-size:var(--fs-xs);color:var(--text-dim)}
+.node-seq{font-family:var(--mono);font-variant-numeric:tabular-nums;font-size:var(--fs-xs);font-weight:500;color:var(--text-dim);flex-shrink:0}
+.node-op{font-family:var(--mono);font-size:var(--fs-xs);color:var(--text-dim);flex-shrink:0}
+.node-lbl{color:var(--text);font-size:var(--fs-md);font-weight:500;line-height:1.35;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.node-lbl.muted{color:var(--text-muted);font-weight:400}
 .node-actions{display:flex;gap:var(--sp-1);flex-shrink:0}
 .node .badge.role-human,.node .badge.role-agent,.node .badge.role-coordinator,.node .badge.role-reviewer,.node .badge.role-executor,.node .badge.role-unknown{font-size:var(--fs-xs);padding:0 2px}
 
@@ -387,10 +390,10 @@ header h2{margin:0;font-size:var(--fs-lg);font-weight:600;letter-spacing:-0.02em
   border:none;white-space:nowrap;line-height:18px;
 }
 .badge.role-human{color:var(--text);font-weight:600}
-.badge.role-agent{color:var(--text-muted)}
+.badge.role-agent{color:var(--text-dim);opacity:0.7}
 .badge.role-coordinator{color:var(--op-submit)}
 .badge.role-reviewer{color:var(--op-submit);font-style:italic}
-.badge.role-executor,.badge.role-unknown{color:var(--text-dim)}
+.badge.role-executor,.badge.role-unknown{color:var(--text-dim);opacity:0.7}
 .badge.gate-pending{background:var(--status-pending-bg);color:var(--status-pending-fg);padding:1px 7px;border-radius:var(--r-pill);font-weight:600}
 .badge.gate-approved{background:var(--status-approved-bg);color:var(--status-approved-fg);padding:1px 7px;border-radius:var(--r-pill);font-weight:600}
 .badge.gate-rejected{background:var(--status-rejected-bg);color:var(--status-rejected-fg);padding:1px 7px;border-radius:var(--r-pill);font-weight:600}
@@ -495,17 +498,20 @@ table.pv-tbl tbody tr:last-child td{border-bottom:none}
 table.pv-tbl th{background:var(--surface-2);color:var(--text);position:sticky;top:0;font-weight:600}
 .pv-note{padding:var(--sp-2);font-size:var(--fs-xs);color:var(--text-dim);font-family:var(--mono)}
 
-.diff-toolbar{display:flex;align-items:center;justify-content:space-between;gap:var(--sp-2);margin-bottom:var(--sp-2);flex-wrap:wrap}
+.diff-toolbar{display:flex;align-items:center;justify-content:space-between;gap:var(--sp-2);margin-bottom:var(--sp-3);flex-wrap:wrap}
+#btnDiffChangesOnly{background:var(--surface-fill);border-radius:var(--r-pill);padding:0 10px}
+#btnDiffChangesOnly.active{background:var(--text);color:var(--surface)}
 #diffContent{overflow-x:auto}
-table.diff{width:100%;min-width:380px;border-collapse:collapse;font-size:var(--fs-sm);margin-top:var(--sp-1);table-layout:fixed}
-table.diff th,table.diff td{border-bottom:1px solid var(--rim);padding:7px 10px;text-align:left;vertical-align:top;overflow-wrap:anywhere;font-family:var(--mono)}
-table.diff th{background:var(--well);color:var(--text);position:sticky;top:0;font-weight:600}
-table.diff th:first-child,table.diff td:first-child{width:26%;min-width:88px}
-table.diff th:last-child,table.diff td:last-child{width:76px;min-width:68px;white-space:nowrap}
+table.diff{width:100%;min-width:0;border-collapse:collapse;font-size:var(--fs-sm);margin-top:var(--sp-1);table-layout:fixed}
+table.diff th,table.diff td{border-bottom:1px solid var(--rim);padding:8px 8px;text-align:left;vertical-align:top;overflow-wrap:break-word;font-family:var(--mono)}
+table.diff th{background:var(--well);color:var(--text-muted);position:sticky;top:0;font-weight:600;font-size:var(--fs-xs)}
+table.diff th:first-child,table.diff td:first-child{width:28%;color:var(--text-dim);font-size:var(--fs-xs)}
+table.diff td:not(:first-child){overflow-wrap:anywhere}
 tr.diff-added td{background:var(--status-approved-bg);color:var(--status-approved-fg)}
 tr.diff-removed td{background:var(--err-bg);color:var(--err-fg)}
 tr.diff-changed td{background:var(--status-pending-bg);color:var(--status-pending-fg)}
-tr.diff-same td{color:var(--text-muted)}
+tr.diff-changed td:first-child{color:var(--status-pending-fg);font-weight:600}
+tr.diff-same td{color:var(--text-dim);opacity:0.5}
 
 .hidden{display:none !important}
 .modal-backdrop{position:fixed;inset:0;background:var(--backdrop);backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px);display:flex;align-items:center;justify-content:center;z-index:1000}
@@ -659,7 +665,7 @@ tr.diff-same td{color:var(--text-muted)}
   <div id="right">
     <div class="tabs">
       <div class="tab-group" role="tablist">
-        <button id="tabInspector" class="active" role="tab" aria-selected="true" aria-controls="inspectorPane">Inspector</button>
+        <button id="tabInspector" class="active" role="tab" aria-selected="true" aria-controls="inspectorPane">Details</button>
         <button id="tabDiff" role="tab" aria-selected="false" aria-controls="diffPane" title="Compare two records side-by-side (d)">Diff</button>
       </div>
       <div class="tabs-right">
@@ -740,7 +746,7 @@ let DATA = null;
 let SELECTED_SEQ = null;
 let DIFF_A = null;
 let DIFF_B = null;
-let DIFF_CHANGES_ONLY = false;
+let DIFF_CHANGES_ONLY = true;
 let HIDE_LOGS = false;
 let LIST_FILTER = 'all';
 let LIST_COLLAPSED = window.innerWidth > 1024 && window.innerWidth < 1180;
@@ -808,7 +814,12 @@ function el(tag, props, ...children) {
     if (props.disabled !== undefined) node.disabled = props.disabled;
     if (props.style) {
       if (typeof props.style === 'string') node.setAttribute('style', props.style);
-      else Object.assign(node.style, props.style);
+      else {
+        for (const [k, v] of Object.entries(props.style)) {
+          if (k.startsWith('--')) node.style.setProperty(k, String(v));
+          else node.style[k] = v;
+        }
+      }
     }
     if (props.attrs) {
       for (const [k, v] of Object.entries(props.attrs)) node.setAttribute(k, String(v));
@@ -1338,7 +1349,8 @@ function renderDagSvg(hlInfo, scrollToSelected) {
   for (const [id, rect] of [
     ['dag-card-clip', { x: 0, y: 0, width: nodeW, height: nodeH, rx: 10, ry: 10 }],
     ['dag-text-clip', { x: 10, y: 0, width: nodeW - 20, height: nodeH }],
-    ['dag-title-gate-clip', { x: 10, y: 0, width: nodeW - 76, height: 24 }]
+    ['dag-title-ab-clip', { x: 10, y: 0, width: nodeW - 44, height: nodeH }],
+    ['dag-title-gate-clip', { x: 10, y: 0, width: nodeW - 76, height: nodeH }]
   ]) {
     const cp = svgEl('clipPath', { id });
     cp.appendChild(svgEl('rect', rect));
@@ -1486,44 +1498,61 @@ function renderDagSvg(hlInfo, scrollToSelected) {
     const abTag = DIFF_A === n.seq && DIFF_B === n.seq ? 'A/B'
       : (DIFF_A === n.seq ? 'A' : (DIFF_B === n.seq ? 'B' : null));
     const hasSub = Boolean(lblText);
-    const y1 = hasSub ? 19.5 : 29.5;
-    tg.appendChild(svgEl('circle', { cx: 15, cy: y1 - 3.5, r: 3.4, fill: accent }));
-    const t1 = svgEl('text', { x: 24, y: y1, 'clip-path': 'url(#dag-title-gate-clip)' });
-    t1.textContent = `#${n.seq} ${n.op}`;
-    tg.appendChild(t1);
-    if (gs) {
-      const gt = svgEl('text', { x: nodeW - 12, y: y1, 'text-anchor': 'end', class: 'gate-tag', fill: accent });
-      gt.textContent = gs === 'pending' ? 'gate' : gs;
-      tg.appendChild(gt);
-      if (abTag) {
-        const at = svgEl('text', { x: nodeW - 12, y: 38, 'text-anchor': 'end', class: 'ab-tag' });
-        at.textContent = abTag;
-        tg.appendChild(at);
-      }
-    } else if (abTag) {
-      const at = svgEl('text', { x: nodeW - 12, y: y1, 'text-anchor': 'end', class: 'ab-tag' });
-      at.textContent = abTag;
-      tg.appendChild(at);
-    } else if (rk && rk !== 'unknown') {
-      const rt = svgEl('text', { x: nodeW - 12, y: y1, 'text-anchor': 'end', class: 'role-tag' });
-      rt.textContent = rk;
-      tg.appendChild(rt);
-    }
+    const isRoutineRole = rk === 'agent' || rk === 'executor' || rk === 'unknown';
     if (hasSub) {
-      const t2 = svgEl('text', { x: 12, y: 38, class: 'sub' });
-      const dispLbl = shortDagLabel(lblText, 27);
+      tg.appendChild(svgEl('circle', { cx: 14, cy: 16.5, r: 3.3, fill: accent }));
+      const t1 = svgEl('text', {
+        x: 23, y: 20,
+        'clip-path': abTag ? 'url(#dag-title-ab-clip)' : 'url(#dag-text-clip)'
+      });
+      const dispLbl = shortDagLabel(lblText, abTag ? 21 : 25);
       const slashIdx = dispLbl.lastIndexOf('/');
       if (slashIdx > 0 && slashIdx < dispLbl.length - 1) {
         const spDir = svgEl('tspan', { class: 'sub-dir' });
         spDir.textContent = dispLbl.slice(0, slashIdx + 1);
         const spBase = svgEl('tspan', { class: 'sub-base' });
         spBase.textContent = dispLbl.slice(slashIdx + 1);
-        t2.appendChild(spDir);
-        t2.appendChild(spBase);
+        t1.appendChild(spDir);
+        t1.appendChild(spBase);
       } else {
-        t2.textContent = dispLbl;
+        t1.textContent = dispLbl;
       }
+      tg.appendChild(t1);
+      if (abTag) {
+        const at = svgEl('text', { x: nodeW - 12, y: 20, 'text-anchor': 'end', class: 'ab-tag' });
+        at.textContent = abTag;
+        tg.appendChild(at);
+      }
+      const t2 = svgEl('text', { x: 23, y: 38.5, class: 'card-meta', 'clip-path': 'url(#dag-title-gate-clip)' });
+      t2.textContent = `#${n.seq} · ${n.op}`;
       tg.appendChild(t2);
+      if (gs) {
+        const gt = svgEl('text', { x: nodeW - 12, y: 38.5, 'text-anchor': 'end', class: 'gate-tag', fill: accent });
+        gt.textContent = gs === 'pending' ? 'gate' : gs;
+        tg.appendChild(gt);
+      } else if (rk && rk !== 'unknown') {
+        const rt = svgEl('text', { x: nodeW - 12, y: 38.5, 'text-anchor': 'end', class: isRoutineRole ? 'role-tag quiet' : 'role-tag' });
+        rt.textContent = rk;
+        tg.appendChild(rt);
+      }
+    } else {
+      tg.appendChild(svgEl('circle', { cx: 14, cy: 26, r: 3.3, fill: accent }));
+      const t1 = svgEl('text', { x: 23, y: 29.5, 'clip-path': 'url(#dag-title-gate-clip)' });
+      t1.textContent = `#${n.seq} ${n.op}`;
+      tg.appendChild(t1);
+      if (gs) {
+        const gt = svgEl('text', { x: nodeW - 12, y: 29.5, 'text-anchor': 'end', class: 'gate-tag', fill: accent });
+        gt.textContent = gs === 'pending' ? 'gate' : gs;
+        tg.appendChild(gt);
+      } else if (abTag) {
+        const at = svgEl('text', { x: nodeW - 12, y: 29.5, 'text-anchor': 'end', class: 'ab-tag' });
+        at.textContent = abTag;
+        tg.appendChild(at);
+      } else if (rk && rk !== 'unknown') {
+        const rt = svgEl('text', { x: nodeW - 12, y: 29.5, 'text-anchor': 'end', class: isRoutineRole ? 'role-tag quiet' : 'role-tag' });
+        rt.textContent = rk;
+        tg.appendChild(rt);
+      }
     }
     g.appendChild(tg);
     onActivate(g, () => selectNode(n.seq));
@@ -2003,7 +2032,14 @@ function buildPreviewTable(data) {
   return wrap;
 }
 
-const formatVal = (v) => (v === undefined ? '(absent)' : typeof v === 'string' ? v : JSON.stringify(v, null, 2));
+const isHex64 = (v) => typeof v === 'string' && /^[0-9a-fA-F]{64}$/.test(v);
+const formatVal = (v) => (v === undefined ? '—' : typeof v === 'string' ? v : JSON.stringify(v, null, 2));
+const formatDiffCell = (v) => {
+  if (v === undefined) return { text: '—', full: '' };
+  if (isHex64(v)) return { text: shortId(v, 8, 6), full: v };
+  const s = typeof v === 'string' ? v : JSON.stringify(v, null, 2);
+  return { text: s, full: '' };
+};
 
 function renderDiff(force = true) {
   const sum = $('diffSummary');
@@ -2035,27 +2071,35 @@ function renderDiff(force = true) {
     if (va === undefined && vb !== undefined) { st = 'added'; cls = 'diff-added'; }
     else if (va !== undefined && vb === undefined) { st = 'removed'; cls = 'diff-removed'; }
     else if (JSON.stringify(va) !== JSON.stringify(vb)) { st = 'changed'; cls = 'diff-changed'; }
-    rows.push({ field, sa: formatVal(va), sb: formatVal(vb), st, cls });
+    rows.push({ field, ca: formatDiffCell(va), cb: formatDiffCell(vb), st, cls });
   };
   collect('seq', a.seq, b.seq);
-  collect('kind (op)', a.op, b.op);
-  collect('writer_role', a.writer_role, b.writer_role);
+  collect('op', a.op, b.op);
+  collect('role', a.writer_role, b.writer_role);
   collect('scope', a.scope ?? (a.body && a.body.scope), b.scope ?? (b.body && b.body.scope));
   collect('refs', a.refs, b.refs);
-  collect('outputs / body_hash', a.body_hash, b.body_hash);
-  collect('outputs / item_hash', a.item_hash ?? undefined, b.item_hash ?? undefined);
+  collect('body_hash', a.body_hash, b.body_hash);
+  collect('item_hash', a.item_hash ?? undefined, b.item_hash ?? undefined);
 
   const keys = new Set([...Object.keys(a.body || {}), ...Object.keys(b.body || {})]);
   for (const k of [...keys].sort()) collect(`body.${k}`, a.body ? a.body[k] : undefined, b.body ? b.body[k] : undefined);
 
   const visible = DIFF_CHANGES_ONLY ? rows.filter(r => r.st !== 'same') : rows;
   const changedCount = rows.filter(r => r.st !== 'same').length;
-  sum.textContent = `Comparing #${a.seq} (${a.op}) vs #${b.seq} (${b.op})${a.seq === b.seq ? ' (same record)' : ''} — ${changedCount}/${rows.length} fields differ`;
+  sum.textContent = a.seq === b.seq ? 'Same record' : `${changedCount} / ${rows.length} changed`;
+
+  const makeDiffTd = (cell) => cell.full
+    ? el('td', null, copyChip(cell.text, cell.full, 'full hash'))
+    : el('td', { text: cell.text });
 
   content.replaceChildren(el('table', { cls: 'diff' },
-    el('thead', null, el('tr', null, ...['Field', `Node A (#${a.seq})`, `Node B (#${b.seq})`, 'Status'].map(h => el('th', { text: h })))),
+    el('thead', null, el('tr', null,
+      el('th', { text: 'Field' }),
+      el('th', { text: `#${a.seq} ${a.op}` }),
+      el('th', { text: `#${b.seq} ${b.op}` })
+    )),
     el('tbody', null, ...visible.map(r =>
-      el('tr', { cls: r.cls }, ...[r.field, r.sa, r.sb, r.st].map(txt => el('td', { text: txt })))
+      el('tr', { cls: r.cls }, el('td', { text: r.field }), makeDiffTd(r.ca), makeDiffTd(r.cb))
     ))
   ));
 }
@@ -2210,19 +2254,23 @@ function render(scrollToSelected = false) {
         el('div', { cls: 'node-top' },
           el('div', { cls: 'node-id' },
             el('span', { cls: 'node-dot', attrs: { 'aria-hidden': 'true' } }),
-            el('span', { cls: 'node-seq', text: `#${n.seq}` }),
-            el('span', { cls: 'node-op', text: String(n.op || '') })
+            el('span', { cls: lbl ? 'node-lbl' : 'node-lbl muted', text: lbl || `#${n.seq} ${n.op || ''}`, title: lbl || `#${n.seq} ${n.op || ''}` })
           ),
           el('div', { cls: 'node-meta' },
             gs ? makeBadge(gs, `gate-${gs}`) : null,
-            makeRoleBadge(n.writer_role),
             showRowAB ? el('div', { cls: 'node-actions' },
               abButton('A', 'A', n.seq, DIFF_A === n.seq, true),
               abButton('B', 'B', n.seq, DIFF_B === n.seq, true)
             ) : null
           )
         ),
-        lbl ? el('div', { cls: 'node-lbl', text: lbl, title: lbl }) : null
+        el('div', { cls: 'node-sub' },
+          el('span', { cls: 'node-sub-left' },
+            el('span', { cls: 'node-seq', text: `#${n.seq}` }),
+            lbl ? el('span', { cls: 'node-op', text: `· ${String(n.op || '')}` }) : null
+          ),
+          makeRoleBadge(n.writer_role)
+        )
       );
       onActivate(d, () => selectNode(n.seq));
       return d;
