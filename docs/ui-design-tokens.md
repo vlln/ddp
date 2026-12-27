@@ -104,3 +104,39 @@ To prevent visual sprawl, all UI primitives are restricted to the finite set bel
 1. **Level 0 — Recessed (`--well`)**: Infinite DAG canvas, blob preview box, filter bar, `<pre>` blocks.
 2. **Level 1 — Flat Panel (`--surface` + `1px solid --border`)**: Header, Left Records Rail, Right Inspector.
 3. **Level 2 — Floating Overlay (`--glass` / `--glass-strong` + `--shadow-*`)**: Canvas HUD, Legend popover, Auth modals.
+
+### 5.6 Spacing Scale (5 Tiers)
+
+| Token | Value | Allowed Usage |
+| :--- | :---: | :--- |
+| `--sp-1` | `4px` | Compact inline clusters (badges, A/B chips, icon gaps) |
+| `--sp-2` | `8px` | Control groups, KV row gap, form label-to-input gap, callout vertical padding |
+| `--sp-3` | `12px` | Rail/preview padding, HUD edge inset, KV column gap, banner internal spacing |
+| `--sp-4` | `16px` | Header horizontal padding, Inspector/Diff pane padding, tab spacing |
+| `--sp-5` | `20px` | Modal dialog internal padding |
+
+### 5.7 Banners & Callouts (2 Types)
+
+- **Global Strip** (`#uiBanner`, `.gate-banner`): Full-width below header, `--r-none`, `1px` bottom border, `3px` semantic left accent (`--status-rejected` for errors, `--status-pending` for gates), right-aligned actions. Reserved for chain-level blockers or connection loss.
+- **Inline Callout** (`.trunc-warn`, `.preview-err`, `.modal-err`): `--r-sm`, `padding: var(--sp-2) var(--sp-3)`, `--fs-sm`, tinted semantic surface + matching border. Reserved for local preview warnings, fetch errors, or form validation.
+
+### 5.8 Data Display (3 Types)
+
+- **KV Grid** (`.kv-grid`): Fixed `88px` key column (`--fs-xs`, `--mono`, `--text-dim`) + `1fr` value column (`--sans` for prose, `--mono` for hashes/commands), `gap: var(--sp-2) var(--sp-3)`.
+- **Data Table** (`table.pv-tbl`, `table.diff`): Sticky header (`--surface-2`, `--fs-sm`, weight `600`), `6px 10px` cell padding, `--mono`, `1px solid --border` row dividers. Row background tints are restricted to diff states (`added`, `removed`, `changed`).
+- **Code / Monospace Block** (`pre`, `.modal-cmd`): `--well` background, `1px solid --border`, `--r-sm`, `--mono`, `--fs-sm`, `line-height: 1.5`. Nested inside `.preview-box`, outer border and background are stripped to prevent double-boxing.
+
+### 5.9 Ledger Rows & Disclosure (1 Each)
+
+- **Ledger Row** (`.node`): Fixed 2-line ledger layout (`#seq` + `op` left, `gate` + `role` right; full-width title on line 2), `2.5px` left `--node-accent`, `1px solid --border` bottom rule, 4 surface states (`--surface`, `--well`, `--causal-in-bg*`, `--causal-out-bg`).
+- **Disclosure** (`details.raw-json`): Borderless, top-rule separated, inline leading `▸/▾` chevron (`--fs-sm`, `--mono`). Reserved for secondary raw JSON/debug inspection.
+
+### 5.10 Forms & Modals (1 Each)
+
+- **Input / Textarea**: Full-width, `padding: var(--sp-2) var(--sp-3)`, `1px solid --border-ctl`, `--r-sm`, `--mono`, `--fs-sm`; `[readonly]` fields use `--well` background; focus uses global `:focus-visible` (`2px solid --causal-in`).
+- **Modal Dialog** (`.modal-card`): `--backdrop` overlay, centered `--surface` card (`--r-md`, `--shadow-modal`, `padding: var(--sp-5)`), strict 4-part flow (`h3` → `p` → input/command → right-aligned `.modal-actions` with `Cancel` left and Primary CTA right), 2 widths (`400px` standard, `580px` off-host signature).
+
+### 5.11 Empty States & Floating HUD (1 Each)
+
+- **Empty State** (`.empty-hint`): Centered, `--text-muted`, `--fs-md`, `padding: 28px var(--sp-4)`, at most 1 Secondary recovery action (e.g., `Reset filters`).
+- **Floating HUD** (`.canvas-hud-tr`, `.canvas-legend-btn`, `.canvas-legend-pop`): Frosted `--glass` / `--glass-strong`, `1px solid --border`, `--r-md`, `--shadow-hud` / `--shadow-pop`, inset `var(--sp-3)` from canvas edges.
