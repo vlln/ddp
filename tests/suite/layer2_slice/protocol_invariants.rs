@@ -488,3 +488,210 @@ except OSError:
 
     let _ = (open_runtime_rw, upsert_blob_inline, sha256);
 }
+
+
+#[test]
+fn obs_unified_identity_labels_validation_and_atomicity() {
+    use ddp::layer1::RecordRow;
+    use ddp::layer2::{parse_body_op, validate_and_apply_layer2, Role, StateView};
+
+    let host_sk = generate_keypair();
+    let host_pk = host_sk.verifying_key().to_bytes();
+    let human_sk = generate_keypair();
+    let human_pk = human_sk.verifying_key().to_bytes();
+    let agent_pk = generate_keypair().verifying_key().to_bytes();
+    let env1_pk = generate_keypair().verifying_key().to_bytes();
+    let env2_pk = generate_keypair().verifying_key().to_bytes();
+
+    let make_row = |seq: i64,
+                    prev: [u8; 32],
+                    _sk: &ed25519_dalek::SigningKey,
+                    pk: [u8; 32],
+                    body: &serde_json::Value|
+     -> (RecordRow, Vec<u8>) {
+        let body_bytes = serde_json::to_vec(body).unwrap();
+        let body_hash = sha256(&body_bytes);
+        let mut h_in = Vec::new();
+        h_in.extend_from_slice(&seq.to_le_bytes());
+        h_in.extend_from_slice(&prev);
+        h_in.extend_from_slice(&pk);
+        h_in.extend_from_slice(&body_hash);
+        let rec_hash = sha256(&h_in);
+        (
+            RecordRow {
+                seq,
+                prev,
+                writer: pk,
+                refs: vec![],
+                body: body_hash,
+                sig: [0u8; 64],
+                record_hash: rec_hash,
+            },
+            body_bytes,
+        )
+    };
+
+    // 1. Genesis bootstrap.host_label / human_label invalid cases must fail atomically
+    let bad_labels: Vec<serde_json::Value> = vec![
+        json!(123),
+        json!(true),
+        json!("   "),
+        json!("\t\n"),
+        json!("bad\x07ctrl"),
+        json!("bad\u{202E}bidi"),
+        json!("x".repeat(129)),
+    ];
+    for bad in &bad_labels {
+        for field in ["host_label", "human_label"] {
+            let mut boot = serde_json::Map::new();
+            boot.insert("host".into(), json!(hex_encode(&host_pk)));
+            boot.insert("human".into(), json!(hex_encode(&human_pk)));
+            boot.insert("environments".into(), json!([]));
+            boot.insert(field.into(), bad.clone());
+            let body = json!({
+                "op": "submit",
+                "to": hex_encode(&human_pk),
+                "rule": [],
+                "contract": { "outputs": ["**"], "required": [], "allow_passthrough": false },
+                "meta": {
+                    "chain_id": "test-chain-atomic",
+                    "bootstrap": serde_json::Value::Object(boot),
+                    "rule_pins": {}
+                }
+            });
+            let (row, bytes) = make_row(1, [0u8; 32], &host_sk, host_pk, &body);
+            let (_v, op) = parse_body_op(&bytes).unwrap();
+            let mut state = StateView::new();
+            let res = validate_and_apply_layer2(&mut state, &row, &op, true, None);
+            assert!(
+                res.is_err(),
+                "genesis {field}={bad:?} must be rejected by Layer 2"
+            );
+            assert!(
+                state.bootstrap.is_none()
+                    && state.genesis_hash.is_none()
+                    && state.identities.is_empty(),
+                "failed genesis {field}={bad:?} must not partially mutate StateView"
+            );
+        }
+    }
+
+    // 2. Valid genesis with host_label & human_label
+    let gen_body = json!({
+        "op": "submit",
+        "to": hex_encode(&human_pk),
+        "rule": [],
+        "contract": { "outputs": ["**"], "required": [], "allow_passthrough": false },
+        "meta": {
+            "chain_id": "test-chain-ok",
+            "bootstrap": {
+                "host": hex_encode(&host_pk),
+                "human": hex_encode(&human_pk),
+                "host_label": "ci-host",
+                "human_label": "alice-reviewer",
+                "environments": []
+            },
+            "rule_pins": {}
+        }
+    });
+    let (gen_row, gen_bytes) = make_row(1, [0u8; 32], &host_sk, host_pk, &gen_body);
+    let (_v, gen_op) = parse_body_op(&gen_bytes).unwrap();
+    let mut state = StateView::new();
+    validate_and_apply_layer2(&mut state, &gen_row, &gen_op, true, None).unwrap();
+    assert_eq!(state.label_of(&host_pk), Some("ci-host"));
+    assert_eq!(state.label_of(&human_pk), Some("alice-reviewer"));
+
+    // 3. Introducing agent with invalid to_label must fail
+    for bad in &bad_labels {
+        let body = json!({
+            "op": "submit",
+            "to": hex_encode(&agent_pk),
+            "rule": [],
+            "contract": { "outputs": ["**"], "required": [], "allow_passthrough": false },
+            "meta": { "to_role": "agent", "to_label": bad }
+        });
+        let (row, bytes) = make_row(2, gen_row.record_hash, &human_sk, human_pk, &body);
+        let (_v, op) = parse_body_op(&bytes).unwrap();
+        let res = validate_and_apply_layer2(&mut state, &row, &op, true, None);
+        assert!(res.is_err(), "agent to_label={bad:?} must be rejected");
+        assert!(state.identity_of(&agent_pk).is_none());
+    }
+
+    // 4. Introduce agent with valid to_label
+    let ag_body = json!({
+        "op": "submit",
+        "to": hex_encode(&agent_pk),
+        "rule": [],
+        "contract": { "outputs": ["**"], "required": [], "allow_passthrough": false },
+        "meta": { "to_role": "agent", "to_label": "planner-agent" }
+    });
+    let (ag_row, ag_bytes) = make_row(2, gen_row.record_hash, &human_sk, human_pk, &ag_body);
+    let (_v, ag_op) = parse_body_op(&ag_bytes).unwrap();
+    validate_and_apply_layer2(&mut state, &ag_row, &ag_op, true, None).unwrap();
+    assert_eq!(state.role_of(&agent_pk), Some(Role::Agent));
+    assert_eq!(state.label_of(&agent_pk), Some("planner-agent"));
+
+    // 5. Re-submitting to existing agent: conflicting to_label rejected, matching to_label accepted
+    let conflict_body = json!({
+        "op": "submit",
+        "to": hex_encode(&agent_pk),
+        "rule": [],
+        "contract": { "outputs": ["**"], "required": [], "allow_passthrough": false },
+        "meta": { "to_label": "renamed-agent" }
+    });
+    let (c_row, c_bytes) = make_row(3, ag_row.record_hash, &human_sk, human_pk, &conflict_body);
+    let (_v, c_op) = parse_body_op(&c_bytes).unwrap();
+    assert!(
+        validate_and_apply_layer2(&mut state, &c_row, &c_op, true, None).is_err(),
+        "conflicting meta.to_label on existing identity must be rejected"
+    );
+
+    let match_body = json!({
+        "op": "submit",
+        "to": hex_encode(&agent_pk),
+        "rule": [],
+        "contract": { "outputs": ["**"], "required": [], "allow_passthrough": false },
+        "meta": { "to_label": "planner-agent" }
+    });
+    let (m_row, m_bytes) = make_row(3, ag_row.record_hash, &human_sk, human_pk, &match_body);
+    let (_v, m_op) = parse_body_op(&m_bytes).unwrap();
+    validate_and_apply_layer2(&mut state, &m_row, &m_op, true, None).unwrap();
+
+    // 6. Introduce environments: omitted to_label defaults to env_profile; explicit to_label overrides label
+    let env1_body = json!({
+        "op": "submit",
+        "to": hex_encode(&env1_pk),
+        "rule": [],
+        "contract": { "outputs": ["**"], "required": [], "allow_passthrough": false },
+        "meta": { "to_role": "environment", "env_profile": "gpu-a100", "tcb_claim": "sandbox" }
+    });
+    let (e1_row, e1_bytes) = make_row(4, m_row.record_hash, &human_sk, human_pk, &env1_body);
+    let (_v, e1_op) = parse_body_op(&e1_bytes).unwrap();
+    validate_and_apply_layer2(&mut state, &e1_row, &e1_op, true, None).unwrap();
+    assert_eq!(state.label_of(&env1_pk), Some("gpu-a100"));
+    assert_eq!(
+        state.env_of(&env1_pk).map(|e| e.profile.as_str()),
+        Some("gpu-a100")
+    );
+
+    let env2_body = json!({
+        "op": "submit",
+        "to": hex_encode(&env2_pk),
+        "rule": [],
+        "contract": { "outputs": ["**"], "required": [], "allow_passthrough": false },
+        "meta": {
+            "to_role": "environment",
+            "env_profile": "cpu-worker",
+            "to_label": "CPU Cluster",
+            "tcb_claim": "local"
+        }
+    });
+    let (e2_row, e2_bytes) = make_row(5, e1_row.record_hash, &human_sk, human_pk, &env2_body);
+    let (_v, e2_op) = parse_body_op(&e2_bytes).unwrap();
+    validate_and_apply_layer2(&mut state, &e2_row, &e2_op, true, None).unwrap();
+    assert_eq!(state.label_of(&env2_pk), Some("CPU Cluster"));
+    assert_eq!(
+        state.env_of(&env2_pk).map(|e| e.profile.as_str()),
+        Some("cpu-worker")
+    );
+}

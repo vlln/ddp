@@ -634,6 +634,26 @@ pub fn parse_body_op(body_bytes: &[u8]) -> Result<(Value, ParsedOp)> {
 /// `allow_empty_register_refs`: true if Layer 3a `[predecessors].allow_empty = true` for `scope.rule`.
 /// `verify_blobs`: when Some((conn, blobs_dir)), verifies controlled `item.hash` exists in `blobs`
 /// with matching SHA-256 and exact length.
+fn parse_optional_label(
+    obj: &serde_json::Map<String, Value>,
+    key: &str,
+    field_name: &str,
+) -> Result<Option<String>> {
+    match obj.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(s)) => {
+            validate_bounded_string(s, 128, field_name)?;
+            if s.trim().is_empty() {
+                return Err(DdpError::Layer2(format!(
+                    "{field_name} must not be empty or whitespace-only"
+                )));
+            }
+            Ok(Some(s.clone()))
+        }
+        _ => Err(DdpError::Layer2(format!("{field_name} must be string"))),
+    }
+}
+
 pub fn validate_and_apply_layer2(
     state: &mut StateView,
     rec: &RecordRow,
@@ -801,6 +821,11 @@ where
                     rule_pins.insert(k.clone(), vs.to_string());
                 }
 
+                let host_label =
+                    parse_optional_label(boot_obj, "host_label", "bootstrap.host_label")?;
+                let human_label =
+                    parse_optional_label(boot_obj, "human_label", "bootstrap.human_label")?;
+
                 after_l2_validate(&*state)?;
 
                 // Apply genesis state
@@ -810,22 +835,6 @@ where
                     host,
                 });
                 state.genesis_hash = Some(rec.record_hash);
-                let host_label = match boot_obj.get("host_label") {
-                    None | Some(Value::Null) => None,
-                    Some(Value::String(s)) if !s.trim().is_empty() => {
-                        validate_bounded_string(s, 128, "bootstrap.host_label")?;
-                        Some(s.clone())
-                    }
-                    _ => None,
-                };
-                let human_label = match boot_obj.get("human_label") {
-                    None | Some(Value::Null) => None,
-                    Some(Value::String(s)) if !s.trim().is_empty() => {
-                        validate_bounded_string(s, 128, "bootstrap.human_label")?;
-                        Some(s.clone())
-                    }
-                    _ => None,
-                };
                 state.insert_identity(IdentityEntry {
                     pk: host,
                     role: Role::Host,
@@ -907,7 +916,8 @@ where
 
             // Role binding check
             let mut new_identity_to_insert: Option<IdentityEntry> = None;
-            let to_role = if let Some(existing_role) = state.role_of(to) {
+            let to_role = if let Some(existing) = state.identity_of(to) {
+                let existing_role = existing.role;
                 if let Some(declared_val) = meta_obj.get("to_role") {
                     if !declared_val.is_null() {
                         let declared_str = declared_val.as_str().ok_or_else(|| {
@@ -923,6 +933,16 @@ where
                         }
                     }
                 }
+                if let Some(declared_label) =
+                    parse_optional_label(meta_obj, "to_label", "meta.to_label")?
+                {
+                    if existing.label.as_deref() != Some(declared_label.as_str()) {
+                        return Err(DdpError::Layer2(format!(
+                            "conflicting meta.to_label '{}', existing label is {:?}",
+                            declared_label, existing.label
+                        )));
+                    }
+                }
                 existing_role
             } else {
                 let declared_str = meta_obj
@@ -935,18 +955,7 @@ where
                         )
                     })?;
                 let declared = Role::parse_str(declared_str)?;
-                let to_label = match meta_obj.get("to_label") {
-                    None | Some(Value::Null) => None,
-                    Some(Value::String(s)) => {
-                        validate_bounded_string(s, 128, "meta.to_label")?;
-                        Some(s.clone())
-                    }
-                    _ => {
-                        return Err(DdpError::Layer2(
-                            "meta.to_label must be string".into(),
-                        ))
-                    }
-                };
+                let to_label = parse_optional_label(meta_obj, "to_label", "meta.to_label")?;
                 match declared {
                     Role::Agent => {
                         new_identity_to_insert = Some(IdentityEntry {

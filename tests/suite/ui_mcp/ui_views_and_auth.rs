@@ -1080,3 +1080,117 @@ fn obs_runtime_state_cache_external_delta_and_ui_incremental_graph() {
     let (_state, recs, _) = verify_target_path(root, None, None).unwrap();
     assert_eq!(recs.len(), 7);
 }
+
+
+#[test]
+fn obs_mcp_and_ui_graph_expose_writer_label_and_env_profile() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    fs::write(root.join("seed.txt"), b"seed").unwrap();
+
+    let start = start_project(
+        root,
+        &["seed.txt".to_string()],
+        &[],
+        "gpu-sandbox",
+        Some("Identity label UI test"),
+        None,
+    )
+    .unwrap();
+    let scope = format!("#{}", start.task_scope_seq);
+
+    // 1. MCP ddp_submit must reject non-string to_label
+    let sub_sk = ddp::crypto::generate_keypair();
+    let sub_pk = sub_sk.verifying_key().to_bytes();
+    let sub_pk_hex = hex_encode(&sub_pk);
+    let bad_res = dispatch_tool(
+        root,
+        "ddp_submit",
+        &json!({
+            "parent_scope": scope,
+            "to": sub_pk_hex,
+            "to_role": "agent",
+            "to_label": 42,
+            "refs": [],
+            "rule": []
+        }),
+    );
+    assert!(bad_res.is_err(), "non-string to_label must be rejected by MCP");
+
+    // 2. MCP ddp_submit with valid to_label succeeds and binds label in StateView
+    let seed_seq = format!("#{}", start.registered_inputs[0].0);
+    let (_, init_recs, _) = verify_target_path(root, None, None).unwrap();
+    let seed_hash = init_recs.iter().find(|r| r.seq == start.registered_inputs[0].0).unwrap().record_hash;
+    let sub_res = dispatch_tool(
+        root,
+        "ddp_submit",
+        &json!({
+            "parent_scope": scope,
+            "to": sub_pk_hex,
+            "to_role": "agent",
+            "to_label": "sub-agent-alpha",
+            "refs": [seed_seq],
+            "rule": ["ooda"]
+        }),
+    )
+    .unwrap();
+    let sub_json: Value = serde_json::from_str(sub_res[0]["text"].as_str().unwrap()).unwrap();
+    let sub_scope_hash = sub_json["scope"].as_str().unwrap().to_string();
+
+    // Have sub-agent register one item so it appears as a writer node in /api/graph
+    let item_bytes = b"sub-agent output".to_vec();
+    let item_hash_bytes = sha256(&item_bytes);
+    let item_body = json!({
+        "op": "register",
+        "scope": sub_scope_hash,
+        "kind": "orient",
+        "item": {
+            "name": "sub.txt",
+            "hash": hex_encode(&item_hash_bytes),
+            "size": item_bytes.len(),
+            "mime": "text/plain"
+        },
+        "meta": {}
+    });
+    ddp::ops::append_record_locked(
+        root,
+        &sub_sk,
+        &item_body,
+        vec![seed_hash],
+        vec![ddp::ops::ExtraBlob::Inline(item_hash_bytes, item_bytes)],
+        false,
+        false,
+    )
+    .unwrap();
+
+    // Verify StateView label directly
+    let (state, _, _) = verify_target_path(root, None, None).unwrap();
+    assert_eq!(state.label_of(&sub_pk), Some("sub-agent-alpha"));
+
+    // 3. Start UI server and inspect /api/graph for writer, writer_label, env_profile
+    let port = pick_free_port();
+    let ui = Command::new(bin())
+        .args(["ui", root.to_str().unwrap(), "--port", &port.to_string()])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    wait_for_port(port);
+
+    let (hdr, body) = http_raw_bytes(
+        port,
+        &format!("GET /api/graph HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n"),
+    );
+    kill_and_wait(ui);
+
+    assert!(hdr.starts_with("HTTP/1.1 200 OK"), "unexpected hdr: {hdr}");
+    let g: Value = serde_json::from_slice(&body).unwrap();
+    let nodes = g["nodes"].as_array().unwrap();
+    let sub_node = nodes
+        .iter()
+        .find(|n| n["writer"].as_str() == Some(sub_pk_hex.as_str()))
+        .expect("sub-agent node must appear in /api/graph");
+    assert_eq!(sub_node["writer_role"].as_str(), Some("agent"));
+    assert_eq!(sub_node["writer_label"].as_str(), Some("sub-agent-alpha"));
+    assert!(sub_node["env_profile"].is_null());
+}

@@ -721,8 +721,13 @@ fn handle_submit(project_root: &Path, args: &Value) -> Result<Vec<Value>> {
     } else if to_is_unknown {
         meta.insert("to_role".into(), json!("agent"));
     }
-    if let Some(tl) = args.get("to_label").and_then(|v| v.as_str()) {
-        meta.insert("to_label".into(), json!(tl));
+    if let Some(tl_val) = args.get("to_label") {
+        if !tl_val.is_null() {
+            let tl = tl_val
+                .as_str()
+                .ok_or_else(|| DdpError::InvalidInput("to_label must be a string".into()))?;
+            meta.insert("to_label".into(), json!(tl));
+        }
     }
     if let Some(instr) = args.get("instructions").and_then(|v| v.as_str()) {
         meta.insert("instructions".into(), json!(instr));

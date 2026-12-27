@@ -57,7 +57,7 @@ Layer 2 **不认识任何领域文件名**（如 `targets.json`、`scope.json`�
 - **统一输入通道**：`submit` 不设独立的 `inputs` 数组，所有要移交给 `to` 的输入全部通过信封 `refs` 引用 `writer` 空间内已登记的记录（确保链上每个内容项均唯一诞生于某条 `register` 记录）。
 - **创世记录（`seq == 1`）**：
   - MUST 为 `op == "submit"`、`refs == []`、无 `parent_scope`、`rule == []`（根引导委托不施加过程约束，且**永久保持 `open` 不可闭合**）；
-  - `meta` MUST 包含：`chain_id`（全局唯一非空随机标识，防跨账本重放）、`bootstrap: {"human": "<pk>", "host": "<pk>", "environments"?: [{"profile": "<non-empty-str>", "pk": "<pk>", "tcb_claim": "<str>"}]}`（所有公钥均 MUST 通过 RFC 8032 严格公钥校验且两两互异；`environments` 中 `profile` 唯一）以及 `rule_pins: {"<name>": "<sha256>", ...}`；
+  - `meta` MUST 包含：`chain_id`（全局唯一非空随机标识，防跨账本重放）、`bootstrap: {"human": "<pk>", "host": "<pk>", "host_label"?: "<non-empty-str>", "human_label"?: "<non-empty-str>", "environments"?: [{"profile": "<non-empty-str>", "pk": "<pk>", "tcb_claim": "<str>"}]}`（所有公钥均 MUST 通过 RFC 8032 严格公钥校验且两两互异；`environments` 中 `profile` 唯一；可选 `host_label`/`human_label` MUST 为非空且非纯空白的有界 UTF-8 字符串 ≤ 128 字节）以及 `rule_pins: {"<name>": "<sha256>", ...}`；
   - `writer` MUST 等于 `host`，`to` MUST 等于 `human`（开启根引导委托 `#1`，允许 `human` 在 `#1` 内 `register` 初始外部论文与数据文件，再向主 `agent` 发起任务 `submit`）；
   - 身份角色表初始化为 $\mathcal{I}_1 = \{\texttt{host} \mapsto \texttt{host},\; \texttt{human} \mapsto \texttt{human}\} \cup \{e.\texttt{pk} \mapsto \texttt{environment} \mid e \in \texttt{bootstrap.environments}\}$。
 - **非创世 `submit`（`seq > 1`）**：
@@ -111,7 +111,7 @@ Layer 2 **不认识任何领域文件名**（如 `targets.json`、`scope.json`�
 
 任意合法前缀 $r_{1\dots k-1}$ 重放后纯函数式导出三张只读视图与辅助派生集合：
 
-1. **统一身份表 $\mathcal{I}_{k-1}[\text{pk}]$**：映射每个已引入 Ed25519 公钥至不可变身份条目 `{pk, role: host|human|agent|environment, label?: string, env?: {profile, pk, tcb_claim, from_genesis}}`（保留注册顺序）；引入新身份时 `submit.meta` 可选携带 `to_label`（非空有界字符串 ≤ 128 字节，不要求唯一；`environment` 未显式指定时默认等于其必填唯一的 `profile`），外加创世锚定的 `{chain_id, human, host}`。
+1. **统一身份表 $\mathcal{I}_{k-1}[\text{pk}]$**：映射每个已引入 Ed25519 公钥至不可变身份条目 `{pk, role: host|human|agent|environment, label?: string, env?: {profile, pk, tcb_claim, from_genesis}}`（保留注册顺序）；创世 `bootstrap` 可选携带 `host_label` / `human_label`，引入新身份时 `submit.meta` 可选携带 `to_label`（均为非空、非纯空白、无控制/Bidi 字符的有界 UTF-8 字符串 ≤ 128 字节，不要求唯一；`environment` 未显式指定时默认等于其必填唯一的 `profile`；身份已存在时若重复传入 `to_label` 则 MUST 与已绑定值一致），外加创世锚定的 `{chain_id, human, host}`。
 2. **空间可见表 $\mathcal{V}_{k-1}[\text{pk}]$**：每个身份可见的内容坐标集合，每条记录仅保存不可变元数据 `{coord, author, produced_in_scope, kind, item}`（**不存储随视角变化的 `origin`**）。
 3. **委托表 $\mathcal{D}_{k-1}[\text{scope}]$**：每项记录包含 `{scope, parent_scope, caller, to, input_refs, rule, rule_pins, contract, status: "open"|"closed", delivered_refs}`。
 4. **直接子委托已交付集合 $\text{delivered\_from\_child\_of}(S)$**：

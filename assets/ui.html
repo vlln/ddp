@@ -910,26 +910,39 @@ const makeBadge = (text, extra) => el('span', { cls: 'badge' + (extra ? ' ' + ex
 const makeRoleBadge = (role, labelOverride) => makeBadge(String(labelOverride || role || 'unknown'), `role-${roleKey(role)}`);
 
 function buildIdentityResolver(allNodes) {
-  const agentPks = [];
-  const envProfiles = [];
-  for (const n of allNodes || []) {
-    const rk = roleKey(n.writer_role);
-    if (rk === 'agent' && n.writer && !agentPks.includes(n.writer)) agentPks.push(n.writer);
-    if (rk === 'environment') {
-      const ep = n.writer_label || n.env_profile || (n.body && n.body.meta && n.body.meta.exec_witness && n.body.meta.exec_witness.tcb_claim) || '';
-      if (ep && !envProfiles.includes(ep)) envProfiles.push(ep);
-    }
-  }
-  const multiAgent = agentPks.length > 1;
-  const displayName = (n) => {
+  const agentPks = new Set();
+  const labelPksByRole = new Map();
+  const rawLabelOf = (n) => {
     const rk = roleKey(n && n.writer_role);
     if (n && typeof n.writer_label === 'string' && n.writer_label.trim()) return n.writer_label.trim();
     if (rk === 'environment') {
-      const ep = n.env_profile || (n.body && n.body.meta && n.body.meta.exec_witness && n.body.meta.exec_witness.tcb_claim);
-      return ep || 'environment';
+      return (n && (n.env_profile || (n.body && n.body.meta && n.body.meta.exec_witness && n.body.meta.exec_witness.tcb_claim))) || '';
     }
+    return '';
+  };
+  for (const n of allNodes || []) {
+    const rk = roleKey(n.writer_role);
+    if (rk === 'agent' && n.writer) agentPks.add(n.writer);
+    const rawLbl = rawLabelOf(n);
+    if (rawLbl && n.writer) {
+      const k = `${rk}:${rawLbl}`;
+      if (!labelPksByRole.has(k)) labelPksByRole.set(k, new Set());
+      labelPksByRole.get(k).add(n.writer);
+    }
+  }
+  const multiAgent = agentPks.size > 1;
+  const disambiguate = (rk, lbl, writer) => {
+    if (!writer) return lbl;
+    const set = labelPksByRole.get(`${rk}:${lbl}`);
+    return set && set.size > 1 ? `${lbl} · ${String(writer).slice(0, 6)}` : lbl;
+  };
+  const displayName = (n) => {
+    const rk = roleKey(n && n.writer_role);
+    const rawLbl = rawLabelOf(n);
+    if (rawLbl) return disambiguate(rk, rawLbl, n && n.writer);
+    if (rk === 'environment') return 'environment';
     if (rk === 'agent') {
-      if (multiAgent && n.writer) return `agent · ${String(n.writer).slice(0, 6)}`;
+      if (multiAgent && n && n.writer) return `agent · ${String(n.writer).slice(0, 6)}`;
       return 'agent';
     }
     return rk || 'unknown';
@@ -941,14 +954,14 @@ function buildIdentityResolver(allNodes) {
     }
     if (rk === 'environment') {
       const name = displayName(n);
-      const key = `env:${n.env_profile || n.writer || name}`;
+      const key = `env:${(n && (n.writer || n.env_profile)) || name}`;
       return { key, label: name, kind: 'environment' };
     }
     const name = displayName(n);
-    const key = multiAgent && n.writer ? `agent:${n.writer}` : 'agent';
+    const key = multiAgent && n && n.writer ? `agent:${n.writer}` : 'agent';
     return { key, label: name === 'agent' ? 'Agent' : name, kind: 'agent' };
   };
-  return { displayName, laneOf, multiAgent, multiEnv: envProfiles.length > 1 };
+  return { displayName, laneOf, multiAgent };
 }
 const errMsg = (e) => (e && e.message ? e.message : String(e));
 
@@ -1621,9 +1634,28 @@ function renderDagSvg(hlInfo, scrollToSelected = false) {
     const laneLabelOf = (k) => (laneMeta.get(k) ? laneMeta.get(k).label : k);
     const laneKindOf = (k) => (laneMeta.get(k) ? laneMeta.get(k).kind : 'agent');
 
+    const estTextPx = (s, cw = 7.2) => {
+      let w = 0;
+      for (const ch of String(s || '')) w += ch.codePointAt(0) > 0x2e7f ? cw * 1.75 : cw;
+      return w;
+    };
+    const fitTextPx = (s, maxPx, cw = 7.2) => {
+      const str = String(s || '');
+      if (estTextPx(str, cw) <= maxPx) return str;
+      let out = '', w = 0;
+      const limit = Math.max(16, maxPx - cw);
+      for (const ch of str) {
+        const dw = ch.codePointAt(0) > 0x2e7f ? cw * 1.75 : cw;
+        if (w + dw > limit) break;
+        out += ch;
+        w += dw;
+      }
+      return (out || str.slice(0, 1)) + '…';
+    };
+    let laneHeaderW = 0;
     if (orient === 'lr') {
-      const maxLblLen = Math.max(5, ...laneOrder.map(k => laneLabelOf(k).length));
-      const laneHeaderW = Math.min(136, Math.max(84, maxLblLen * 7.2 + 24));
+      const maxLblPx = Math.max(36, ...laneOrder.map(k => estTextPx(laneLabelOf(k), 7.2)));
+      laneHeaderW = Math.min(144, Math.max(84, Math.ceil(maxLblPx + 24)));
       const padX = 24, colGap = 36, stackGap = 12, lanePadY = 18;
       const laneHeights = new Map();
       const laneCells = new Map();
@@ -1793,7 +1825,8 @@ function renderDagSvg(hlInfo, scrollToSelected = false) {
     ['dag-text-clip', { x: 10, y: 0, width: nodeW - 20, height: maxClipH }],
     ['dag-title-ab-clip', { x: 10, y: 0, width: nodeW - 44, height: maxClipH }],
     ['dag-title-gate-clip', { x: 10, y: 0, width: nodeW - 88, height: maxClipH }],
-    ['dag-file-name-clip', { x: 0, y: 0, width: nodeW - 82, height: 22 }]
+    ['dag-file-name-clip', { x: 0, y: 0, width: nodeW - 82, height: 22 }],
+    ...(laneBands.length && orient === 'lr' ? [['dag-lane-lbl-clip', { x: 10, y: 0, width: Math.max(48, laneHeaderW - 14), height }]] : [])
   ]) {
     const cp = svgEl('clipPath', { id });
     cp.appendChild(svgEl('rect', rect));
@@ -1811,13 +1844,19 @@ function renderDagSvg(hlInfo, scrollToSelected = false) {
         if (b.orient === 'lr') lanesLayer.appendChild(svgEl('line', { class: 'swimlane-sep', x1: b.x, y1: b.y, x2: b.x + b.w, y2: b.y }));
         else lanesLayer.appendChild(svgEl('line', { class: 'swimlane-sep', x1: b.x, y1: b.y + 8, x2: b.x, y2: b.y + b.h - 8 }));
       }
-      const lbl = svgEl('text', {
+      const maxLblPx = b.orient === 'lr' ? Math.max(48, laneHeaderW - 22) : Math.max(48, b.w - 16);
+      const lblAttrs = {
         class: b.kind === 'environment' ? 'swimlane-lbl env' : 'swimlane-lbl',
         x: b.orient === 'lr' ? 14 : (b.x + b.w / 2),
         y: b.orient === 'lr' ? (b.y + 22) : (b.y + 20),
         'text-anchor': b.orient === 'lr' ? 'start' : 'middle'
-      });
-      lbl.textContent = b.label;
+      };
+      if (b.orient === 'lr') lblAttrs['clip-path'] = 'url(#dag-lane-lbl-clip)';
+      const lbl = svgEl('text', lblAttrs);
+      lbl.textContent = fitTextPx(b.label, maxLblPx, 7.2);
+      const tip = svgEl('title');
+      tip.textContent = b.label;
+      lbl.appendChild(tip);
       lanesLayer.appendChild(lbl);
     }
     svg.appendChild(lanesLayer);
