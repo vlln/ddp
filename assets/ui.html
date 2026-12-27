@@ -510,7 +510,7 @@ button, input, textarea, select {
 .tree-dot.ok { border-color: var(--ok-dot); background: var(--ok-dot); }
 .tree-dot.warn { border-color: var(--warn-dot); background: var(--warn-dot); }
 .tree-dot.err { border-color: var(--err-dot); background: var(--err-dot); }
-.tree-dot.open { border-color: var(--accent); background: transparent; }
+.tree-dot.open { border-color: var(--ink-muted); background: transparent; }
 .tree-item-lbl {
   flex: 1 1 auto;
   overflow: hidden;
@@ -751,7 +751,7 @@ button, input, textarea, select {
   color: var(--ink-muted);
 }
 .dos-chain-status {
-  display: inline-flex;
+  display: none;
   align-items: center;
   gap: var(--gap-2);
   min-width: 0;
@@ -816,12 +816,19 @@ button, input, textarea, select {
   border-left: 2px solid var(--warn-dot);
   padding-left: var(--gap-4);
 }
+.dos-scope-hdr-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--gap-2);
+}
 .dos-scope-hdr {
-  width: 100%;
+  flex: 1 1 auto;
+  min-width: 0;
   border: none;
   background: transparent;
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
   gap: var(--gap-3);
   cursor: pointer;
@@ -829,6 +836,29 @@ button, input, textarea, select {
   text-align: left;
 }
 .dos-scope-hdr:hover .dos-scope-title { color: var(--accent); }
+.dos-scope-hdr:hover .dos-scope-chev { color: var(--ink); }
+.dos-scope-count {
+  font-family: var(--font-mono);
+  font-size: var(--text-2xs);
+  color: var(--ink-muted);
+  white-space: nowrap;
+}
+.dos-scope-inspect {
+  flex: 0 0 auto;
+  border: none;
+  background: transparent;
+  color: var(--ink-faint);
+  padding: 4px;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.dos-scope-inspect:hover {
+  color: var(--ink);
+  background: var(--surface-subtle);
+}
 .dos-scope-left {
   display: inline-flex;
   align-items: center;
@@ -1398,7 +1428,7 @@ button, input, textarea, select {
   .nav-tab { padding: 5px 8px; font-size: var(--text-xs); }
   .chain-pill { padding: 6px; max-width: none; }
   #chainIdBadge { display: none; }
-
+  .dos-chain-status { display: inline-flex; }
 }
 </style>
 </head>
@@ -1555,6 +1585,7 @@ button, input, textarea, select {
   let DATA = null;
   let PRIMARY_VIEW = 'dossier';     // 'dossier' | 'lineage'
   let OPEN_FILES = new Set();       // seqs expanded inline inside Dossier
+  let COLLAPSED_DOS_SCOPES = new Set(); // scope hashes collapsed in Dossier
   let EXPANDED_BLOBS = new Set();   // blob hashes expanded past clamp
   let WB_EVIDENCE_SEQ = null;       // active artifact preview tab inside Timeline workbench
   let GRAPH_MODE = 'flow';          // 'flow' (Scope Groups) | 'files'
@@ -1641,7 +1672,8 @@ button, input, textarea, select {
     'arrow-up': 'M8 13V3M4 7l4-4 4 4',
     'arrow-down': 'M8 3v10M4 9l4 4 4-4',
     'check': 'M3.2 8.4L6.4 11.6L12.8 4.8',
-    'alert': 'M8 3L14 13H2L8 3ZM8 6.8v2.6M8 11.2h.01'
+    'alert': 'M8 3L14 13H2L8 3ZM8 6.8v2.6M8 11.2h.01',
+    'panel-right': 'M2.5 3.5h11v9h-11zM10 3.5v9'
   };
 
   function uiIcon(name, cls = 'ic-sm') {
@@ -2319,6 +2351,12 @@ button, input, textarea, select {
     const isVerified = Boolean(DATA.verified);
     const chainShort = DATA.chain_id ? shortHash(DATA.chain_id, 14) : `head #${DATA.head_seq || 0}`;
     const trustItems = el('div', { cls: 'dos-trust-items' }, [
+      el('div', { cls: 'dos-chain-status' }, [
+        el('span', {
+          cls: 'dos-verify-tag ic-inline' + (isVerified ? '' : ' unverified')
+        }, [uiIcon(isVerified ? 'check' : 'alert'), isVerified ? 'Verified' : 'Unverified']),
+        el('span', { cls: 'dos-chain-id', text: chainShort })
+      ]),
       cntHuman > 0 ? el('span', { cls: 'dos-trust-item' }, [
         el('span', { cls: 'tree-dot anchor' }),
         el('span', { cls: 'dos-trust-num', text: String(cntHuman) }),
@@ -2333,23 +2371,17 @@ button, input, textarea, select {
         el('span', { cls: 'tree-dot open' }),
         el('span', { cls: 'dos-trust-num', text: String(cntAgent) }),
         el('span', { text: 'Agent' })
-      ]) : null,
+      ]) : null
+    ]);
+
+    host.appendChild(el('div', { cls: 'dos-header-bar' }, [
+      trustItems,
       cntLogs > 0 ? el('button', {
         cls: 'dos-logs-toggle',
         type: 'button',
         text: HIDE_LOGS ? `Show ${cntLogs} log${cntLogs > 1 ? 's' : ''}` : 'Hide logs',
         on: { click: () => { HIDE_LOGS = !HIDE_LOGS; renderAll(); } }
       }) : null
-    ]);
-
-    host.appendChild(el('div', { cls: 'dos-header-bar' }, [
-      el('div', { cls: 'dos-chain-status' }, [
-        el('span', {
-          cls: 'dos-verify-tag ic-inline' + (isVerified ? '' : ' unverified')
-        }, [uiIcon(isVerified ? 'check' : 'alert'), isVerified ? 'Verified' : 'Unverified']),
-        el('span', { cls: 'dos-chain-id', text: chainShort })
-      ]),
-      trustItems
     ]));
 
     function renderScope(sc, depth) {
@@ -2386,97 +2418,127 @@ button, input, textarea, select {
         ? 'Human Approval Gate'
         : shortScopeTitle(sc.submit, sc.submit ? nodeTitle(sc.submit) : `Scope ${shortHash(sc.scopeHash, 8)}`);
 
+      const isCollapsed = COLLAPSED_DOS_SCOPES.has(sc.scopeHash);
+      const visibleRegs = sc.regs.filter(r => !HIDE_LOGS || !isLogNode(r));
+      const summaryParts = [];
+      if (visibleRegs.length) summaryParts.push(`${visibleRegs.length} file${visibleRegs.length > 1 ? 's' : ''}`);
+      if (sc.children.length) summaryParts.push(`${sc.children.length} scope${sc.children.length > 1 ? 's' : ''}`);
+
       const scopeEl = el('section', {
-        cls: 'dos-scope' + (depth > 0 ? ' nested' : '') + (isPendingGate ? ' pending' : ''),
+        cls: 'dos-scope' + (depth > 0 ? ' nested' : '') + (isPendingGate ? ' pending' : '') + (isCollapsed ? ' collapsed' : ''),
         attrs: isPendingGate ? { id: 'dosPendingGate' } : {}
       });
 
-      scopeEl.appendChild(el('button', {
-        cls: 'dos-scope-hdr',
-        type: 'button',
-        title: 'Inspect scope provenance and metadata',
-        on: { click: () => { if (anchor) { WB_EVIDENCE_SEQ = null; selectNode(anchor.seq, true); } } }
-      }, [
-        el('span', { cls: 'dos-scope-left' }, [
-          el('span', { cls: `tree-dot ${status.dot}` }),
-          el('span', { cls: 'dos-scope-title', text: titleText })
+      scopeEl.appendChild(el('div', { cls: 'dos-scope-hdr-row' }, [
+        el('button', {
+          cls: 'dos-scope-hdr',
+          type: 'button',
+          title: isCollapsed ? 'Expand scope' : 'Collapse scope',
+          attrs: { 'aria-expanded': String(!isCollapsed) },
+          on: {
+            click: () => {
+              if (COLLAPSED_DOS_SCOPES.has(sc.scopeHash)) COLLAPSED_DOS_SCOPES.delete(sc.scopeHash);
+              else COLLAPSED_DOS_SCOPES.add(sc.scopeHash);
+              renderDossier();
+            }
+          }
+        }, [
+          el('span', { cls: 'dos-scope-left' }, [
+            el('span', { cls: 'dos-scope-chev ic-inline' }, [uiIcon(isCollapsed ? 'chev-right' : 'chev-down')]),
+            el('span', { cls: `tree-dot ${status.dot}` }),
+            el('span', { cls: 'dos-scope-title', text: titleText }),
+            isCollapsed && summaryParts.length ? el('span', { cls: 'dos-scope-count', text: `(${summaryParts.join(', ')})` }) : null
+          ]),
+          el('span', { cls: 'dos-scope-right' }, [
+            el('span', { cls: trustCls, text: trustTxt })
+          ])
         ]),
-        el('span', { cls: 'dos-scope-right' }, [
-          el('span', { cls: trustCls, text: trustTxt }),
-          el('span', { cls: 'dos-scope-chev' }, [uiIcon('chev-right')])
-        ])
+        anchor ? el('button', {
+          cls: 'dos-scope-inspect',
+          type: 'button',
+          title: 'Inspect scope provenance and metadata',
+          attrs: { 'aria-label': `Inspect ${titleText}` },
+          on: {
+            click: (ev) => {
+              ev.stopPropagation();
+              WB_EVIDENCE_SEQ = null;
+              selectNode(anchor.seq, true);
+            }
+          }
+        }, [uiIcon('panel-right')]) : null
       ]));
 
-      if (Array.isArray(meta.argv) && meta.argv.length) {
-        scopeEl.appendChild(el('div', { cls: 'dos-scope-cmd', text: meta.argv.join(' ') }));
-      }
+      if (!isCollapsed) {
+        if (Array.isArray(meta.argv) && meta.argv.length) {
+          scopeEl.appendChild(el('div', { cls: 'dos-scope-cmd', text: meta.argv.join(' ') }));
+        }
 
-      // Registered artifacts (honoring HIDE_LOGS, consistent origin · size metadata)
-      const visibleRegs = sc.regs.filter(r => !HIDE_LOGS || !isLogNode(r));
-      if (visibleRegs.length) {
-        const filesWrap = el('div', { cls: 'dos-files' });
-        for (const r of visibleRegs) {
-          const item = nodeItem(r);
-          const rk = roleKey(r.writer_role);
-          const isOpen = OPEN_FILES.has(r.seq);
-          const logRow = isLogNode(r);
-          const originLbl = `${idRes.displayName(r)} · ${formatBytes(item ? item.size : undefined)}`;
-          const metaCls = 'dos-file-meta' + (rk === 'human' || rk === 'host' ? ' human' : (rk === 'environment' ? ' env' : ''));
+        // Registered artifacts (honoring HIDE_LOGS, consistent origin · size metadata)
+        if (visibleRegs.length) {
+          const filesWrap = el('div', { cls: 'dos-files' });
+          for (const r of visibleRegs) {
+            const item = nodeItem(r);
+            const rk = roleKey(r.writer_role);
+            const isOpen = OPEN_FILES.has(r.seq);
+            const logRow = isLogNode(r);
+            const originLbl = `${idRes.displayName(r)} · ${formatBytes(item ? item.size : undefined)}`;
+            const metaCls = 'dos-file-meta' + (rk === 'human' || rk === 'host' ? ' human' : (rk === 'environment' ? ' env' : ''));
 
-          const row = el('div', {
-            cls: 'dos-file-row' + (logRow ? ' log-muted' : ''),
-            attrs: { id: `dosFile_${r.seq}` }
-          }, [
-            el('button', {
-              cls: 'dos-file-btn',
-              type: 'button',
-              on: {
-                click: () => {
-                  if (OPEN_FILES.has(r.seq)) OPEN_FILES.delete(r.seq);
-                  else OPEN_FILES.add(r.seq);
-                  renderDossier();
-                },
-                dblclick: (ev) => {
-                  ev.stopPropagation();
-                  WB_EVIDENCE_SEQ = null;
-                  selectNode(r.seq, true);
-                }
-              }
+            const row = el('div', {
+              cls: 'dos-file-row' + (logRow ? ' log-muted' : ''),
+              attrs: { id: `dosFile_${r.seq}` }
             }, [
-              el('span', { cls: 'dos-file-name ic-inline' }, [uiIcon(isOpen ? 'chev-down' : 'chev-right'), nodeTitle(r)]),
-              el('span', { cls: metaCls, text: originLbl })
-            ])
-          ]);
-
-          if (isOpen) {
-            const evBox = renderEvidenceBox(r, () => renderDossier());
-            const inlineWrap = el('div', { cls: 'dos-inline-ev' }, [
-              evBox || el('div', { cls: 'dos-scope-trust', text: 'External or metadata-only artifact.' }),
-              el('div', { cls: 'dos-inline-ev-bar' }, [
-                el('span', { cls: 'mono', text: `#${r.seq} · ${shortHash(r.item_hash || r.hash, 12)}` }),
-                el('button', {
-                  cls: 'btn sm ic-inline',
-                  type: 'button',
-                  on: { click: () => { WB_EVIDENCE_SEQ = null; selectNode(r.seq, true); } }
-                }, ['Inspect & Lineage', uiIcon('arrow-right')])
+              el('button', {
+                cls: 'dos-file-btn',
+                type: 'button',
+                on: {
+                  click: () => {
+                    if (OPEN_FILES.has(r.seq)) OPEN_FILES.delete(r.seq);
+                    else OPEN_FILES.add(r.seq);
+                    renderDossier();
+                  },
+                  dblclick: (ev) => {
+                    ev.stopPropagation();
+                    WB_EVIDENCE_SEQ = null;
+                    selectNode(r.seq, true);
+                  }
+                }
+              }, [
+                el('span', { cls: 'dos-file-name ic-inline' }, [uiIcon(isOpen ? 'chev-down' : 'chev-right'), nodeTitle(r)]),
+                el('span', { cls: metaCls, text: originLbl })
               ])
             ]);
-            row.appendChild(inlineWrap);
+
+            if (isOpen) {
+              const evBox = renderEvidenceBox(r, () => renderDossier());
+              const inlineWrap = el('div', { cls: 'dos-inline-ev' }, [
+                evBox || el('div', { cls: 'dos-scope-trust', text: 'External or metadata-only artifact.' }),
+                el('div', { cls: 'dos-inline-ev-bar' }, [
+                  el('span', { cls: 'mono', text: `#${r.seq} · ${shortHash(r.item_hash || r.hash, 12)}` }),
+                  el('button', {
+                    cls: 'btn sm ic-inline',
+                    type: 'button',
+                    on: { click: () => { WB_EVIDENCE_SEQ = null; selectNode(r.seq, true); } }
+                  }, ['Inspect & Lineage', uiIcon('arrow-right')])
+                ])
+              ]);
+              row.appendChild(inlineWrap);
+            }
+            filesWrap.appendChild(row);
           }
-          filesWrap.appendChild(row);
+          scopeEl.appendChild(filesWrap);
         }
-        scopeEl.appendChild(filesWrap);
-      }
 
-      // Inline Gate Approval with full Cryptographic Signing Boundary
-      if (isPendingGate) {
-        scopeEl.appendChild(renderGatePanel(gate, sc.submit, bySeq, byHash, idRes, () => renderDossier()));
-      }
+        // Inline Gate Approval with full Cryptographic Signing Boundary
+        if (isPendingGate) {
+          scopeEl.appendChild(renderGatePanel(gate, sc.submit, bySeq, byHash, idRes, () => renderDossier()));
+        }
 
-      if (sc.children.length) {
-        const kids = el('div', { cls: 'dos-children' });
-        for (const ch of sc.children) kids.appendChild(renderScope(ch, depth + 1));
-        scopeEl.appendChild(kids);
+        if (sc.children.length) {
+          const kids = el('div', { cls: 'dos-children' });
+          for (const ch of sc.children) kids.appendChild(renderScope(ch, depth + 1));
+          scopeEl.appendChild(kids);
+        }
       }
 
       return scopeEl;

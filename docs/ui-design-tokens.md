@@ -56,4 +56,4 @@ All CSS rules outside `:root` in `assets/ui.html` MUST reference tokens only: **
 - **Lineage Cards**: Single-click selects and opens Inspector; `Shift + Click` assigns A/B Diff slots; double-click centers and focuses (`focusNodeInDag`) or expands a collapsed scope card.
 - **Lineage Scope Groups**: Single-click on header selects the scope in Inspector; double-click collapses/expands the group.
 - **Lineage Blank Canvas**: Drag > 4px pans without triggering clicks; single-click clears selection & highlights; double-click resets zoom (`fitDagZoom`).
-- **Dossier**: Single-click on a file row toggles inline evidence preview; double-click opens the node in Inspector & Lineage.
+- **Dossier**: Single-click on a scope header collapses/expands the scope (left `chev-down` / `chev-right` caret, showing a collapsed item-count summary); clicking the right-side `panel-right` icon opens the scope in Inspector without toggling collapse. Single-click on a file row toggles inline evidence preview; double-click opens the node in Inspector & Lineage.
