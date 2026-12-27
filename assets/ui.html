@@ -230,7 +230,7 @@ button, input, textarea, select {
   color: var(--nav-ink);
   font-weight: 600;
 }
-.chain-pill {
+.chain-pill, .gate-pill {
   display: inline-flex;
   align-items: center;
   gap: var(--gap-2);
@@ -240,10 +240,17 @@ button, input, textarea, select {
   border: 1px solid var(--nav-border);
   font-size: var(--text-xs);
   color: var(--nav-ink-muted);
-  max-width: 240px;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  cursor: pointer;
   white-space: nowrap;
+  transition: background 0.12s, color 0.12s, border-color 0.12s;
+}
+.chain-pill { max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
+.chain-pill:hover, .gate-pill:hover { color: var(--nav-ink); border-color: var(--ink-muted); }
+.gate-pill.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--nav-ink);
+  font-weight: 600;
 }
 .live-dot {
   width: 7px;
@@ -283,14 +290,13 @@ button, input, textarea, select {
   gap: var(--gap-3);
   z-index: 20;
 }
-.subbar-left, .subbar-center, .subbar-right {
+.subbar-left, .subbar-right {
   display: flex;
   align-items: center;
   gap: var(--gap-2);
   min-width: 0;
 }
-.subbar-left { width: calc(var(--sidebar-w) - 12px); flex: 0 0 auto; }
-.subbar-center { flex: 1 1 auto; }
+.subbar-left { width: calc(var(--sidebar-w) - 12px); flex: 0 1 260px; }
 .subbar-right { flex: 0 0 auto; }
 
 .search-input {
@@ -391,20 +397,7 @@ button, input, textarea, select {
   box-shadow: var(--shadow-xs);
 }
 
-.ab-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--gap-1);
-  height: 28px;
-  padding: 0 8px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--accent-border);
-  background: var(--accent-soft);
-  color: var(--accent);
-  font-size: var(--text-xs);
-  font-family: var(--font-mono);
-  cursor: pointer;
-}
+
 
 /* ── Main Workspace ────────────────────────────────────────────────────── */
 .workspace {
@@ -707,20 +700,7 @@ button, input, textarea, select {
   background: var(--border);
   margin: 2px 0;
 }
-.zoom-slider-wrap {
-  height: 92px;
-  width: 28px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-.zoom-slider {
-  width: 84px;
-  height: 4px;
-  transform: rotate(-90deg);
-  accent-color: var(--accent);
-  cursor: pointer;
-}
+
 
 /* ── Assets Table View (Screenshot 5 Style) ────────────────────────────── */
 .assets-view {
@@ -1054,20 +1034,8 @@ button, input, textarea, select {
 
 /* Responsive */
 @media (max-width: 960px) {
-  .subbar {
-    height: auto;
-    flex: 0 0 auto;
-    flex-wrap: wrap;
-    padding: 8px 10px;
-    gap: var(--gap-2);
-  }
-  .subbar-left { width: 100%; flex: 1 1 100%; }
-  .subbar-center {
-    flex: 1 1 auto;
-    overflow-x: auto;
-    scrollbar-width: none;
-  }
-  .subbar-center::-webkit-scrollbar { display: none; }
+  .subbar { padding: 0 10px; gap: var(--gap-2); }
+  .subbar-left { width: auto; flex: 1 1 auto; }
   .subbar-right { flex: 0 0 auto; }
   .sidebar {
     position: absolute;
@@ -1099,8 +1067,7 @@ button, input, textarea, select {
   .nav-tab { padding: 5px 8px; font-size: var(--text-xs); }
   .chain-pill { padding: 6px; max-width: none; }
   #chainIdBadge { display: none; }
-  .btn-lbl-sm-hide { display: none; }
-  .zoom-slider-wrap { display: none; }
+
 }
 </style>
 </head>
@@ -1116,17 +1083,17 @@ button, input, textarea, select {
       <nav class="nav-tabs" aria-label="Primary Views">
         <button id="navLineage" class="nav-tab active" type="button">Lineage</button>
         <button id="navAssets" class="nav-tab" type="button">Assets</button>
-        <button id="navGates" class="nav-tab" type="button">
-          <span>Gates</span>
-          <span id="navGatesCount" class="nav-count hidden">0</span>
-        </button>
       </nav>
     </div>
     <div class="topnav-right">
-      <div id="chainPill" class="chain-pill">
+      <button id="btnGatesFilter" class="gate-pill" type="button" title="Filter to human approval gates" aria-pressed="false">
+        <span>Gates</span>
+        <span id="navGatesCount" class="nav-count hidden">0</span>
+      </button>
+      <button id="chainPill" class="chain-pill" type="button" title="Click to refresh graph">
         <span id="liveDot" class="live-dot"></span>
         <span id="chainIdBadge" class="mono">loading…</span>
-      </div>
+      </button>
     </div>
   </header>
 
@@ -1142,22 +1109,15 @@ button, input, textarea, select {
   <!-- Sub-Header Toolbar -->
   <div class="subbar">
     <div class="subbar-left">
+      <button id="btnToggleSidebar" class="btn icon-only" type="button" title="Toggle tree sidebar" aria-label="Toggle tree sidebar"><svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="2" y="2.5" width="12" height="11" rx="2"/><line x1="6" y1="2.5" x2="6" y2="13.5"/></svg></button>
       <input id="treeSearch" class="search-input" type="search" placeholder="Jump to…" aria-label="Jump to asset or record" />
-      <button id="btnToggleSidebar" class="btn icon-only" type="button" title="Toggle sidebar" aria-label="Toggle sidebar"><svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="2" y="2.5" width="12" height="11" rx="2"/><line x1="6" y1="2.5" x2="6" y2="13.5"/></svg></button>
     </div>
-    <div class="subbar-center">
+    <div class="subbar-right">
       <div id="modeSeg" class="seg" role="group" aria-label="Graph Mode">
         <button id="btnGraphFlow" class="seg-btn active" type="button">Groups</button>
         <button id="btnGraphFiles" class="seg-btn" type="button">Files</button>
       </div>
-      <button id="btnExpandAll" class="btn" type="button" title="Expand or collapse all scope groups">Collapse all</button>
-      <button id="btnHideLogs" class="btn" type="button" aria-pressed="false">Hide logs</button>
-      <button id="btnResetFilters" class="btn hidden" type="button">Clear</button>
-    </div>
-    <div class="subbar-right">
-      <button id="btnDiffPill" class="ab-pill hidden" type="button" title="Open side-by-side Diff"></button>
-      <button id="btnReload" class="btn" type="button" title="Refresh graph" aria-label="Refresh graph"><svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M13.5 8a5.5 5.5 0 1 1-1.4-3.7"/><polyline points="13.5 2.5 13.5 5.5 10.5 5.5"/></svg><span class="btn-lbl-sm-hide">Refresh</span></button>
-      <button id="btnToggleInspector" class="btn icon-only" type="button" title="Toggle inspector" aria-label="Toggle inspector"><svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="2" y="2.5" width="12" height="11" rx="2"/><line x1="10" y1="2.5" x2="10" y2="13.5"/></svg></button>
+      <button id="btnHideLogs" class="btn" type="button" aria-pressed="false">Logs</button>
     </div>
   </div>
 
@@ -1176,9 +1136,6 @@ button, input, textarea, select {
       <!-- Bottom-Right Vertical Zoom Rail -->
       <div class="zoom-rail" aria-label="Canvas Controls">
         <button id="dagZoomIn" class="rail-btn" type="button" title="Zoom in (+)">+</button>
-        <div class="zoom-slider-wrap">
-          <input id="dagZoomSlider" class="zoom-slider" type="range" min="25" max="220" value="100" aria-label="Zoom level" />
-        </div>
         <button id="dagZoomOut" class="rail-btn" type="button" title="Zoom out (-)">−</button>
         <div class="rail-sep"></div>
         <button id="dagFit" class="rail-btn" type="button" title="Fit to view (0)" aria-label="Fit to view"><svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M2.5 5.5V3a.5.5 0 0 1 .5-.5h2.5M10.5 2.5H13a.5.5 0 0 1 .5.5v2.5M13.5 10.5V13a.5.5 0 0 1-.5.5h-2.5M5.5 13.5H3a.5.5 0 0 1-.5-.5v-2.5"/></svg></button>
@@ -1275,6 +1232,7 @@ button, input, textarea, select {
   let GRAPH_MODE = 'flow';          // 'flow' (Scope Groups) | 'files'
   let FILTER_GATES_ONLY = false;
   let HIDE_LOGS = false;
+  let SIDEBAR_OPEN = window.innerWidth > 960;
   let SEARCH_Q = '';
   let SELECTED_SEQ = null;
   let HOVER_SEQ = null;
@@ -1545,30 +1503,24 @@ button, input, textarea, select {
       gc.classList.add('hidden');
     }
 
-    $('navLineage').classList.toggle('active', PRIMARY_VIEW === 'lineage' && !FILTER_GATES_ONLY);
-    $('navAssets').classList.toggle('active', PRIMARY_VIEW === 'assets' && !FILTER_GATES_ONLY);
-    $('navGates').classList.toggle('active', FILTER_GATES_ONLY);
+    $('navLineage').classList.toggle('active', PRIMARY_VIEW === 'lineage');
+    $('navAssets').classList.toggle('active', PRIMARY_VIEW === 'assets');
+    $('btnGatesFilter').classList.toggle('active', FILTER_GATES_ONLY);
+    $('btnGatesFilter').setAttribute('aria-pressed', String(FILTER_GATES_ONLY));
 
+    const inLineage = PRIMARY_VIEW === 'lineage';
     $('btnGraphFlow').classList.toggle('active', GRAPH_MODE === 'flow');
     $('btnGraphFiles').classList.toggle('active', GRAPH_MODE === 'files');
-    $('modeSeg').classList.toggle('hidden', PRIMARY_VIEW !== 'lineage');
-    $('btnExpandAll').classList.toggle('hidden', PRIMARY_VIEW !== 'lineage' || GRAPH_MODE !== 'flow');
-    $('btnHideLogs').classList.toggle('active', HIDE_LOGS);
-    $('btnHideLogs').setAttribute('aria-pressed', String(HIDE_LOGS));
+    $('modeSeg').classList.toggle('hidden', !inLineage);
+    $('btnToggleSidebar').classList.toggle('hidden', !inLineage);
+    $('sidebar').classList.toggle('collapsed', !inLineage || !SIDEBAR_OPEN);
 
-    const hasFilter = FILTER_GATES_ONLY || HIDE_LOGS || !!SEARCH_Q.trim();
-    $('btnResetFilters').classList.toggle('hidden', !hasFilter);
+    $('btnHideLogs').classList.toggle('active', !HIDE_LOGS);
+    $('btnHideLogs').setAttribute('aria-pressed', String(!HIDE_LOGS));
+    $('btnHideLogs').title = HIDE_LOGS ? 'Show log records' : 'Hide log records';
 
-    const diffPill = $('btnDiffPill');
-    if (DIFF_A !== null || DIFF_B !== null) {
-      diffPill.textContent = `Diff: A ${DIFF_A !== null ? '#' + DIFF_A : '—'} · B ${DIFF_B !== null ? '#' + DIFF_B : '—'}`;
-      diffPill.classList.remove('hidden');
-    } else {
-      diffPill.classList.add('hidden');
-    }
-
-    $('lineageView').classList.toggle('hidden', PRIMARY_VIEW !== 'lineage');
-    $('assetsView').classList.toggle('hidden', PRIMARY_VIEW !== 'assets');
+    $('lineageView').classList.toggle('hidden', !inLineage);
+    $('assetsView').classList.toggle('hidden', inLineage);
   }
 
   // ── Filtering & Causal Highlights ───────────────────────────────────────
@@ -2000,8 +1952,7 @@ button, input, textarea, select {
   function applyDagCamera() {
     const root = $('dagCameraRoot');
     if (root) root.setAttribute('transform', `translate(${DAG_TX.toFixed(1)} ${DAG_TY.toFixed(1)}) scale(${DAG_SCALE.toFixed(3)})`);
-    const sl = $('dagZoomSlider');
-    if (sl) sl.value = String(Math.round(DAG_SCALE * 100));
+
   }
 
   function fitDagZoom() {
@@ -2033,9 +1984,7 @@ button, input, textarea, select {
       return;
     }
 
-    // Update Expand/Collapse all button label
-    const allCollapsed = groups.length === 0 && COLLAPSED_GROUPS.size > 0;
-    $('btnExpandAll').textContent = allCollapsed ? 'Expand all' : 'Collapse all';
+
 
     const orient = resolveDagOrientation();
     const orientChanged = orient !== DAG_EFFECTIVE_ORIENT;
@@ -2719,7 +2668,7 @@ button, input, textarea, select {
   // ── Selection & Master Render ───────────────────────────────────────────
   function selectNode(seq, openInspector = true) {
     SELECTED_SEQ = seq;
-    if (window.innerWidth <= 960) $('sidebar').classList.add('collapsed');
+    if (window.innerWidth <= 960) SIDEBAR_OPEN = false;
     if (openInspector || $('inspector').classList.contains('collapsed')) {
       $('inspector').classList.remove('collapsed');
     }
@@ -2747,29 +2696,25 @@ button, input, textarea, select {
   function bindEvents() {
     $('navLineage').addEventListener('click', () => {
       PRIMARY_VIEW = 'lineage';
-      FILTER_GATES_ONLY = false;
       renderAll();
     });
     $('navAssets').addEventListener('click', () => {
       PRIMARY_VIEW = 'assets';
-      FILTER_GATES_ONLY = false;
       renderAll();
     });
-    $('navGates').addEventListener('click', () => {
+    $('btnGatesFilter').addEventListener('click', () => {
       FILTER_GATES_ONLY = !FILTER_GATES_ONLY;
       renderAll();
     });
+    $('chainPill').addEventListener('click', () => refresh());
 
     $('treeSearch').addEventListener('input', (ev) => {
       SEARCH_Q = ev.target.value || '';
       renderAll();
     });
     $('btnToggleSidebar').addEventListener('click', () => {
-      $('sidebar').classList.toggle('collapsed');
-      if (PRIMARY_VIEW === 'lineage') fitDagZoom();
-    });
-    $('btnToggleInspector').addEventListener('click', () => {
-      $('inspector').classList.toggle('collapsed');
+      SIDEBAR_OPEN = !SIDEBAR_OPEN;
+      updateChrome();
       if (PRIMARY_VIEW === 'lineage') fitDagZoom();
     });
     $('btnCloseInspector').addEventListener('click', () => {
@@ -2786,37 +2731,10 @@ button, input, textarea, select {
       DAG_CAM_READY = false;
       renderAll();
     });
-    $('btnExpandAll').addEventListener('click', () => {
-      if (!DATA) return;
-      const allExecScopes = new Set(
-        (DATA.nodes || [])
-          .filter(n => n.op === 'register' && roleKey(n.writer_role) === 'environment' && n.scope)
-          .map(n => n.scope)
-      );
-      if (COLLAPSED_GROUPS.size >= allExecScopes.size && allExecScopes.size > 0) {
-        COLLAPSED_GROUPS.clear();
-      } else {
-        for (const s of allExecScopes) COLLAPSED_GROUPS.add(s);
-      }
-      renderDag();
-    });
     $('btnHideLogs').addEventListener('click', () => {
       HIDE_LOGS = !HIDE_LOGS;
       renderAll();
     });
-    $('btnResetFilters').addEventListener('click', () => {
-      FILTER_GATES_ONLY = false;
-      HIDE_LOGS = false;
-      SEARCH_Q = '';
-      $('treeSearch').value = '';
-      renderAll();
-    });
-    $('btnDiffPill').addEventListener('click', () => {
-      INSP_TAB = 'diff';
-      $('inspector').classList.remove('collapsed');
-      renderInspector();
-    });
-    $('btnReload').addEventListener('click', () => refresh());
 
     // Inspector Tabs & Diff Controls
     $('tabOverview').addEventListener('click', () => { INSP_TAB = 'overview'; renderInspector(); });
@@ -2843,7 +2761,6 @@ button, input, textarea, select {
     };
     $('dagZoomIn').addEventListener('click', () => zoomAroundCenter(DAG_SCALE * 1.18));
     $('dagZoomOut').addEventListener('click', () => zoomAroundCenter(DAG_SCALE / 1.18));
-    $('dagZoomSlider').addEventListener('input', (ev) => zoomAroundCenter(Number(ev.target.value) / 100));
     $('dagFit').addEventListener('click', () => fitDagZoom());
     $('dagOrient').addEventListener('click', () => {
       DAG_ORIENT_MODE = DAG_EFFECTIVE_ORIENT === 'lr' ? 'tb' : 'lr';
@@ -2937,7 +2854,6 @@ button, input, textarea, select {
   }
 
   // ── Bootstrap & Live SSE ────────────────────────────────────────────────
-  if (window.innerWidth <= 960) $('sidebar').classList.add('collapsed');
   bindEvents();
   refresh();
 
