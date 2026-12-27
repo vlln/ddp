@@ -2685,6 +2685,7 @@ button, input, textarea, select {
   // ── DAG Layout & Dagster+ SVG Renderer ──────────────────────────────────
   function resolveDagOrientation() {
     if (DAG_ORIENT_MODE === 'lr' || DAG_ORIENT_MODE === 'tb') return DAG_ORIENT_MODE;
+    if (GRAPH_MODE === 'flow') return 'lr';
     const wrap = $('dagWrap');
     const w = wrap ? wrap.clientWidth : window.innerWidth;
     const h = wrap ? wrap.clientHeight : window.innerHeight;
