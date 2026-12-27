@@ -571,7 +571,7 @@ pub fn build_linux_landlock_allowlists(
         Path::new("/dev"),
     ]);
     let policy = collect_ddp_read_policy(project_root);
-    for p in policy.files.into_iter().chain(policy.dirs.into_iter()) {
+    for p in policy.files.into_iter().chain(policy.dirs) {
         if let Some(cs) = to_c(&p) {
             ro.push(cs);
         }

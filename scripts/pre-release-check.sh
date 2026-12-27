@@ -252,6 +252,7 @@ echo "Syncing clean source snapshot from $SRC to $DEST ..."
 cd "$DEST"
 export PATH="$HOME/.cargo/bin:$PATH"
 python3 scripts/release-check.py --release
+cargo clippy --offline --all-targets --locked -- -D warnings
 cargo test --offline --locked
 
 case "$(uname -m)" in
