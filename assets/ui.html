@@ -119,6 +119,7 @@
   --radius-pill: 999px;
 
   /* Spacing & Layout */
+  --gap-0: 2px;
   --gap-1: 4px;
   --gap-2: 8px;
   --gap-3: 12px;
@@ -127,6 +128,17 @@
   --subbar-h: 46px;
   --sidebar-w: 256px;
   --inspector-w: 392px;
+  --wf-label-w: 248px;
+  --wf-bar-ok-bg: #e3f4eb;
+  --wf-bar-ok-border: #8bc9aa;
+  --wf-bar-warn-bg: #fdf2dc;
+  --wf-bar-warn-border: #e0a952;
+  --wf-bar-err-bg: #fce6e6;
+  --wf-bar-err-border: #df8c8c;
+  --wf-bar-open-bg: #eef1f7;
+  --wf-bar-open-border: #b8c2d6;
+  --wf-gridline: rgba(15, 23, 42, 0.06);
+  --ev-fade: linear-gradient(to bottom, rgba(248, 249, 251, 0), #f8f9fb 85%);
 }
 
 *, *::before, *::after { box-sizing: border-box; }
@@ -706,64 +718,229 @@ button, input, textarea, select {
 }
 
 
-/* ── Assets Table View (Screenshot 5 Style) ────────────────────────────── */
-.assets-view {
+/* ── Timeline Overview & Causal Span Waterfall ───────────────────────────── */
+.timeline-view {
   flex: 1 1 auto;
   min-width: 0;
-  background: var(--surface);
-  overflow-y: auto;
-}
-.assets-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: var(--text-sm);
-}
-.assets-table th {
-  position: sticky;
-  top: 0;
   background: var(--surface-subtle);
-  border-bottom: 1px solid var(--border);
-  text-align: left;
-  padding: 9px 14px;
-  font-size: var(--text-xs);
-  font-weight: 600;
-  color: var(--ink-muted);
-  z-index: 5;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
 }
-.assets-table td {
-  border-bottom: 1px solid var(--border);
-  padding: 10px 14px;
-  vertical-align: middle;
+.tl-inner {
+  width: 100%;
+  max-width: 1320px;
+  margin: 0 auto;
+  padding: var(--gap-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-3);
 }
-.assets-table tr.asset-row { cursor: pointer; transition: background 0.1s; }
-.assets-table tr.asset-row:hover { background: var(--surface-hover); }
-.assets-table tr.asset-row.selected { background: var(--accent-soft); }
-.tbl-name {
-  font-weight: 550;
-  color: var(--ink);
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
+
+/* Top Situation Strip + Causal Tick Strip */
+.tl-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
   overflow: hidden;
-  word-break: break-word;
 }
-.tbl-status {
+.tl-card-hdr {
+  padding: 10px var(--gap-4);
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--gap-3);
+  flex-wrap: wrap;
+}
+.tl-card-title {
+  font-size: var(--text-xs);
+  font-weight: 650;
+  color: var(--ink);
+  letter-spacing: 0.01em;
   display: inline-flex;
   align-items: center;
   gap: var(--gap-2);
-  font-size: var(--text-xs);
-  font-weight: 500;
-  color: var(--ink-secondary);
-  white-space: nowrap;
 }
-.tbl-status.ok { color: var(--ok-ink); }
-.tbl-status.warn { color: var(--warn-ink); }
-.tbl-status.err { color: var(--err-ink); }
-.tbl-id {
+.tl-counters {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--gap-3);
+  flex-wrap: wrap;
+  font-size: var(--text-xs);
+  color: var(--ink-secondary);
+}
+.tl-counter {
   display: inline-flex;
   align-items: center;
   gap: var(--gap-1);
-  padding: 2px 7px;
+  font-weight: 500;
+}
+.tl-counter-val {
+  font-family: var(--font-mono);
+  font-weight: 650;
+  color: var(--ink);
+}
+
+.tick-strip-wrap {
+  padding: var(--gap-3) var(--gap-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-2);
+}
+.tick-strip {
+  display: flex;
+  align-items: stretch;
+  gap: var(--gap-0);
+  height: 26px;
+  padding: 3px;
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xs);
+}
+.tick-cell {
+  flex: 1 1 0;
+  min-width: 6px;
+  border: none;
+  border-radius: var(--radius-xs);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  cursor: pointer;
+  padding: 0;
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.1s, border-color 0.1s, background 0.1s;
+}
+.tick-cell:hover {
+  border-color: var(--ink-muted);
+  background: var(--surface-hover);
+}
+.tick-cell.selected {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+.tick-bar {
+  width: 3px;
+  height: 12px;
+  border-radius: var(--radius-pill);
+  background: var(--ink-faint);
+}
+.tick-cell.ok .tick-bar { background: var(--ok-dot); }
+.tick-cell.warn .tick-bar { background: var(--warn-dot); width: 4px; height: 15px; }
+.tick-cell.err .tick-bar { background: var(--err-dot); width: 4px; height: 15px; }
+.tick-cell.open .tick-bar { background: var(--accent); }
+.tick-axis {
+  display: flex;
+  justify-content: space-between;
+  font-family: var(--font-mono);
+  font-size: var(--text-2xs);
+  color: var(--ink-faint);
+}
+
+/* Pending Gate Action Banner inside Timeline */
+.gate-callout {
+  background: var(--warn-bg);
+  border: 1px solid var(--warn-border);
+  border-radius: var(--radius-md);
+  padding: 10px var(--gap-4);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--gap-3);
+  flex-wrap: wrap;
+}
+.gate-callout-main {
+  display: flex;
+  align-items: center;
+  gap: var(--gap-2);
+  min-width: 0;
+  font-size: var(--text-xs);
+  color: var(--warn-ink);
+}
+.gate-callout-title {
+  font-weight: 650;
+  color: var(--ink);
+}
+
+/* Causal Span Waterfall */
+.wf-axis-row {
+  display: flex;
+  align-items: center;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-subtle);
+  font-family: var(--font-mono);
+  font-size: var(--text-2xs);
+  color: var(--ink-faint);
+}
+.wf-axis-label {
+  width: var(--wf-label-w);
+  flex: 0 0 var(--wf-label-w);
+  padding: 6px var(--gap-4);
+  border-right: 1px solid var(--border);
+  font-family: var(--font-sans);
+  font-weight: 600;
+  color: var(--ink-muted);
+}
+.wf-axis-track {
+  flex: 1 1 auto;
+  position: relative;
+  height: 24px;
+  margin: 0 var(--gap-4);
+}
+.wf-axis-tick {
+  position: absolute;
+  top: 5px;
+  transform: translateX(-50%);
+}
+.wf-rows {
+  display: flex;
+  flex-direction: column;
+}
+.wf-row {
+  display: flex;
+  align-items: stretch;
+  border-bottom: 1px solid var(--border);
+  transition: background 0.1s;
+}
+.wf-row:last-child { border-bottom: none; }
+.wf-row:hover { background: var(--surface-hover); }
+.wf-row.selected { background: var(--accent-soft); }
+.wf-row-meta {
+  width: var(--wf-label-w);
+  flex: 0 0 var(--wf-label-w);
+  padding: 10px var(--gap-4);
+  border-right: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-1);
+  cursor: pointer;
+  min-width: 0;
+}
+.wf-row.nested .wf-row-meta {
+  padding-left: 26px;
+}
+.wf-row-title {
+  font-size: var(--text-xs);
+  font-weight: 600;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.wf-row-sub {
+  display: flex;
+  align-items: center;
+  gap: var(--gap-2);
+  font-size: var(--text-2xs);
+  color: var(--ink-muted);
+}
+.wf-id-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
   border-radius: var(--radius-xs);
   background: var(--surface-muted);
   color: var(--ink-secondary);
@@ -772,12 +949,190 @@ button, input, textarea, select {
   font-weight: 500;
   white-space: nowrap;
 }
-.tbl-sub {
-  font-size: var(--text-xs);
-  color: var(--ink-muted);
-  margin-top: 2px;
+.wf-track-cell {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 8px var(--gap-4);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: var(--gap-1);
+  position: relative;
 }
-.tbl-seq-inline { display: none; }
+.wf-track {
+  position: relative;
+  height: 26px;
+  width: 100%;
+  background-image: linear-gradient(to right, var(--wf-gridline) 1px, transparent 1px);
+  background-size: 20% 100%;
+}
+.wf-span-bar {
+  position: absolute;
+  top: 4px;
+  height: 18px;
+  border-radius: var(--radius-xs);
+  background: var(--wf-bar-open-bg);
+  border: 1px solid var(--wf-bar-open-border);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 6px;
+  min-width: 18px;
+  transition: box-shadow 0.12s, border-color 0.12s;
+}
+.wf-span-bar:hover {
+  border-color: var(--ink-secondary);
+}
+.wf-span-bar.selected {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-ring);
+}
+.wf-span-bar.ok {
+  background: var(--wf-bar-ok-bg);
+  border-color: var(--wf-bar-ok-border);
+}
+.wf-span-bar.warn {
+  background: var(--wf-bar-warn-bg);
+  border-color: var(--wf-bar-warn-border);
+  border-style: dashed;
+}
+.wf-span-bar.err {
+  background: var(--wf-bar-err-bg);
+  border-color: var(--wf-bar-err-border);
+}
+.wf-span-end-lbl {
+  font-family: var(--font-mono);
+  font-size: var(--text-2xs);
+  font-weight: 600;
+  color: var(--ink-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.wf-span-bar.ok .wf-span-end-lbl { color: var(--ok-ink); }
+.wf-span-bar.warn .wf-span-end-lbl { color: var(--warn-ink); }
+.wf-span-bar.err .wf-span-end-lbl { color: var(--err-ink); }
+
+.wf-pin {
+  position: absolute;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: 10px;
+  height: 10px;
+  border-radius: var(--radius-pill);
+  border: 2px solid var(--surface);
+  background: var(--ink-secondary);
+  cursor: pointer;
+  padding: 0;
+  z-index: 3;
+  transition: transform 0.1s;
+}
+.wf-pin:hover { transform: translate(-50%, -50%) scale(1.25); }
+.wf-pin.ok { background: var(--ok-dot); }
+.wf-pin.warn { background: var(--warn-dot); }
+.wf-pin.err { background: var(--err-dot); }
+.wf-pin.selected {
+  background: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-ring);
+  transform: translate(-50%, -50%) scale(1.25);
+}
+
+.wf-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--gap-1);
+}
+.wf-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--gap-1);
+  padding: 2px 7px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--ink-secondary);
+  font-family: var(--font-mono);
+  font-size: var(--text-2xs);
+  cursor: pointer;
+  transition: border-color 0.1s, background 0.1s, color 0.1s;
+}
+.wf-chip:hover {
+  border-color: var(--border-strong);
+  background: var(--surface-hover);
+  color: var(--ink);
+}
+.wf-chip.selected {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+/* Inline Contract + Evidence Workbench */
+.wb-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+  border-top: 1px solid var(--border);
+}
+.wb-col {
+  padding: var(--gap-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-3);
+  min-width: 0;
+}
+.wb-col:first-child {
+  border-right: 1px solid var(--border);
+}
+.wb-sec-title {
+  font-size: var(--text-2xs);
+  font-weight: 650;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--ink-muted);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--gap-2);
+}
+.wb-cmd {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: var(--radius-xs);
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  color: var(--ink);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.wb-ev-tabs {
+  display: flex;
+  align-items: center;
+  gap: var(--gap-1);
+  flex-wrap: wrap;
+}
+.ev-preview-wrap {
+  position: relative;
+}
+.ev-preview-wrap.clamped .blob-pre {
+  max-height: 210px;
+  overflow: hidden;
+}
+.ev-fade {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 54px;
+  background: var(--ev-fade);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding-bottom: 8px;
+}
 
 /* ── Right Inspector Drawer (Screenshots 4 & 6 Style) ──────────────────── */
 .inspector {
@@ -1084,10 +1439,23 @@ button, input, textarea, select {
     box-shadow: var(--shadow-md);
   }
 }
+@media (max-width: 820px) {
+  .wb-grid { grid-template-columns: 1fr; }
+  .wb-col:first-child { border-right: none; border-bottom: 1px solid var(--border); }
+}
 @media (max-width: 720px) {
-  .col-seq { display: none; }
-  .tbl-seq-inline { display: inline; }
-  .assets-table th, .assets-table td { padding: 8px 10px; }
+  .tl-inner { padding: var(--gap-2); gap: var(--gap-2); }
+  .wf-axis-row { display: none; }
+  .wf-row { flex-direction: column; }
+  .wf-row-meta {
+    width: auto;
+    flex: 0 0 auto;
+    border-right: none;
+    padding: 10px var(--gap-3) 4px;
+  }
+  .wf-row.nested .wf-row-meta { padding-left: var(--gap-4); }
+  .wf-track-cell { padding: 4px var(--gap-3) 10px; }
+  .wf-track { display: none; }
 }
 @media (max-width: 640px) {
   .topnav { padding: 0 10px; gap: var(--gap-2); }
@@ -1110,8 +1478,8 @@ button, input, textarea, select {
         <span>ddp</span>
       </div>
       <nav class="nav-tabs" aria-label="Primary Views">
-        <button id="navLineage" class="nav-tab active" type="button">Lineage</button>
-        <button id="navAssets" class="nav-tab" type="button">Assets</button>
+        <button id="navTimeline" class="nav-tab active" type="button">Timeline</button>
+        <button id="navLineage" class="nav-tab" type="button">Lineage</button>
       </nav>
     </div>
     <div class="topnav-right">
@@ -1157,8 +1525,13 @@ button, input, textarea, select {
       <div id="treeScroll" class="tree-scroll"></div>
     </aside>
 
-    <!-- Center Lineage Canvas -->
-    <main id="lineageView" class="canvas-area">
+    <!-- Default Primary View: Timeline Overview & Causal Span Waterfall -->
+    <main id="timelineView" class="timeline-view">
+      <div id="timelineInner" class="tl-inner"></div>
+    </main>
+
+    <!-- Secondary View: Lineage Topology Canvas -->
+    <main id="lineageView" class="canvas-area hidden">
       <div id="dagWrap" class="dag-wrap">
         <svg id="dagSvg" class="dag-svg" aria-label="Provenance Lineage Graph"></svg>
       </div>
@@ -1170,21 +1543,6 @@ button, input, textarea, select {
         <button id="dagFit" class="rail-btn" type="button" title="Fit to view (0)" aria-label="Fit to view"><svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M2.5 5.5V3a.5.5 0 0 1 .5-.5h2.5M10.5 2.5H13a.5.5 0 0 1 .5.5v2.5M13.5 10.5V13a.5.5 0 0 1-.5.5h-2.5M5.5 13.5H3a.5.5 0 0 1-.5-.5v-2.5"/></svg></button>
         <button id="dagOrient" class="rail-btn" type="button" title="Toggle Horizontal / Vertical layout" aria-label="Toggle layout orientation"><svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h10M10.5 2.5L13 5l-2.5 2.5M13 11H3M5.5 8.5L3 11l2.5 2.5"/></svg></button>
       </div>
-    </main>
-
-    <!-- Assets Table View -->
-    <main id="assetsView" class="assets-view hidden">
-      <table class="assets-table">
-        <thead>
-          <tr>
-            <th>Asset / Record</th>
-            <th>Identity</th>
-            <th>Status</th>
-            <th class="col-seq">Seq / Hash</th>
-          </tr>
-        </thead>
-        <tbody id="assetsTbody"></tbody>
-      </table>
     </main>
 
     <!-- Right Inspector Drawer -->
@@ -1257,7 +1615,9 @@ button, input, textarea, select {
 
   // ── Application State ───────────────────────────────────────────────────
   let DATA = null;
-  let PRIMARY_VIEW = 'lineage';     // 'lineage' | 'assets'
+  let PRIMARY_VIEW = 'timeline';    // 'timeline' | 'lineage'
+  let EXPANDED_BLOBS = new Set();   // blob hashes expanded past clamp
+  let WB_EVIDENCE_SEQ = null;       // active artifact preview tab inside Timeline workbench
   let GRAPH_MODE = 'flow';          // 'flow' (Scope Groups) | 'files'
   let FILTER_GATES_ONLY = false;
   let HIDE_LOGS = false;
@@ -1532,8 +1892,8 @@ button, input, textarea, select {
       gc.classList.add('hidden');
     }
 
+    $('navTimeline').classList.toggle('active', PRIMARY_VIEW === 'timeline');
     $('navLineage').classList.toggle('active', PRIMARY_VIEW === 'lineage');
-    $('navAssets').classList.toggle('active', PRIMARY_VIEW === 'assets');
     $('btnGatesFilter').classList.toggle('active', FILTER_GATES_ONLY);
     $('btnGatesFilter').setAttribute('aria-pressed', String(FILTER_GATES_ONLY));
 
@@ -1543,13 +1903,14 @@ button, input, textarea, select {
     $('modeSeg').classList.toggle('hidden', !inLineage);
     $('btnToggleSidebar').classList.toggle('hidden', !inLineage);
     $('sidebar').classList.toggle('collapsed', !inLineage || !SIDEBAR_OPEN);
+    if (!inLineage) $('inspector').classList.add('collapsed');
 
     $('btnHideLogs').classList.toggle('active', !HIDE_LOGS);
     $('btnHideLogs').setAttribute('aria-pressed', String(!HIDE_LOGS));
     $('btnHideLogs').title = HIDE_LOGS ? 'Show log records' : 'Hide log records';
 
+    $('timelineView').classList.toggle('hidden', inLineage);
     $('lineageView').classList.toggle('hidden', !inLineage);
-    $('assetsView').classList.toggle('hidden', inLineage);
   }
 
   // ── Filtering & Causal Highlights ───────────────────────────────────────
@@ -1689,46 +2050,574 @@ button, input, textarea, select {
     }
   }
 
-  // ── Assets Table View (Dagster Assets Tab) ──────────────────────────────
-  function renderAssetsTable() {
-    const tbody = $('assetsTbody');
-    tbody.replaceChildren();
-    if (!DATA) return;
-    const nodes = getFilteredNodes();
-    if (!nodes.length) {
-      tbody.appendChild(el('tr', {}, [
-        el('td', { attrs: { colspan: '4' }, cls: 'empty-state', text: 'No matching assets or records.' })
-      ]));
+  // ── Shared Inline Evidence Preview (Dagster Fade + Show More Style) ────
+  function renderEvidenceBox(node, onToggleExpand) {
+    const item = nodeItem(node);
+    const blobHash = node && (node.item_hash || (item && item.hash));
+    if (!blobHash || (item && item.external)) return null;
+    const cached = BLOB_CACHE.get(blobHash);
+    if (!cached) {
+      loadBlobPreview(blobHash);
+      return el('div', { cls: 'blob-box' }, [
+        el('div', { cls: 'empty-state', text: 'Loading artifact preview…' })
+      ]);
+    }
+    const box = el('div', { cls: 'blob-box' });
+    if (cached.status === 'loading') {
+      box.appendChild(el('div', { cls: 'empty-state', text: 'Loading artifact preview…' }));
+    } else if (cached.status === 'error') {
+      box.appendChild(el('div', { cls: 'empty-state', text: `Preview unavailable: ${cached.error}` }));
+    } else if (cached.url) {
+      box.appendChild(el('img', { cls: 'blob-img', attrs: { src: cached.url, alt: nodeTitle(node) } }));
+    } else {
+      const txt = cached.text || '(empty file)';
+      const lineCount = txt.split('\n').length;
+      const needsClamp = lineCount > 10 || txt.length > 480;
+      const expanded = EXPANDED_BLOBS.has(blobHash);
+      const wrap = el('div', { cls: 'ev-preview-wrap' + (needsClamp && !expanded ? ' clamped' : '') }, [
+        el('pre', { cls: 'blob-pre', text: txt })
+      ]);
+      if (needsClamp && !expanded) {
+        wrap.appendChild(el('div', { cls: 'ev-fade' }, [
+          el('button', {
+            cls: 'btn primary sm',
+            type: 'button',
+            text: 'Show more',
+            on: {
+              click: () => {
+                EXPANDED_BLOBS.add(blobHash);
+                if (onToggleExpand) onToggleExpand();
+              }
+            }
+          })
+        ]));
+      }
+      box.appendChild(wrap);
+      if (needsClamp && expanded) {
+        box.appendChild(el('div', { cls: 'blob-foot' }, [
+          el('span', { cls: 'mono', text: `${lineCount} lines` }),
+          el('button', {
+            cls: 'btn sm',
+            type: 'button',
+            text: 'Show less',
+            on: {
+              click: () => {
+                EXPANDED_BLOBS.delete(blobHash);
+                if (onToggleExpand) onToggleExpand();
+              }
+            }
+          })
+        ]));
+      }
+    }
+    box.appendChild(el('div', { cls: 'blob-foot' }, [
+      el('span', { cls: 'mono', text: `${(item && item.mime) || cached.mime || 'blob'} · ${formatBytes(item ? item.size : cached.size)}` }),
+      cached.truncated ? el('span', { text: 'Truncated preview' }) : el('span', { cls: 'mono', text: shortHash(blobHash, 10) })
+    ]));
+    return box;
+  }
+
+  // ── Causal Span Builder (Logical Seq #1 -> #N, Zero Fake Timestamps) ───
+  function buildCausalSpans(allNodes, visibleNodes, gateMap, idRes) {
+    const visibleSet = new Set(visibleNodes.map(n => n.seq));
+    const maxSeq = Math.max(1, ...allNodes.map(n => n.seq));
+    const byScope = new Map(); // scopeHash -> { submit, regs, deliver }
+    const standalone = [];
+
+    for (const n of allNodes) {
+      if (n.op === 'submit') {
+        if (!byScope.has(n.hash)) byScope.set(n.hash, { submit: n, regs: [], deliver: null });
+        else byScope.get(n.hash).submit = n;
+      } else if (n.scope) {
+        if (!byScope.has(n.scope)) byScope.set(n.scope, { submit: null, regs: [], deliver: null });
+        const g = byScope.get(n.scope);
+        if (n.op === 'register') g.regs.push(n);
+        else if (n.op === 'deliver') g.deliver = n;
+      } else {
+        standalone.push(n);
+      }
+    }
+
+    const spans = [];
+    for (const [scopeHash, g] of byScope.entries()) {
+      const members = [];
+      if (g.submit) members.push(g.submit);
+      for (const r of g.regs) members.push(r);
+      if (g.deliver) members.push(g.deliver);
+      const visMembers = members.filter(m => visibleSet.has(m.seq));
+      if (!visMembers.length) continue;
+
+      const startNode = g.submit || g.regs[0] || g.deliver;
+      const startSeq = startNode.seq;
+      const gate = gateMap.get(scopeHash);
+      const isPendingGate = Boolean(gate && gate.status === 'pending');
+      const endSeq = g.deliver
+        ? g.deliver.seq
+        : (isPendingGate ? maxSeq : Math.max(startSeq, ...members.map(m => m.seq)));
+
+      const actorNode = g.deliver || g.regs[0] || g.submit;
+      const status = g.deliver
+        ? nodeStatus(g.deliver, gateMap)
+        : (g.submit ? nodeStatus(g.submit, gateMap) : { label: 'Open', tone: 'neutral', dot: 'open' });
+
+      const visRegs = g.regs.filter(r => visibleSet.has(r.seq));
+      const isNested = Boolean(g.submit && g.submit.seq > 1);
+
+      spans.push({
+        scopeHash,
+        submit: g.submit,
+        deliver: g.deliver,
+        regs: visRegs,
+        allRegs: g.regs,
+        members: new Set(members.map(m => m.seq)),
+        anchorSeq: (g.submit && isPendingGate) ? g.submit.seq : (g.deliver ? g.deliver.seq : startNode.seq),
+        title: g.submit ? nodeTitle(g.submit) : `Scope ${shortHash(scopeHash, 8)}`,
+        actor: idRes.displayName(actorNode),
+        startSeq,
+        endSeq,
+        status,
+        isPendingGate,
+        isNested
+      });
+    }
+
+    for (const n of standalone) {
+      if (!visibleSet.has(n.seq)) continue;
+      spans.push({
+        scopeHash: n.hash,
+        submit: n,
+        deliver: null,
+        regs: [],
+        allRegs: [],
+        members: new Set([n.seq]),
+        anchorSeq: n.seq,
+        title: nodeTitle(n),
+        actor: idRes.displayName(n),
+        startSeq: n.seq,
+        endSeq: n.seq,
+        status: nodeStatus(n, gateMap),
+        isPendingGate: false,
+        isNested: false
+      });
+    }
+
+    spans.sort((a, b) => a.startSeq - b.startSeq);
+    return spans;
+  }
+
+  // ── Timeline Overview View (Situation Strip + Waterfall + Workbench) ────
+  function pickDefaultSelection() {
+    if (!DATA || !Array.isArray(DATA.nodes) || !DATA.nodes.length) return null;
+    const pending = (DATA.gates || []).find(g => g.status === 'pending');
+    if (pending) {
+      const gn = DATA.nodes.find(n => n.hash === pending.scope || n.seq === pending.seq);
+      if (gn) return gn.seq;
+    }
+    return DATA.nodes[DATA.nodes.length - 1].seq;
+  }
+
+  function renderTimeline() {
+    const host = $('timelineInner');
+    host.replaceChildren();
+    if (!DATA || !Array.isArray(DATA.nodes) || !DATA.nodes.length) {
+      host.appendChild(el('div', { cls: 'empty-state', text: 'No provenance records loaded.' }));
       return;
     }
-    const idRes = buildIdentityResolver(DATA.nodes || []);
+
+    const allNodes = DATA.nodes;
+    const visibleNodes = getFilteredNodes();
+    const idRes = buildIdentityResolver(allNodes);
     const gateMap = getGateMap(DATA);
-    for (const n of nodes) {
+    const byHash = new Map(allNodes.map(n => [n.hash, n]));
+    const bySeq = new Map(allNodes.map(n => [n.seq, n]));
+
+    if (SELECTED_SEQ === null || !bySeq.has(SELECTED_SEQ)) {
+      SELECTED_SEQ = pickDefaultSelection();
+    }
+
+    // 1. Situation Strip + Causal Tick Strip
+    let cntOk = 0, cntWarn = 0, cntErr = 0, cntOpen = 0;
+    for (const n of allNodes) {
       const st = nodeStatus(n, gateMap);
-      const item = nodeItem(n);
-      const tr = el('tr', {
-        cls: 'asset-row' + (SELECTED_SEQ === n.seq ? ' selected' : ''),
-        on: { click: () => selectNode(n.seq, false) }
-      }, [
-        el('td', {}, [
-          el('div', { cls: 'tbl-name', text: nodeTitle(n), title: nodeTitle(n) }),
-          el('div', { cls: 'tbl-sub' }, [
-            el('span', { cls: 'tbl-seq-inline mono', text: `#${n.seq} · ` }),
-            el('span', { text: item ? `${nodeKind(n) || 'item'} · ${formatBytes(item.size)}` : n.op })
+      if (st.tone === 'ok') cntOk++;
+      else if (st.tone === 'warn') cntWarn++;
+      else if (st.tone === 'err') cntErr++;
+      else cntOpen++;
+    }
+
+    const counters = el('div', { cls: 'tl-counters' }, [
+      el('span', { cls: 'tl-counter' }, [
+        el('span', { cls: 'tree-dot ok' }),
+        el('span', { cls: 'tl-counter-val', text: String(cntOk) }),
+        el('span', { text: 'Verified' })
+      ]),
+      el('span', { cls: 'tl-counter' }, [
+        el('span', { cls: 'tree-dot open' }),
+        el('span', { cls: 'tl-counter-val', text: String(cntOpen) }),
+        el('span', { text: 'Delegated' })
+      ]),
+      cntWarn > 0 ? el('span', { cls: 'tl-counter' }, [
+        el('span', { cls: 'tree-dot warn' }),
+        el('span', { cls: 'tl-counter-val', text: String(cntWarn) }),
+        el('span', { text: 'Pending Gate' })
+      ]) : null,
+      cntErr > 0 ? el('span', { cls: 'tl-counter' }, [
+        el('span', { cls: 'tree-dot err' }),
+        el('span', { cls: 'tl-counter-val', text: String(cntErr) }),
+        el('span', { text: 'Failed' })
+      ]) : null
+    ]);
+
+    const tickStrip = el('div', { cls: 'tick-strip', attrs: { role: 'list', 'aria-label': 'Causal sequence strip' } });
+    for (const n of allNodes) {
+      const st = nodeStatus(n, gateMap);
+      const cls = `tick-cell ${st.dot}` + (SELECTED_SEQ === n.seq ? ' selected' : '');
+      tickStrip.appendChild(el('button', {
+        cls,
+        type: 'button',
+        title: `#${n.seq} · ${nodeTitle(n)} (${st.label})`,
+        on: {
+          click: () => {
+            SELECTED_SEQ = n.seq;
+            WB_EVIDENCE_SEQ = null;
+            renderAll();
+          }
+        }
+      }, [el('span', { cls: 'tick-bar' })]));
+    }
+
+    const minSeq = allNodes[0].seq;
+    const maxSeq = allNodes[allNodes.length - 1].seq;
+    const stripCard = el('section', { cls: 'tl-card' }, [
+      el('div', { cls: 'tl-card-hdr' }, [
+        el('div', { cls: 'tl-card-title' }, [
+          el('span', { text: 'Causal Chain Overview' }),
+          el('span', { cls: 'wf-id-tag', text: `#${minSeq} → #${maxSeq} · ${allNodes.length} records` })
+        ]),
+        counters
+      ]),
+      el('div', { cls: 'tick-strip-wrap' }, [
+        tickStrip,
+        el('div', { cls: 'tick-axis' }, [
+          el('span', { text: `seq #${minSeq} · Genesis` }),
+          el('span', { text: `seq #${maxSeq} · Head` })
+        ])
+      ])
+    ]);
+    host.appendChild(stripCard);
+
+    // 2. Pending Gate Action Callout (if any)
+    const pendingGates = (DATA.gates || []).filter(g => g.status === 'pending');
+    if (pendingGates.length > 0) {
+      const g0 = pendingGates[0];
+      const gNode = allNodes.find(n => n.hash === g0.scope || n.seq === g0.seq);
+      const gTitle = g0.instructions || (gNode ? nodeTitle(gNode) : 'Human approval required');
+      host.appendChild(el('div', { cls: 'gate-callout', attrs: { role: 'region', 'aria-label': 'Pending approval gate' } }, [
+        el('div', { cls: 'gate-callout-main' }, [
+          el('span', { cls: 'tree-dot warn' }),
+          el('span', { cls: 'gate-callout-title', text: `${pendingGates.length} gate awaiting review` }),
+          el('span', { text: '·' }),
+          el('span', { cls: 'mono', text: gNode ? `#${gNode.seq}` : '' }),
+          el('span', { text: gTitle })
+        ]),
+        el('button', {
+          cls: 'btn primary sm',
+          type: 'button',
+          text: 'Review & Sign →',
+          on: {
+            click: () => {
+              if (gNode) {
+                SELECTED_SEQ = gNode.seq;
+                WB_EVIDENCE_SEQ = null;
+                renderAll();
+                const wb = $('tlWorkbench');
+                if (wb && wb.scrollIntoView) wb.scrollIntoView({ behavior: 'smooth', block: 'start' });
+              }
+            }
+          }
+        })
+      ]));
+    }
+
+    // 3. Causal Span Waterfall
+    const spans = buildCausalSpans(allNodes, visibleNodes, gateMap, idRes);
+    const seqSpan = Math.max(1, maxSeq - minSeq);
+    const pctOf = (s) => ((s - minSeq) / seqSpan) * 100;
+
+    const axisTrack = el('div', { cls: 'wf-axis-track' });
+    const tickCount = Math.min(5, allNodes.length);
+    for (let i = 0; i < tickCount; i++) {
+      const s = tickCount === 1 ? minSeq : Math.round(minSeq + (seqSpan * i) / (tickCount - 1));
+      const p = pctOf(s);
+      const tickEl = el('span', { cls: 'wf-axis-tick', text: `#${s}` });
+      tickEl.style.left = `${p.toFixed(1)}%`;
+      axisTrack.appendChild(tickEl);
+    }
+
+    const wfRows = el('div', { cls: 'wf-rows' });
+    if (!spans.length) {
+      wfRows.appendChild(el('div', { cls: 'empty-state', text: 'No matching spans or records.' }));
+    } else {
+      for (const sp of spans) {
+        const rowSelected = SELECTED_SEQ !== null && sp.members.has(SELECTED_SEQ);
+        const startPct = pctOf(sp.startSeq);
+        const endPct = pctOf(sp.endSeq);
+        const widthPct = Math.max(4, endPct - startPct);
+
+        const bar = el('div', {
+          cls: `wf-span-bar ${sp.status.tone}` + (SELECTED_SEQ === sp.anchorSeq ? ' selected' : ''),
+          title: `${sp.title} (#${sp.startSeq} → #${sp.endSeq} · ${sp.status.label})`,
+          on: {
+            click: (ev) => {
+              ev.stopPropagation();
+              SELECTED_SEQ = sp.anchorSeq;
+              WB_EVIDENCE_SEQ = null;
+              renderAll();
+            }
+          }
+        }, [
+          el('span', { cls: 'wf-span-end-lbl', text: sp.status.label })
+        ]);
+        bar.style.left = `${startPct.toFixed(2)}%`;
+        bar.style.width = `${Math.min(100 - startPct, widthPct).toFixed(2)}%`;
+
+        const track = el('div', { cls: 'wf-track' }, [bar]);
+        for (const r of sp.regs) {
+          const rst = nodeStatus(r, gateMap);
+          const pin = el('button', {
+            cls: `wf-pin ${rst.dot}` + (SELECTED_SEQ === r.seq ? ' selected' : ''),
+            type: 'button',
+            title: `#${r.seq} · ${nodeTitle(r)}`,
+            on: {
+              click: (ev) => {
+                ev.stopPropagation();
+                SELECTED_SEQ = r.seq;
+                WB_EVIDENCE_SEQ = null;
+                renderAll();
+              }
+            }
+          });
+          pin.style.left = `${pctOf(r.seq).toFixed(2)}%`;
+          track.appendChild(pin);
+        }
+
+        const chips = el('div', { cls: 'wf-chips' });
+        if (sp.submit) {
+          chips.appendChild(el('button', {
+            cls: 'wf-chip' + (SELECTED_SEQ === sp.submit.seq ? ' selected' : ''),
+            type: 'button',
+            text: `#${sp.submit.seq} submit`,
+            on: { click: () => { SELECTED_SEQ = sp.submit.seq; WB_EVIDENCE_SEQ = null; renderAll(); } }
+          }));
+        }
+        for (const r of sp.regs) {
+          chips.appendChild(el('button', {
+            cls: 'wf-chip' + (SELECTED_SEQ === r.seq ? ' selected' : ''),
+            type: 'button',
+            text: `#${r.seq} ${nodeTitle(r)}`,
+            on: { click: () => { SELECTED_SEQ = r.seq; WB_EVIDENCE_SEQ = null; renderAll(); } }
+          }));
+        }
+        if (sp.deliver) {
+          chips.appendChild(el('button', {
+            cls: 'wf-chip' + (SELECTED_SEQ === sp.deliver.seq ? ' selected' : ''),
+            type: 'button',
+            text: `#${sp.deliver.seq} ${sp.status.label}`,
+            on: { click: () => { SELECTED_SEQ = sp.deliver.seq; WB_EVIDENCE_SEQ = null; renderAll(); } }
+          }));
+        }
+
+        const rowEl = el('div', { cls: 'wf-row' + (sp.isNested ? ' nested' : '') + (rowSelected ? ' selected' : '') }, [
+          el('div', {
+            cls: 'wf-row-meta',
+            on: { click: () => { SELECTED_SEQ = sp.anchorSeq; WB_EVIDENCE_SEQ = null; renderAll(); } }
+          }, [
+            el('div', { cls: 'wf-row-title', text: sp.title, title: sp.title }),
+            el('div', { cls: 'wf-row-sub' }, [
+              el('span', { cls: 'wf-id-tag', text: sp.actor }),
+              el('span', { cls: 'mono', text: sp.startSeq === sp.endSeq ? `#${sp.startSeq}` : `#${sp.startSeq} → #${sp.endSeq}` })
+            ])
+          ]),
+          el('div', { cls: 'wf-track-cell' }, [track, chips])
+        ]);
+        wfRows.appendChild(rowEl);
+      }
+    }
+
+    host.appendChild(el('section', { cls: 'tl-card' }, [
+      el('div', { cls: 'tl-card-hdr' }, [
+        el('div', { cls: 'tl-card-title', text: 'Causal Execution Waterfall' }),
+        el('span', { cls: 'mono', text: `${spans.length} scope${spans.length === 1 ? '' : 's'} · logical seq axis` })
+      ]),
+      el('div', { cls: 'wf-axis-row' }, [
+        el('div', { cls: 'wf-axis-label', text: 'Scope / Identity' }),
+        axisTrack
+      ]),
+      wfRows
+    ]));
+
+    // 4. Synced Contract + Inline Evidence Workbench
+    const selNode = bySeq.get(SELECTED_SEQ);
+    if (selNode) {
+      const st = nodeStatus(selNode, gateMap);
+      const meta = (selNode.body && selNode.body.meta) || {};
+      const item = nodeItem(selNode);
+      const upstream = (selNode.refs || []).map(r => resolveRef(r, bySeq, byHash)).filter(Boolean);
+      const scopeHash = selNode.op === 'submit' ? selNode.hash : selNode.scope;
+      const scopeOutputs = scopeHash
+        ? allNodes.filter(x => x.scope === scopeHash && x.op === 'register')
+        : [];
+      const downstream = allNodes.filter(x => (x.refs || []).some(r => r === selNode.seq || r === selNode.hash));
+
+      const wbCard = el('section', { cls: 'tl-card', attrs: { id: 'tlWorkbench' } });
+      wbCard.appendChild(el('div', { cls: 'tl-card-hdr' }, [
+        el('div', { cls: 'tl-card-title' }, [
+          el('span', { cls: `badge ${st.tone}`, text: st.label }),
+          el('span', { text: nodeTitle(selNode) }),
+          el('span', { cls: 'wf-id-tag', text: idRes.displayName(selNode) }),
+          el('span', { cls: 'mono', text: `#${selNode.seq}` })
+        ]),
+        el('div', { cls: 'banner-actions' }, [
+          el('button', {
+            cls: 'btn sm',
+            type: 'button',
+            text: 'View in Lineage →',
+            on: {
+              click: () => {
+                PRIMARY_VIEW = 'lineage';
+                $('inspector').classList.remove('collapsed');
+                renderAll();
+              }
+            }
+          })
+        ])
+      ]));
+
+      // Embedded Gate Approval Box if selected node is a pending gate
+      const gate = gateMap.get(selNode.hash);
+      if (selNode.op === 'submit' && gate && gate.status === 'pending' && !DATA.read_only) {
+        const noteInput = el('textarea', { cls: 'gate-note', attrs: { placeholder: 'Optional review note…' } });
+        wbCard.appendChild(el('div', { cls: 'gate-box' }, [
+          el('div', { cls: 'insp-title', text: 'Human Approval Required' }),
+          noteInput,
+          el('div', { cls: 'gate-actions' }, [
+            el('button', { cls: 'btn ok', type: 'button', text: 'Approve', on: { click: () => triggerApprove(gate.scope, 'approved', noteInput.value) } }),
+            el('button', { cls: 'btn danger', type: 'button', text: 'Reject', on: { click: () => triggerApprove(gate.scope, 'rejected', noteInput.value) } }),
+            el('button', { cls: 'btn', type: 'button', text: 'Off-host Sign…', on: { click: () => startOfflineSign(gate.scope, 'approved') } })
           ])
-        ]),
-        el('td', {}, [
-          el('span', { cls: 'tbl-id', text: idRes.displayName(n) })
-        ]),
-        el('td', {}, [
-          el('span', { cls: `tbl-status ${st.tone}` }, [
-            el('span', { cls: `tree-dot ${st.dot}` }),
-            el('span', { text: st.label })
-          ])
-        ]),
-        el('td', { cls: 'mono col-seq', text: `#${n.seq} · ${shortHash(n.item_hash || n.hash, 8)}` })
-      ]);
-      tbody.appendChild(tr);
+        ]));
+      }
+
+      // Left column: Input -> Output Contract
+      const leftCol = el('div', { cls: 'wb-col' });
+      if (Array.isArray(meta.argv) && meta.argv.length) {
+        leftCol.appendChild(el('div', { cls: 'wb-sec-title', text: 'Execution Command' }));
+        leftCol.appendChild(el('pre', { cls: 'wb-cmd', text: meta.argv.join(' ') }));
+      } else if (meta.instructions) {
+        leftCol.appendChild(el('div', { cls: 'wb-sec-title', text: 'Decision / Instructions' }));
+        leftCol.appendChild(el('pre', { cls: 'wb-cmd', text: String(meta.instructions) }));
+      } else if (meta.statement || meta.summary) {
+        leftCol.appendChild(el('div', { cls: 'wb-sec-title', text: 'Statement' }));
+        leftCol.appendChild(el('pre', { cls: 'wb-cmd', text: String(meta.statement || meta.summary) }));
+      }
+
+      leftCol.appendChild(el('div', { cls: 'wb-sec-title' }, [
+        el('span', { text: `Inputs (${upstream.length})` })
+      ]));
+      if (upstream.length) {
+        const inList = el('div', { cls: 'lineage-list' });
+        for (const u of upstream) {
+          inList.appendChild(el('button', {
+            cls: 'lineage-link',
+            type: 'button',
+            on: { click: () => { SELECTED_SEQ = u.seq; WB_EVIDENCE_SEQ = null; renderAll(); } }
+          }, [
+            el('span', { text: `↑ ${nodeTitle(u)}` }),
+            el('span', { cls: 'mono', text: `#${u.seq}` })
+          ]));
+        }
+        leftCol.appendChild(inList);
+      } else {
+        leftCol.appendChild(el('div', { cls: 'tbl-sub', text: 'Root anchor — no upstream inputs.' }));
+      }
+
+      const outNodes = scopeOutputs.length && selNode.op !== 'register' ? scopeOutputs : downstream;
+      leftCol.appendChild(el('div', { cls: 'wb-sec-title' }, [
+        el('span', { text: `${scopeOutputs.length && selNode.op !== 'register' ? 'Scope Outputs' : 'Downstream'} (${outNodes.length})` })
+      ]));
+      if (outNodes.length) {
+        const outList = el('div', { cls: 'lineage-list' });
+        for (const d of outNodes) {
+          outList.appendChild(el('button', {
+            cls: 'lineage-link',
+            type: 'button',
+            on: { click: () => { SELECTED_SEQ = d.seq; WB_EVIDENCE_SEQ = null; renderAll(); } }
+          }, [
+            el('span', { text: `↓ ${nodeTitle(d)}` }),
+            el('span', { cls: 'mono', text: `#${d.seq}` })
+          ]));
+        }
+        leftCol.appendChild(outList);
+      } else {
+        leftCol.appendChild(el('div', { cls: 'tbl-sub', text: 'Terminal record.' }));
+      }
+
+      // Compact Cryptographic Proof KV
+      const kvRows = [
+        ['Operation', selNode.op],
+        ['Record Hash', shortHash(selNode.hash, 16)],
+        selNode.item_hash ? ['Item Hash', shortHash(selNode.item_hash, 16)] : null,
+        meta.exec_witness ? ['Witness', `exit ${meta.exec_witness.exit_code} · ${meta.exec_witness.tcb_claim || 'local'}${meta.exec_witness.net_isolated ? ' · net-isolated' : ''}`] : null
+      ].filter(Boolean);
+      leftCol.appendChild(el('table', { cls: 'kv-table' }, [
+        el('tbody', {}, kvRows.map(([k, v]) => el('tr', {}, [
+          el('th', { text: k }),
+          el('td', { cls: 'mono', text: v })
+        ])))
+      ]));
+
+      // Right column: Inline Evidence Preview (own blob OR associated artifact tabs)
+      const rightCol = el('div', { cls: 'wb-col' });
+      const candidates = [];
+      const seenSeq = new Set();
+      const pushCand = (cand) => {
+        if (!cand || seenSeq.has(cand.seq)) return;
+        const it = nodeItem(cand);
+        const bh = cand.item_hash || (it && it.hash);
+        if (bh && !(it && it.external)) {
+          seenSeq.add(cand.seq);
+          candidates.push(cand);
+        }
+      };
+      pushCand(selNode);
+      for (const o of scopeOutputs) pushCand(o);
+      for (const u of upstream) pushCand(u);
+
+      if (candidates.length) {
+        let activeEv = candidates.find(c => c.seq === WB_EVIDENCE_SEQ) || candidates[0];
+        const tabs = el('div', { cls: 'wb-ev-tabs' });
+        for (const c of candidates.slice(0, 5)) {
+          tabs.appendChild(el('button', {
+            cls: 'wf-chip' + (c.seq === activeEv.seq ? ' selected' : ''),
+            type: 'button',
+            text: `#${c.seq} ${nodeTitle(c)}`,
+            on: { click: () => { WB_EVIDENCE_SEQ = c.seq; renderTimeline(); } }
+          }));
+        }
+        rightCol.appendChild(el('div', { cls: 'wb-sec-title' }, [
+          el('span', { text: 'Inline Evidence' }),
+          el('span', { cls: 'mono', text: `#${activeEv.seq}` })
+        ]));
+        if (candidates.length > 1) rightCol.appendChild(tabs);
+        const evBox = renderEvidenceBox(activeEv, () => renderTimeline());
+        if (evBox) rightCol.appendChild(evBox);
+      } else {
+        rightCol.appendChild(el('div', { cls: 'wb-sec-title', text: 'Record Payload' }));
+        rightCol.appendChild(el('pre', { cls: 'blob-pre', text: JSON.stringify(selNode.body || {}, null, 2) }));
+      }
+
+      wbCard.appendChild(el('div', { cls: 'wb-grid' }, [leftCol, rightCol]));
+      host.appendChild(wbCard);
     }
   }
 
@@ -2395,14 +3284,18 @@ button, input, textarea, select {
   }
 
   // ── Blob Preview Loader ─────────────────────────────────────────────────
+  function refreshActiveDetail() {
+    if (PRIMARY_VIEW === 'timeline') renderTimeline();
+    else renderInspector();
+  }
+
   async function loadBlobPreview(hash) {
     if (!hash) return;
     if (BLOB_CACHE.has(hash)) {
-      renderInspector();
       return;
     }
     BLOB_CACHE.set(hash, { status: 'loading' });
-    renderInspector();
+    refreshActiveDetail();
     try {
       const r = await fetch(`/api/blob/${encodeURIComponent(hash)}`);
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
@@ -2419,7 +3312,7 @@ button, input, textarea, select {
     } catch (e) {
       BLOB_CACHE.set(hash, { status: 'error', error: e && e.message ? e.message : String(e) });
     }
-    renderInspector();
+    refreshActiveDetail();
   }
 
   // ── Right Inspector Drawer (Dagster Table & Accordion Style) ────────────
@@ -2514,29 +3407,11 @@ button, input, textarea, select {
       ]));
     }
 
-    // 2. Artifact Preview (Top of Inspector, Instant Load)
+    // 2. Artifact Preview (Top of Inspector, Instant Load + Show More)
     const blobHash = n.item_hash || (item && item.hash);
-    if (blobHash && !(item && item.external)) {
-      const cached = BLOB_CACHE.get(blobHash);
-      if (!cached) {
-        loadBlobPreview(blobHash);
-      } else {
-        const box = el('div', { cls: 'blob-box' });
-        if (cached.status === 'loading') {
-          box.appendChild(el('div', { cls: 'empty-state', text: 'Loading artifact preview…' }));
-        } else if (cached.status === 'error') {
-          box.appendChild(el('div', { cls: 'empty-state', text: `Preview unavailable: ${cached.error}` }));
-        } else if (cached.url) {
-          box.appendChild(el('img', { cls: 'blob-img', attrs: { src: cached.url, alt: nodeTitle(n) } }));
-        } else {
-          box.appendChild(el('pre', { cls: 'blob-pre', text: cached.text || '(empty file)' }));
-        }
-        box.appendChild(el('div', { cls: 'blob-foot' }, [
-          el('span', { cls: 'mono', text: `${(item && item.mime) || cached.mime || 'blob'} · ${formatBytes(item ? item.size : cached.size)}` }),
-          cached.truncated ? el('span', { text: 'Truncated preview' }) : el('span', { cls: 'mono', text: shortHash(blobHash, 10) })
-        ]));
-        ov.appendChild(makeSection('Artifact Preview', box, false, true));
-      }
+    const evBox = renderEvidenceBox(n, () => renderInspector());
+    if (evBox) {
+      ov.appendChild(makeSection('Artifact Preview', evBox, false, true));
     }
 
     // 3. Dagster Hairline Metadata Table
@@ -2718,20 +3593,24 @@ button, input, textarea, select {
 
   function renderAll() {
     updateChrome();
-    renderTree();
-    if (PRIMARY_VIEW === 'lineage') renderDag();
-    else renderAssetsTable();
-    renderInspector();
+    if (PRIMARY_VIEW === 'lineage') {
+      renderTree();
+      renderDag();
+      renderInspector();
+    } else {
+      renderTimeline();
+    }
   }
 
   // ── Event Wiring ────────────────────────────────────────────────────────
   function bindEvents() {
-    $('navLineage').addEventListener('click', () => {
-      PRIMARY_VIEW = 'lineage';
+    $('navTimeline').addEventListener('click', () => {
+      PRIMARY_VIEW = 'timeline';
       renderAll();
     });
-    $('navAssets').addEventListener('click', () => {
-      PRIMARY_VIEW = 'assets';
+    $('navLineage').addEventListener('click', () => {
+      PRIMARY_VIEW = 'lineage';
+      DAG_CAM_READY = false;
       renderAll();
     });
     $('btnGatesFilter').addEventListener('click', () => {
