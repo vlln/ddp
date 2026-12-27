@@ -8,7 +8,7 @@
 
 | 命令 | 权限通道 | 职责 |
 | :--- | :--- | :--- |
-| `ddp init [-g\|--project] [--agent <name>] [--strict] [--checker <id>...] [--print-config]` | 宿主配置 | 自动探测宿主（`.claude`/`.gemini`/`.codex`/`.cursor`）并幂等注入 MCP 配置、托管 `SKILL.md` 与原生二进制 Hook，或输出标准配置片段；`--global` 与 `--project` 互斥；支持 `--dry-run`、`--uninstall`、`--force` |
+| `ddp init [-g\|--project] [--agent <name>] [--strict] [--checker <id>...] [--print-config]` | 宿主配置 | 自动探测宿主（`.claude`/`.gemini`/`.codex`/`.cursor`/`.pi`）并幂等注入 MCP 配置、托管 `SKILL.md` 与原生二进制 Hook，或输出标准配置片段；`--global` 与 `--project` 互斥；支持 `--dry-run`、`--uninstall`、`--force` |
 | `ddp start [--input <path>...] [--checker <id>...] [--env <profile>] [--instructions <text>] [--passphrase <pw>] [--keychain]` | `host` + `human` | 显式初始化 `.ddp/chain.ddp`：以 `host` 私钥签发 `#1`（在 `meta.bootstrap.environments` 中预置 `environment` 公钥及 `{profile, tcb_claim}`），以 `human` 私钥在 `#1` 内逐项 `register` 初始外部材料并向主 `agent` 发起根任务 `submit`；macOS `--keychain` 将 `human` 私钥托管至 OS Keychain（仍落盘 `human.pub`，不升级 `tcb_claim`） |
 | `ddp hook [claude\|gemini\|deny-gate]`（顶层 `--help` 隐藏） | 宿主 Hook | 由 Claude Code（`PreToolUse`）或 Gemini CLI（`BeforeTool`）自动调用的零依赖原生二进制 Deny Gate（`0` 放行，`2` 拦截：硬禁 `.ddp/keys` 访问并在存在未闭人工 Gate 或 DB 损坏时 fail-closed） |
 | `ddp mcp serve [--project-root <dir>]` | **`agent` only** | 手写零依赖 JSON-RPC 2.0 stdio MCP Server（仅暴露 6 个原子工具，冷启动 < 2ms，**严禁静默建链**） |
@@ -29,12 +29,13 @@
 
 ## 2. 多 Agent 适配（`ddp init`）
 
-v1 收敛自动配置写入到具备标准 JSON 配置与硬拦截 Hook 的主力宿主，其余宿主通过 `--print-config` 输出标准配置片段与 `SKILL.md`：
+v1 为 Claude Code、Gemini CLI 与 Pi 提供自动配置写入（前两者具备硬拦截 Hook；Pi 为软规则宿主，但 `--strict` 仍通过 MCP `ddp_deliver` 服务端强制严格交付门禁），其余宿主通过 `--print-config` 输出标准配置片段与 `SKILL.md`：
 
 | Agent | 集成方式（v1） | 拦截能力 | 协议规则 / Skill 位置 |
 | :--- | :--- | :--- | :--- |
 | **Claude Code** | 自动合并 `.mcp.json` / `.claude/settings.local.json`（`--strict` 注册 `ddp hook claude`） | `hard_hook`（`PreToolUse`） | `.claude/skills/ddp/SKILL.md` + `CLAUDE.md` |
 | **Gemini CLI** | 自动合并 `.gemini/settings.json`（`--strict` 注册 `ddp hook gemini`） | `hard_hook`（`BeforeTool`） | `.gemini/skills/ddp/SKILL.md` + `.gemini/GEMINI.md` |
+| **Pi** | 自动合并 `.pi/mcp.json`（`exposure: "direct"`；`--global` 写 `~/.pi/agent/mcp.json`）与托管 `AGENTS.md`（`--strict` 落盘 `.ddp/managed_manifest.json` 的 `strict: true`） | `soft_rule_only`（无原生 pre-tool 硬 Hook；`--strict` 由 MCP `ddp_deliver` 服务端拒绝待审批 Gate 下的交付） | `.pi/skills/ddp/SKILL.md` + `AGENTS.md`；Pi 暴露的工具名为 `mcp__ddp__ddp_list` 等，生成的 SKILL/AGENTS 已使用带前缀工具名 |
 | **Codex / Cursor / Generic / DSH** | `ddp init --print-config` 输出标准 MCP stdio JSON 片段 | `soft_rule_only`（`strict_unsupported`） | 手工接入 MCP + 参考仓库协议规范 |
 
 ### 安装卫生与密钥边界

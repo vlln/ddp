@@ -15,6 +15,30 @@ const LEGACY_DENY_GATE_HOOK_REL: &str = ".ddp/hooks/deny-gate.sh";
 const CLAUDE_HOOK_CMD: &str = "ddp hook claude";
 const GEMINI_HOOK_CMD: &str = "ddp hook gemini";
 
+fn is_pi_agent(agent: &str) -> bool {
+    matches!(agent, "pi" | "pi-coding-agent")
+}
+
+/// Pi exposes MCP tools under the `mcp__ddp__` namespace (`mcp__ddp__ddp_list`, ...).
+/// Rewrite bare DDP tool names in generated instructions to the names models actually see.
+fn adapt_tool_names_for_agent(text: &str, agent: &str) -> String {
+    if !is_pi_agent(agent) {
+        return text.to_string();
+    }
+    let mut out = text.to_string();
+    for tool in [
+        "ddp_list",
+        "ddp_read",
+        "ddp_register",
+        "ddp_submit",
+        "ddp_exec",
+        "ddp_deliver",
+    ] {
+        out = out.replace(tool, &format!("mcp__ddp__{tool}"));
+    }
+    out
+}
+
 /// Auto-detect host agent when `--agent` is omitted.
 pub(crate) fn detect_default_agent(cwd: &Path) -> &'static str {
     if cwd.join(".claude").exists() || cwd.join("CLAUDE.md").is_file() {
@@ -107,15 +131,21 @@ pub(crate) fn run_init(
         checkers.to_vec()
     };
 
-    let managed_md = format!(
-        "{MANAGED_BEGIN}\n## DDP Provenance Protocol\n- Project: {project_name}\n- Use `ddp_list`, `ddp_read`, `ddp_register`, `ddp_submit`, `ddp_exec`, and `ddp_deliver` for all formal provenance steps.\n- Active checkers: {active_checkers:?}\n- Strict mode: {strict}\n{MANAGED_END}\n",
-    );
-    let skill_md = render_skill_md(
-        &base_dir,
-        &project_name,
+    let managed_md = adapt_tool_names_for_agent(
+        &format!(
+            "{MANAGED_BEGIN}\n## DDP Provenance Protocol\n- Project: {project_name}\n- Use `ddp_list`, `ddp_read`, `ddp_register`, `ddp_submit`, `ddp_exec`, and `ddp_deliver` for all formal provenance steps.\n- Active checkers: {active_checkers:?}\n- Strict mode: {strict}\n{MANAGED_END}\n",
+        ),
         target_agent,
-        &active_checkers,
-        strict,
+    );
+    let skill_md = adapt_tool_names_for_agent(
+        &render_skill_md(
+            &base_dir,
+            &project_name,
+            target_agent,
+            &active_checkers,
+            strict,
+        ),
+        target_agent,
     );
 
     match target_agent {
@@ -404,7 +434,7 @@ pub(crate) fn run_init(
                         skill_md.len()
                     );
                     if strict {
-                        println!("[dry-run] note: pi uses soft_rule_only (strict_unsupported); no hard hook will be registered");
+                        println!("[dry-run] would set .ddp/managed_manifest.json strict=true (no native pre-tool hook; strict delivery gate enforced by MCP ddp_deliver)");
                     }
                 }
                 return Ok(());
@@ -413,6 +443,7 @@ pub(crate) fn run_init(
                 remove_mcp_ddp_entry(&mcp_path)?;
                 remove_managed_block(&base_dir, &md_path)?;
                 remove_managed_file(&base_dir, &skill_path)?;
+                set_manifest_strict(&base_dir, None)?;
                 println!(
                     "Uninstalled DDP config, SKILL.md, and managed block from {} and {}",
                     mcp_path.display(),
@@ -427,6 +458,9 @@ pub(crate) fn run_init(
                 let step_res: Result<()> = (|| {
                     merge_json_file(&mcp_path, &pi_mcp_snippet)?;
                     write_managed_file(&base_dir, &skill_path, skill_md.as_bytes(), 0o644)?;
+                    if strict {
+                        set_manifest_strict(&base_dir, Some(true))?;
+                    }
                     Ok(())
                 })();
                 if let Err(e) = step_res {
@@ -436,10 +470,10 @@ pub(crate) fn run_init(
                     return Err(e);
                 }
                 if strict {
-                    eprintln!("Note: Pi does not expose a native pre-tool hard hook yet (soft_rule_only, strict_unsupported).");
+                    eprintln!("Note: Pi exposes no native pre-tool hard hook (soft_rule_only); strict mode is enforced by the MCP ddp_deliver gate via .ddp/managed_manifest.json.");
                 }
                 println!(
-                    "Initialized DDP for Pi (project={project_name}, mcp={}, soft_rule_only)",
+                    "Initialized DDP for Pi (project={project_name}, mcp={}, soft_rule_only, strict={strict})",
                     mcp_path.display()
                 );
                 if !is_global {

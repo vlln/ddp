@@ -55,7 +55,7 @@ cargo install --git https://github.com/vlln/ddp --tag v0.4.1 --locked
 
 ```bash
 # 1. 接入并启动（自动备份 .bak 并保格式合并配置；Cursor 等 GUI 直接走 MCP）
-ddp init --strict                           # 注入 MCP / SKILL.md / Hook
+ddp init --strict --agent claude             # 注入 MCP / SKILL.md / Hook（agent 支持 claude、gemini、pi、codex、cursor）
 ddp start --input README.md --checker ooda  # 导入初始输入到 CAS 并启用 ooda
 ddp wrap -- claude                          # 在隔离边界内启动 CLI Agent
 
@@ -66,7 +66,7 @@ ddp verify slice.ddp                        # 离线核验（unpack 会自动先
 ddp unpack slice.ddp -o ./verified-out      # 安全解包交付物（--all-records 按 #seq 展开）
 ```
 
-启动后 Agent 通过 6 个 MCP 工具协作：`ddp_list`、`ddp_read`、`ddp_register`、`ddp_exec`、`ddp_submit`、`ddp_deliver`。参考插件（`code-audit`、`paper-repro`）位于 `plugins/`，复制到 `.ddp/rules/<name>/` 后通过 `--checker <name>` 启用。`ddp init` 也提供 Pi 适配器（标注 `soft_rule_only`：Pi 无执行前硬 Hook，`ddp` 会在 `tcb_claim` 中如实反映这一点）。
+启动后 Agent 通过 6 个 MCP 工具协作：`ddp_list`、`ddp_read`、`ddp_register`、`ddp_exec`、`ddp_submit`、`ddp_deliver`。参考插件（`code-audit`、`paper-repro`）位于 `plugins/`，复制到 `.ddp/rules/<name>/` 后通过 `--checker <name>` 启用。`ddp init` 也提供 Pi 适配器（写入 `.pi/mcp.json`、`.pi/skills/ddp/SKILL.md` 与 `AGENTS.md`）。Pi 无原生 pre-tool 硬 Hook（标注 `soft_rule_only`），但 `--strict` 仍由 MCP `ddp_deliver` 服务端强制生效；Pi 中工具暴露为 `mcp__ddp__ddp_list`、`mcp__ddp__ddp_read`、`mcp__ddp__ddp_register`、`mcp__ddp__ddp_submit`、`mcp__ddp__ddp_exec`、`mcp__ddp__ddp_deliver`，生成的说明也已使用这些带前缀名称。需在 Pi 中信任项目文件夹后才会加载 `.pi/mcp.json` 与 skill。
 
 ## 隔离边界
 

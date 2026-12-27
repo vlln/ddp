@@ -860,6 +860,7 @@ pub fn run_cli() -> Result<()> {
                 "host_capabilities": {
                     "claude-code": "hard_hook",
                     "gemini-cli": "hard_hook",
+                    "pi": "soft_rule_only (no pre-tool hard hook; MCP strict delivery gate when --strict)",
                     "codex_cursor_generic": "soft_rule_only (strict_unsupported)"
                 }
             });

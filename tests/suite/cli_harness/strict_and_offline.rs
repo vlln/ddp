@@ -170,6 +170,15 @@ fn v011_offline_verify_and_unpack_with_rules_dir_and_env() {
 
 #[test]
 fn v011_strict_mode_blocks_deliver_while_child_human_gate_pending_and_approve_note() {
+    strict_deliver_gate_flow_for_agent("claude-code");
+}
+
+#[test]
+fn v011_strict_mode_blocks_deliver_for_pi_harness() {
+    strict_deliver_gate_flow_for_agent("pi");
+}
+
+fn strict_deliver_gate_flow_for_agent(agent: &str) {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
     fs::write(root.join("in.txt"), b"seed").unwrap();
@@ -177,7 +186,7 @@ fn v011_strict_mode_blocks_deliver_while_child_human_gate_pending_and_approve_no
     // Enable strict mode via `ddp init --strict`
     let init = Command::new(ddp_bin())
         .current_dir(root)
-        .args(["init", "--agent", "claude-code", "--strict"])
+        .args(["init", "--agent", agent, "--strict"])
         .output()
         .unwrap();
     assert!(init.status.success());

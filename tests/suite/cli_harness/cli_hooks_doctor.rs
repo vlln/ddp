@@ -247,6 +247,113 @@ exit 0
 }
 
 #[test]
+fn b2_2b_pi_init_strict_manifest_prefixed_tools_and_uninstall() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let pi_dir = root.join(".pi");
+    fs::create_dir_all(&pi_dir).unwrap();
+    let mcp_path = pi_dir.join("mcp.json");
+    fs::write(
+        &mcp_path,
+        serde_json::to_string_pretty(&json!({
+            "theme": "dark",
+            "mcpServers": {
+                "other": { "command": "other-mcp", "args": [] }
+            }
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    let agents_path = root.join("AGENTS.md");
+    fs::write(&agents_path, "# User instructions\n\nKeep this text.\n").unwrap();
+
+    // Auto-detects Pi from `.pi/` and enables strict mode.
+    let out = run_ddp(root, &["init", "--strict"]);
+    assert!(
+        out.status.success(),
+        "pi strict init (auto-detect) failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        stderr.contains("soft_rule_only"),
+        "expected honest soft_rule_only note for pi, got: {stderr}"
+    );
+
+    let mcp: Value = serde_json::from_slice(&fs::read(&mcp_path).unwrap()).unwrap();
+    assert_eq!(mcp["theme"], "dark");
+    assert_eq!(mcp["mcpServers"]["other"]["command"], "other-mcp");
+    assert_eq!(mcp["mcpServers"]["ddp"]["command"], "ddp");
+    assert_eq!(mcp["mcpServers"]["ddp"]["args"][0], "mcp");
+    assert_eq!(mcp["mcpServers"]["ddp"]["args"][1], "serve");
+    assert_eq!(mcp["mcpServers"]["ddp"]["exposure"], "direct");
+
+    let skill_path = root.join(".pi/skills/ddp/SKILL.md");
+    let skill = fs::read_to_string(&skill_path).unwrap();
+    for tool in [
+        "ddp_list",
+        "ddp_read",
+        "ddp_register",
+        "ddp_submit",
+        "ddp_exec",
+        "ddp_deliver",
+    ] {
+        assert!(
+            skill.contains(&format!("mcp__ddp__{tool}")),
+            "Pi SKILL.md must use namespaced tool mcp__ddp__{tool}"
+        );
+        assert!(
+            !skill.contains(&format!("`{tool}`")),
+            "Pi SKILL.md must not instruct the model to call bare `{tool}`"
+        );
+    }
+    let agents = fs::read_to_string(&agents_path).unwrap();
+    assert!(agents.contains("# User instructions"));
+    assert!(agents.contains("mcp__ddp__ddp_list"));
+    assert!(!agents.contains("`ddp_list`"));
+    assert!(agents.contains("Strict mode: true"));
+
+    let manifest_path = root.join(".ddp/managed_manifest.json");
+    let manifest: Value = serde_json::from_slice(&fs::read(&manifest_path).unwrap()).unwrap();
+    assert_eq!(
+        manifest["strict"], true,
+        "pi --strict must persist manifest strict=true for MCP ddp_deliver gate"
+    );
+
+    let doc = run_ddp(root, &["doctor", root.to_str().unwrap()]);
+    assert!(doc.status.success());
+    let doc_json: Value = serde_json::from_slice(&doc.stdout).unwrap();
+    let pi_cap = doc_json["host_capabilities"]["pi"].as_str().unwrap_or("");
+    assert!(
+        pi_cap.contains("soft_rule_only") && pi_cap.contains("MCP strict delivery gate"),
+        "doctor did not report pi capability accurately: {doc_json}"
+    );
+
+    // Idempotent strict re-init keeps the setting and does not duplicate managed blocks.
+    let again = run_ddp(root, &["init", "--strict"]);
+    assert!(again.status.success());
+    let agents_again = fs::read_to_string(&agents_path).unwrap();
+    assert_eq!(agents_again.matches("<!-- DDP:BEGIN -->").count(), 1);
+
+    let un = run_ddp(root, &["init", "--uninstall"]);
+    assert!(
+        un.status.success(),
+        "pi uninstall failed: {}",
+        String::from_utf8_lossy(&un.stderr)
+    );
+    assert!(!skill_path.exists());
+    let mcp_after: Value = serde_json::from_slice(&fs::read(&mcp_path).unwrap()).unwrap();
+    assert_eq!(mcp_after["theme"], "dark");
+    assert_eq!(mcp_after["mcpServers"]["other"]["command"], "other-mcp");
+    assert!(mcp_after["mcpServers"].get("ddp").is_none());
+    let agents_after = fs::read_to_string(&agents_path).unwrap();
+    assert!(agents_after.contains("Keep this text."));
+    assert!(!agents_after.contains("<!-- DDP:BEGIN -->"));
+    let manifest_after: Value = serde_json::from_slice(&fs::read(&manifest_path).unwrap()).unwrap();
+    assert!(manifest_after.get("strict").is_none());
+}
+
+#[test]
 fn b2_3_init_dry_run_prints_detailed_preview_without_writing() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();

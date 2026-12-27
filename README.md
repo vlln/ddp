@@ -55,7 +55,7 @@ cargo install --git https://github.com/vlln/ddp --tag v0.4.1 --locked
 
 ```bash
 # 1. Set up and start (auto-creates .bak backups and merges config preserving formatting; GUI clients like Cursor use MCP directly)
-ddp init --strict                           # Inject MCP / SKILL.md / Hooks
+ddp init --strict --agent claude             # Inject MCP / SKILL.md / Hooks (agents: claude, gemini, pi, codex, cursor)
 ddp start --input README.md --checker ooda  # Import initial inputs into the CAS and enable ooda
 ddp wrap -- claude                          # Launch the CLI agent inside the isolation boundary
 
@@ -66,7 +66,7 @@ ddp verify slice.ddp                        # Verify offline (unpack automatical
 ddp unpack slice.ddp -o ./verified-out      # Safely unpack deliverables (--all-records unpacks every #seq)
 ```
 
-Once running, the agent collaborates through 6 MCP tools: `ddp_list`, `ddp_read`, `ddp_register`, `ddp_exec`, `ddp_submit`, and `ddp_deliver`. Reference plugins (`code-audit`, `paper-repro`) live in `plugins/`; copy one to `.ddp/rules/<name>/` and enable it with `--checker <name>`. `ddp init` also supports a Pi adapter (labeled `soft_rule_only` — Pi has no hard pre-execution hook, which `ddp` reports honestly in `tcb_claim`).
+Once running, the agent collaborates through 6 MCP tools: `ddp_list`, `ddp_read`, `ddp_register`, `ddp_exec`, `ddp_submit`, and `ddp_deliver`. Reference plugins (`code-audit`, `paper-repro`) live in `plugins/`; copy one to `.ddp/rules/<name>/` and enable it with `--checker <name>`. `ddp init` also supports a Pi adapter (`.pi/mcp.json`, `.pi/skills/ddp/SKILL.md`, `AGENTS.md`). Pi has no native pre-tool hard hook (labeled `soft_rule_only`), but `--strict` is still enforced by the MCP `ddp_deliver` gate; Pi exposes the tools as `mcp__ddp__ddp_list`, `mcp__ddp__ddp_read`, `mcp__ddp__ddp_register`, `mcp__ddp__ddp_submit`, `mcp__ddp__ddp_exec`, `mcp__ddp__ddp_deliver`, and the generated instructions use those names. Trust the project folder in Pi so `.pi/mcp.json` and the skill load.
 
 ## Isolation boundaries
 
