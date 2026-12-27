@@ -1,53 +1,50 @@
 # DDP UI Design System & Semantic Token Specification
 
-This document is the single source of truth for the visual language, design tokens, and component primitives of `assets/ui.html`.
+This document is the single source of truth for the visual language, design tokens, iconography, and view architecture of `assets/ui.html`.
 
-## 1. Aesthetic Direction: Floating Tactile Canvas (Borderless Archival Ledger)
+## 1. Aesthetic Direction: Architectural Neutral & Calm Provenance Ledger
 
-- **Tonal Separation Over Borders**: Eliminate nested `1px` box-in-box borders. Use warm continuous canvas paper (`--bg` / `--well` `#f4f4f1`), elevated white floating sheets (`--surface` + `--shadow-sheet`), recessed tonal wells, and soft translucent fills (`--surface-fill`) to create hierarchy.
-- **Full-Card Semantic Tinting**: DAG nodes express their action or gate status across the **entire card surface** (soft low-saturation mineral wash + matching hairline rim + leading status dot) so types are legible at a glance even when zoomed out.
-- **Quiet Role Attribution**: Instead of harsh double/dashed/dotted card borders, `writer_role` is shown cleanly as a quiet right-aligned monospace micro-tag on the card header.
+- **Single-File Dumb Terminal**: `assets/ui.html` is a zero-dependency, zero-build-step projection of `/api/graph`, `/api/blob/{hash}`, `/api/approve`, `/api/approve/prepare`, `/api/approve/apply-sig`, and `/events`. DOM construction uses `document.createElement` / `document.createElementNS` exclusively (zero `.innerHTML`, `.outerHTML`, or `insertAdjacentHTML`; zero `localStorage` / `sessionStorage`).
+- **Architectural Neutral Surfaces**: Deep slate global topbar (`--nav-bg: #16181d`) paired with crisp white canvas (`--canvas-bg: #ffffff`), whisper-quiet neutral surfaces (`--surface-subtle`, `--surface-muted`), hairline borders (`--border: #e7e9ee`), matte obsidian primary buttons (`--primary-bg: #181a20`), and restrained slate-ink selection (`--accent: #2f43a8`).
+- **Two-View Division of Labor**:
+  - **`Dossier` (Default Primary View)**: Linear nested delegation proof tree (`Genesis` → child execution scopes → `Human Approval Gate`) with inline expandable evidence previews and single-line verification/trust summary.
+  - **`Lineage` (Secondary Topology View)**: Interactive SVG causal DAG with two modes — **`Swimlanes`** (horizontal identity/trust bands ordered by `(roleTier, minSeq)`: `Human / Host` → `Agent` → `Environment`, with collapsible scope groups) and **`Files`** (artifact-to-artifact provenance lineage) — paired with a left identity tree sidebar and a right **Inspector** drawer (`Evidence` expanded by default, `Metadata` collapsed by default, plus `Diff` A/B comparison).
+- **Progressive Disclosure for Signing Security**: Pending Human Approval Gates stay visually calm at rest (instructions, persistent draft review note, `Approve` / `Reject` / `Off-host Sign…`). Clicking `Approve` or `Reject` enters a mandatory confirmation step that reveals the **Signed Scope Boundary** (scope hash + every cryptographically bound `refs` record and hash) before signing or unlocking an encrypted key.
 
 ## 2. Semantic Visual Encoding Map
 
-### 2.1 Full-Card Node Tints (`data-kind` precedence: `Gate status > Log > Op`)
+### 2.1 Trust & Status Semantics (`:root`)
 
-| `data-kind` | Meaning | Card Surface (`--node-*-bg`) | Card Rim (`--node-*-rim`) | Accent Dot |
+| Semantic Channel | Meaning | Background Token | Ink Token | Border / Dot Token |
 | :--- | :--- | :--- | :--- | :--- |
-| `register` | Registered artifact / evidence | `#ffffff` (Pure Paper) | `rgba(24,24,22,0.09)` | `--op-register` (`#4b5563`) |
-| `submit` | Submitted intent / proposal | `#eef3fa` (Indigo Mist) | `rgba(45,74,110,0.22)` | `--op-submit` (`#2d4a6e`) |
-| `deliver` | Final delivery milestone | `#e6f5ef` (Pine Wash) | `rgba(23,107,86,0.26)` | `--op-deliver` (`#176b56`) |
-| `pending` | Pending human approval gate | `#fef4de` (Amber Glow) | `rgba(168,93,0,0.36)` | `--status-pending` (`#a85d00`) |
-| `approved` | Approved gate decision | `#e7f6ed` (Forest Mint) | `rgba(27,107,67,0.30)` | `--status-approved` (`#1b6b43`) |
-| `rejected` | Rejected gate decision | `#fdecec` (Rose Wash) | `rgba(166,44,43,0.30)` | `--status-rejected` (`#a62c2b`) |
-| `log` | Auxiliary `.ddp_logs/*` record | `#efefeb` (Stone Wash, opacity `0.72`) | `rgba(24,24,22,0.07)` | `--text-dim` (`#78786e`) |
+| **Verified / Witnessed** | Chain verified, Env-witnessed artifact, or Approved gate | `--ok-bg` (`#eef7f2`) | `--ok-ink` (`#1b6b46`) | `--ok-border` (`#d2eadc`) / `--ok-dot` (`#1f8a57`) |
+| **Pending / Warning** | Pending Human Approval Gate or unverified chain warning | `--warn-bg` (`#fdf6e9`) | `--warn-ink` (`#8f540c`) | `--warn-border` (`#f2dcba`) / `--warn-dot` (`#c97a16`) |
+| **Rejected / Error** | Rejected gate, non-zero exit, or inline action error | `--err-bg` (`#fdf0f0`) | `--err-ink` (`#a62626`) | `--err-border` (`#f3cece`) / `--err-dot` (`#c93b3b`) |
+| **Neutral / Anchor** | Root Anchor, Human-pinned input, or Agent-authored file | `--neutral-bg` (`#f3f4f6`) | `--neutral-ink` (`#4b5260`) | `--neutral-border` (`#e2e5eb`) |
 
-- **Causal Selection & Lineage**: Selected card adds a crisp `2px` `--causal-in` (`#1d5bbf`) ring + `--shadow-node-sel` halo while preserving its semantic card fill. Incoming ancestors highlight in `--causal-in`; outgoing descendants highlight in `--causal-out` (`#6b5280`).
+- **Trust Dot Differentiation**: `anchor` solid dark dot (`--ink`) for `Human / Host`, `ok` solid green dot (`--ok-dot`) for `Environment`-witnessed execution, and hollow `open` dot (`--surface` fill + `--ink-muted` stroke) for `Agent`-authored records.
+- **Monochrome Identity Chips**: `--role-human-*`, `--role-agent-*`, and `--role-env-*` use quiet monochrome neutral fills (`#f2f4f7`) with subtle green ink (`#1f5c43`) reserved for verified execution environments.
 
-### 2.2 Causal Edge Dash Channel
+### 2.2 Causal Edge Semantics (`Lineage` SVG)
 
-| Edge Class | `stroke-dasharray` | Meaning |
+| Edge Token | Value | Meaning |
 | :--- | :--- | :--- |
-| `ref` (default) | `none` | Direct explicit causal `refs` link |
-| `e-gate` | `5 4` | Causal edge incident to a gate record |
-| `e-log` | `2 3` (opacity `0.65`) | Edge targeting an auxiliary log record |
-| `e-bridge` | `4 4` (opacity `0.72`) | Transitive bridge shown when logs are hidden |
+| `--edge` | `#b9c0ce` | Default causal `refs` link |
+| `--edge-env` | `#7fb39c` | Edge incident to an environment-witnessed execution |
+| `--edge-in` / `--edge-active` | `#2f43a8` | Highlighted incoming upstream ancestor lineage |
+| `--edge-out` | `#475569` | Highlighted outgoing downstream descendant lineage |
 
 ## 3. Core Scale Tokens (`:root`)
 
-- **Radii (4-tier tactile scale)**: `--r-none: 0`, `--r-sm: 6px`, `--r-md: 8px`, `--r-lg: 12px`, `--r-pill: 999px`.
-- **Spacing (5-tier scale)**: `--sp-1: 4px`, `--sp-2: 8px`, `--sp-3: 12px`, `--sp-4: 16px`, `--sp-5: 20px`.
-- **Typography (4-tier scale)**: `--fs-xs: 11px`, `--fs-sm: 12px`, `--fs-md: 13px`, `--fs-lg: 16px`, paired with `--sans` (prose/controls) and `--mono` + `tabular-nums` (identifiers/data/hashes/code).
-- **Control Heights (2-tier scale)**: `--ctl-h-sm: 26px` (`30px` mobile), `--ctl-h-md: 30px` (`34px` mobile).
-- **Ambient Elevation**: `--shadow-xs`, `--shadow-hud`, `--shadow-sheet`, `--shadow-pop`, `--shadow-modal`, `--shadow-node`, `--shadow-node-hover`, `--shadow-node-sel`, `--ring-confirm`.
+- **Typography**: `--font-sans` (UI prose & controls) and `--font-mono` (paths, commands, hashes, seq numbers, `tabular-nums`), with 6-tier scale: `--text-2xs: 10.5px`, `--text-xs: 11.5px`, `--text-sm: 12.5px`, `--text-base: 13.5px`, `--text-md: 15px`, `--text-lg: 17px`.
+- **Radii**: `--radius-xs: 4px`, `--radius-sm: 6px`, `--radius-md: 8px`, `--radius-lg: 10px`, `--radius-pill: 999px`.
+- **Spacing & Layout**: `--gap-0: 2px`, `--gap-1: 4px`, `--gap-2: 8px`, `--gap-3: 12px`, `--gap-4: 16px`, `--nav-h: 48px`, `--subbar-h: 46px`, `--sidebar-w: 256px`, `--inspector-w: 392px`.
+- **Elevation**: `--shadow-xs`, `--shadow-sm`, `--shadow-md`, `--backdrop`.
 
-## 4. Converged Component Primitives
+## 4. Unified Iconography Standard
 
-- **Buttons (4 Variants × 2 Heights)**: Primary (`button.approve`, solid pine), Danger (`button.reject`, soft rose fill, borderless), Secondary (`button` / `.btn-secondary`, borderless `--surface-fill`), Ghost (`button.mini`, transparent until hover).
-- **Segmented Controls**: Filter group (`.filter-group`) and mobile view switcher (`#mobileTabs`) use a recessed `--surface-fill` capsule with a lifted `--surface` active pill (`--shadow-xs`).
-- **Floating Sheets**: Desktop `#left` and `#right` float with `--sp-3` canvas margin, `--r-lg` corners, `1px solid --rim`, and `--shadow-sheet`; mobile collapses cleanly to edge-to-edge sheets.
-- **Borderless Lists & Preview Wells**: Ledger rows (`.node`) use rounded hover/selected fills + a `7px` semantic dot with zero row divider lines; `.preview-box` and `<pre>` use borderless `--well` tonal containers (`--r-lg`).
-- **Global Strips & Callouts**: `#uiBanner` and `.gate-banner` float as soft rounded tonal strips (`--r-lg`); `.trunc-warn`, `.preview-err`, and `.modal-err` use borderless tinted callouts (`--r-md`).
+- All UI controls, dismiss buttons, zoom rail actions (`+`, `−`, fit, orientation), expand/collapse carets, lineage direction indicators, and verification status marks use crisp inline vector SVGs (`16×16` viewBox, `fill="none"`, `stroke="currentColor"`, `stroke-width="1.6–1.8"`, `stroke-linecap="round"`, `stroke-linejoin="round"`), rendered via the `uiIcon(name)` DOM helper (`.ic` `15×15px` for rail/toolbar controls, `.ic-sm` `12×12px` for inline carets and badges).
+- Raw Unicode arrow/symbol glyphs (`×`, `›`, `▸`, `▾`, `↕`, `↑`, `↓`, `→`, `✓`, `⚠`, `−`) MUST NOT be used as UI chrome or button icons.
 
 ## 5. Enforcement Invariant
 

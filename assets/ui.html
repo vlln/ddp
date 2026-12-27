@@ -128,16 +128,6 @@
   --subbar-h: 46px;
   --sidebar-w: 256px;
   --inspector-w: 392px;
-  --wf-label-w: 248px;
-  --wf-bar-ok-bg: #e3f4eb;
-  --wf-bar-ok-border: #8bc9aa;
-  --wf-bar-warn-bg: #fdf2dc;
-  --wf-bar-warn-border: #e0a952;
-  --wf-bar-err-bg: #fce6e6;
-  --wf-bar-err-border: #df8c8c;
-  --wf-bar-open-bg: #eef1f7;
-  --wf-bar-open-border: #b8c2d6;
-  --wf-gridline: rgba(15, 23, 42, 0.06);
   --ev-fade: linear-gradient(to bottom, rgba(248, 249, 251, 0), #f8f9fb 85%);
 }
 
@@ -391,6 +381,17 @@ button, input, textarea, select {
   height: 14px;
   display: block;
   flex: 0 0 auto;
+}
+.ic-sm {
+  width: 12px;
+  height: 12px;
+  display: inline-block;
+  flex: 0 0 auto;
+}
+.ic-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--gap-1);
 }
 .seg-btn {
   height: 24px;
@@ -1430,7 +1431,7 @@ button, input, textarea, select {
     <span id="uiBannerText"></span>
     <div class="banner-actions">
       <button id="uiBannerRetry" class="btn sm" type="button">Retry</button>
-      <button id="uiBannerClose" class="btn sm" type="button" aria-label="Dismiss">×</button>
+      <button id="uiBannerClose" class="btn icon-only sm" type="button" aria-label="Dismiss"><svg class="ic-sm" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>
     </div>
   </div>
 
@@ -1468,8 +1469,8 @@ button, input, textarea, select {
       </div>
       <!-- Bottom-Right Vertical Zoom Rail -->
       <div class="zoom-rail" aria-label="Canvas Controls">
-        <button id="dagZoomIn" class="rail-btn" type="button" title="Zoom in (+)">+</button>
-        <button id="dagZoomOut" class="rail-btn" type="button" title="Zoom out (-)">−</button>
+        <button id="dagZoomIn" class="rail-btn" type="button" title="Zoom in (+)" aria-label="Zoom in"><svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M8 3.5v9M3.5 8h9"/></svg></button>
+        <button id="dagZoomOut" class="rail-btn" type="button" title="Zoom out (-)" aria-label="Zoom out"><svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M3.5 8h9"/></svg></button>
         <div class="rail-sep"></div>
         <button id="dagFit" class="rail-btn" type="button" title="Fit to view (0)" aria-label="Fit to view"><svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M2.5 5.5V3a.5.5 0 0 1 .5-.5h2.5M10.5 2.5H13a.5.5 0 0 1 .5.5v2.5M13.5 10.5V13a.5.5 0 0 1-.5.5h-2.5M5.5 13.5H3a.5.5 0 0 1-.5-.5v-2.5"/></svg></button>
         <button id="dagOrient" class="rail-btn" type="button" title="Toggle Horizontal / Vertical layout" aria-label="Toggle layout orientation"><svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h10M10.5 2.5L13 5l-2.5 2.5M13 11H3M5.5 8.5L3 11l2.5 2.5"/></svg></button>
@@ -1481,7 +1482,7 @@ button, input, textarea, select {
       <div class="insp-header">
         <div class="insp-title-row">
           <div id="inspTitle" class="insp-title">Select a node</div>
-          <button id="btnCloseInspector" class="btn icon-only sm" type="button" aria-label="Close inspector">×</button>
+          <button id="btnCloseInspector" class="btn icon-only sm" type="button" aria-label="Close inspector"><svg class="ic-sm" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>
         </div>
         <div id="inspSubRow" class="insp-sub-row"></div>
       </div>
@@ -1627,6 +1628,30 @@ button, input, textarea, select {
       }
     }
     return node;
+  }
+
+  const UI_ICON_PATHS = {
+    'chev-right': 'M6 3.5L10.5 8L6 12.5',
+    'chev-down': 'M3.5 6L8 10.5L12.5 6',
+    'arrow-right': 'M3 8h10M9 4l4 4-4 4',
+    'arrow-up': 'M8 13V3M4 7l4-4 4 4',
+    'arrow-down': 'M8 3v10M4 9l4 4 4-4',
+    'check': 'M3.2 8.4L6.4 11.6L12.8 4.8',
+    'alert': 'M8 3L14 13H2L8 3ZM8 6.8v2.6M8 11.2h.01'
+  };
+
+  function uiIcon(name, cls = 'ic-sm') {
+    const d = UI_ICON_PATHS[name] || UI_ICON_PATHS['chev-right'];
+    return svgEl('svg', {
+      class: cls,
+      viewBox: '0 0 16 16',
+      fill: 'none',
+      stroke: 'currentColor',
+      'stroke-width': '1.7',
+      'stroke-linecap': 'round',
+      'stroke-linejoin': 'round',
+      'aria-hidden': 'true'
+    }, [svgEl('path', { d })]);
   }
 
   const cssVar = (name, fb) => {
@@ -1826,8 +1851,12 @@ button, input, textarea, select {
   function updateChrome() {
     if (!DATA) return;
     const chainTxt = DATA.chain_id ? shortHash(DATA.chain_id, 14) : `head #${DATA.head_seq || 0}`;
-    const verPrefix = DATA.verified ? '✓ Verified · ' : '⚠ Unverified · ';
-    $('chainIdBadge').textContent = verPrefix + chainTxt;
+    const badge = $('chainIdBadge');
+    badge.className = 'mono ic-inline';
+    badge.replaceChildren(
+      uiIcon(DATA.verified ? 'check' : 'alert'),
+      document.createTextNode((DATA.verified ? 'Verified · ' : 'Unverified · ') + chainTxt)
+    );
     $('chainPill').title = (DATA.verified ? 'Chain verified' : 'Chain unverified') + ' · ' + (DATA.chain_id || chainTxt);
     $('liveDot').className = DATA.read_only ? 'live-dot readonly' : 'live-dot';
 
@@ -1968,7 +1997,7 @@ button, input, textarea, select {
           }
         }
       }, [
-        el('span', { cls: 'tree-caret', text: collapsed ? '▸' : '▾' }),
+        el('span', { cls: 'tree-caret' }, [uiIcon(collapsed ? 'chev-right' : 'chev-down')]),
         el('span', { cls: 'tree-group-name', text: g.name }),
         el('span', { cls: 'tree-group-count', text: String(g.items.length) })
       ]);
@@ -2305,9 +2334,8 @@ button, input, textarea, select {
     host.appendChild(el('div', { cls: 'dos-header-bar' }, [
       el('div', { cls: 'dos-chain-status' }, [
         el('span', {
-          cls: 'dos-verify-tag' + (isVerified ? '' : ' unverified'),
-          text: isVerified ? '✓ Verified' : '⚠ Unverified'
-        }),
+          cls: 'dos-verify-tag ic-inline' + (isVerified ? '' : ' unverified')
+        }, [uiIcon(isVerified ? 'check' : 'alert'), isVerified ? 'Verified' : 'Unverified']),
         el('span', { cls: 'dos-chain-id', text: chainShort })
       ]),
       trustItems
@@ -2364,7 +2392,7 @@ button, input, textarea, select {
         ]),
         el('span', { cls: 'dos-scope-right' }, [
           el('span', { cls: trustCls, text: trustTxt }),
-          el('span', { cls: 'dos-scope-chev', text: '›' })
+          el('span', { cls: 'dos-scope-chev' }, [uiIcon('chev-right')])
         ])
       ]));
 
@@ -2399,7 +2427,7 @@ button, input, textarea, select {
                 }
               }
             }, [
-              el('span', { cls: 'dos-file-name', text: `${isOpen ? '▾' : '▸'} ${nodeTitle(r)}` }),
+              el('span', { cls: 'dos-file-name ic-inline' }, [uiIcon(isOpen ? 'chev-down' : 'chev-right'), nodeTitle(r)]),
               el('span', { cls: metaCls, text: originLbl })
             ])
           ]);
@@ -2411,11 +2439,10 @@ button, input, textarea, select {
               el('div', { cls: 'dos-inline-ev-bar' }, [
                 el('span', { cls: 'mono', text: `#${r.seq} · ${shortHash(r.item_hash || r.hash, 12)}` }),
                 el('button', {
-                  cls: 'btn sm',
+                  cls: 'btn sm ic-inline',
                   type: 'button',
-                  text: 'Inspect & Lineage →',
                   on: { click: () => { WB_EVIDENCE_SEQ = null; selectNode(r.seq, true); } }
-                })
+                }, ['Inspect & Lineage', uiIcon('arrow-right')])
               ])
             ]);
             row.appendChild(inlineWrap);
@@ -3065,7 +3092,7 @@ button, input, textarea, select {
         transform: `translate(${gb.x + gb.w - 28} ${gb.y + 10})`
       });
       btnG.appendChild(svgEl('rect', { class: 'scope-toggle-bg', x: 0, y: 0, width: 18, height: 18, rx: 4 }));
-      btnG.appendChild(svgEl('text', { class: 'scope-toggle-ic', x: 9, y: 12.5, 'text-anchor': 'middle' }, ['↕']));
+      btnG.appendChild(svgEl('path', { d: 'M6 7.5L9 5L12 7.5M6 10.5L9 13L12 10.5', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.4', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }));
       btnG.appendChild(svgEl('title', {}, ['Collapse scope group']));
       btnG.addEventListener('click', (ev) => {
         ev.stopPropagation();
@@ -3162,7 +3189,7 @@ button, input, textarea, select {
       if (v.kind === 'group-collapsed') {
         const expG = svgEl('g', { class: 'scope-toggle-btn', transform: `translate(${p.w - 24} 5)` });
         expG.appendChild(svgEl('rect', { class: 'scope-toggle-bg', x: 0, y: 0, width: 18, height: 18, rx: 4 }));
-        expG.appendChild(svgEl('text', { class: 'scope-toggle-ic', x: 9, y: 12.5, 'text-anchor': 'middle' }, ['↕']));
+        expG.appendChild(svgEl('path', { d: 'M6 7.5L9 5L12 7.5M6 10.5L9 13L12 10.5', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.4', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }));
         expG.appendChild(svgEl('title', {}, ['Expand scope group']));
         expG.addEventListener('click', (ev) => {
           ev.stopPropagation();
@@ -3271,7 +3298,7 @@ button, input, textarea, select {
   function makeSection(title, contentNode, flush = false, defaultOpen = true) {
     let open = defaultOpen;
     const body = el('div', { cls: 'sec-body' + (flush ? ' flush' : '') + (open ? '' : ' hidden') }, [contentNode]);
-    const caret = el('span', { cls: 'mono', text: open ? '▾' : '▸' });
+    const caret = el('span', { cls: 'ic-inline' }, [uiIcon(open ? 'chev-down' : 'chev-right')]);
     const hdr = el('button', {
       cls: 'sec-hdr',
       type: 'button',
@@ -3279,7 +3306,7 @@ button, input, textarea, select {
         click: () => {
           open = !open;
           body.classList.toggle('hidden', !open);
-          caret.textContent = open ? '▾' : '▸';
+          caret.replaceChildren(uiIcon(open ? 'chev-down' : 'chev-right'));
         }
       }
     }, [el('span', { text: title }), caret]);
@@ -3329,17 +3356,15 @@ button, input, textarea, select {
       ]),
       el('div', { cls: 'banner-actions' }, [
         el('button', {
-          cls: 'btn sm' + (DIFF_A === n.seq ? ' active' : ''),
+          cls: 'btn sm ic-inline' + (DIFF_A === n.seq ? ' active' : ''),
           type: 'button',
-          text: DIFF_A === n.seq ? 'A ✓' : 'Set A',
           on: { click: () => setDiffSlot('A', n.seq) }
-        }),
+        }, DIFF_A === n.seq ? ['A', uiIcon('check')] : ['Set A']),
         el('button', {
-          cls: 'btn sm' + (DIFF_B === n.seq ? ' active' : ''),
+          cls: 'btn sm ic-inline' + (DIFF_B === n.seq ? ' active' : ''),
           type: 'button',
-          text: DIFF_B === n.seq ? 'B ✓' : 'Set B',
           on: { click: () => setDiffSlot('B', n.seq) }
-        })
+        }, DIFF_B === n.seq ? ['B', uiIcon('check')] : ['Set B'])
       ])
     );
 
@@ -3399,7 +3424,7 @@ button, input, textarea, select {
       }
       const evBox = renderEvidenceBox(activeEv, () => renderInspector());
       if (evBox) evWrap.appendChild(evBox);
-      ov.appendChild(makeSection('Evidence', evWrap, true, true));
+      ov.appendChild(makeSection('Evidence', evWrap, false, true));
     }
 
     // 3. Dagster Hairline Metadata Table
@@ -3423,7 +3448,7 @@ button, input, textarea, select {
         el('td', { cls: 'mono', text: v })
       ])))
     ]);
-    ov.appendChild(makeSection('Metadata', tbl, false, true));
+    ov.appendChild(makeSection('Metadata', tbl, true, false));
 
     // 4. Causal Lineage (Upstream & Downstream)
     const byHash = new Map((DATA.nodes || []).map(x => [x.hash, x]));
@@ -3437,7 +3462,7 @@ button, input, textarea, select {
           cls: 'lineage-link', type: 'button',
           on: { click: () => selectNode(u.seq, true) }
         }, [
-          el('span', { text: `↑ ${nodeTitle(u)}` }),
+          el('span', { cls: 'ic-inline' }, [uiIcon('arrow-up'), nodeTitle(u)]),
           el('span', { cls: 'mono', text: `#${u.seq}` })
         ]));
       }
@@ -3446,7 +3471,7 @@ button, input, textarea, select {
           cls: 'lineage-link', type: 'button',
           on: { click: () => selectNode(d.seq, true) }
         }, [
-          el('span', { text: `↓ ${nodeTitle(d)}` }),
+          el('span', { cls: 'ic-inline' }, [uiIcon('arrow-down'), nodeTitle(d)]),
           el('span', { cls: 'mono', text: `#${d.seq}` })
         ]));
       }
@@ -3788,7 +3813,7 @@ button, input, textarea, select {
       try {
         if (navigator.clipboard) {
           await navigator.clipboard.writeText($('offlineCmd').value);
-          btn.textContent = 'Copied ✓';
+          btn.textContent = 'Copied';
           setTimeout(() => { btn.textContent = 'Copy command'; }, 1500);
         }
       } catch {
