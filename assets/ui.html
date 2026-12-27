@@ -718,8 +718,8 @@ button, input, textarea, select {
 }
 
 
-/* ── Timeline Waterfall (Minimal Pure-White Architectural) ─────────────── */
-.timeline-view {
+/* ── Dossier View (Native Nested Proof & Trust Outline) ────────────────── */
+.dossier-view {
   flex: 1 1 auto;
   min-width: 0;
   background: var(--surface);
@@ -727,127 +727,172 @@ button, input, textarea, select {
   display: flex;
   flex-direction: column;
 }
-.tl-inner {
+.dos-inner {
   width: 100%;
-  max-width: 1200px;
+  max-width: 820px;
   margin: 0 auto;
+  padding: var(--gap-4) 24px 48px;
   display: flex;
   flex-direction: column;
+  gap: var(--gap-3);
 }
-.wf-rows {
-  display: flex;
-  flex-direction: column;
-}
-.wf-row {
-  display: flex;
-  align-items: center;
-  border-bottom: 1px solid var(--border);
-  cursor: pointer;
-  transition: background 0.1s;
-}
-.wf-row:hover { background: var(--surface-hover); }
-.wf-row.selected { background: var(--accent-soft); }
-.wf-row-meta {
-  width: var(--wf-label-w);
-  flex: 0 0 var(--wf-label-w);
-  padding: var(--gap-4) 20px;
-  border-right: 1px solid var(--border);
-  display: flex;
-  flex-direction: column;
-  gap: var(--gap-0);
-  min-width: 0;
-}
-.wf-row.nested .wf-row-meta {
-  padding-left: 32px;
-}
-.wf-row-top {
+.dos-trust-bar {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--gap-2);
+  flex-wrap: wrap;
+  padding-bottom: var(--gap-3);
+  border-bottom: 1px solid var(--border);
+  font-size: var(--text-xs);
+  color: var(--ink-muted);
 }
-.wf-row-title {
-  font-size: var(--text-sm);
+.dos-trust-items {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--gap-3);
+  flex-wrap: wrap;
+}
+.dos-trust-item {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--gap-1);
+}
+.dos-trust-num {
+  font-family: var(--font-mono);
   font-weight: 600;
   color: var(--ink);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+}
+
+.dos-scope {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-2);
+}
+.dos-scope.nested {
+  margin-left: 8px;
+  padding-left: var(--gap-4);
+  border-left: 1px solid var(--border-strong);
+  margin-top: var(--gap-2);
+}
+.dos-scope.pending {
+  border-left: 2px solid var(--warn-dot);
+  padding-left: var(--gap-4);
+}
+.dos-scope-hdr {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--gap-3);
+  cursor: pointer;
+  padding: 2px 0;
+}
+.dos-scope-hdr:hover .dos-scope-title { color: var(--accent); }
+.dos-scope-left {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--gap-2);
   min-width: 0;
 }
-.wf-row-alert {
+.dos-scope-title {
+  font-size: var(--text-base);
+  font-weight: 650;
+  color: var(--ink);
+  word-break: break-word;
+}
+.dos-scope-trust {
+  font-family: var(--font-mono);
   font-size: var(--text-2xs);
-  font-weight: 600;
+  color: var(--ink-muted);
   white-space: nowrap;
   flex: 0 0 auto;
 }
-.wf-row-alert.warn { color: var(--warn-ink); }
-.wf-row-alert.err { color: var(--err-ink); }
-.wf-row-actor {
-  font-size: var(--text-xs);
+.dos-scope-trust.env { color: var(--role-env-ink); }
+.dos-scope-trust.warn { color: var(--warn-ink); font-weight: 600; }
+.dos-scope-trust.err { color: var(--err-ink); font-weight: 600; }
+.dos-scope-cmd {
+  font-family: var(--font-mono);
+  font-size: var(--text-2xs);
   color: var(--ink-muted);
-  white-space: nowrap;
+  padding-left: 15px;
+  word-break: break-word;
+}
+
+.dos-files {
+  display: flex;
+  flex-direction: column;
+  padding-left: 15px;
+}
+.dos-file-row {
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+}
+.dos-file-row:last-child { border-bottom: 1px solid var(--border); }
+.dos-file-btn {
+  width: 100%;
+  border: none;
+  background: transparent;
+  padding: 8px 2px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--gap-3);
+  cursor: pointer;
+  text-align: left;
+  transition: color 0.1s;
+}
+.dos-file-btn:hover .dos-file-name { color: var(--accent); }
+.dos-file-name {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  font-weight: 550;
+  color: var(--ink);
   overflow: hidden;
   text-overflow: ellipsis;
-}
-.wf-track-cell {
-  flex: 1 1 auto;
+  white-space: nowrap;
   min-width: 0;
-  padding: var(--gap-4) 24px;
 }
-.wf-track {
-  position: relative;
-  height: 18px;
-  width: 100%;
-  background-image: linear-gradient(to right, var(--wf-gridline) 1px, transparent 1px);
-  background-size: 25% 100%;
+.dos-file-meta {
+  font-size: var(--text-2xs);
+  color: var(--ink-muted);
+  white-space: nowrap;
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--gap-2);
 }
-.wf-span-bar {
-  position: absolute;
-  top: 2px;
-  height: 14px;
-  border-radius: var(--radius-xs);
-  background: var(--wf-bar-open-bg);
-  border: 1px solid var(--wf-bar-open-border);
-  min-width: 12px;
-  transition: border-color 0.12s, box-shadow 0.12s;
+.dos-file-meta.human { color: var(--ink-secondary); font-weight: 550; }
+.dos-file-meta.env { color: var(--role-env-ink); }
+.dos-inline-ev {
+  padding: 0 0 var(--gap-3);
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-2);
 }
-.wf-span-bar.ok {
-  background: var(--wf-bar-ok-bg);
-  border-color: var(--wf-bar-ok-border);
+.dos-inline-ev-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--gap-2);
+  font-size: var(--text-2xs);
+  color: var(--ink-muted);
 }
-.wf-span-bar.warn {
-  background: var(--wf-bar-warn-bg);
-  border-color: var(--wf-bar-warn-border);
-  border-style: dashed;
+
+.dos-gate-panel {
+  padding: var(--gap-2) 0 var(--gap-2) 15px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-2);
 }
-.wf-span-bar.err {
-  background: var(--wf-bar-err-bg);
-  border-color: var(--wf-bar-err-border);
+.dos-gate-instr {
+  font-size: var(--text-sm);
+  color: var(--ink);
 }
-.wf-span-bar.selected {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 2px var(--accent-ring);
-}
-.wf-pin {
-  position: absolute;
-  top: 50%;
-  transform: translate(-50%, -50%);
-  width: 8px;
-  height: 8px;
-  border-radius: var(--radius-pill);
-  border: 2px solid var(--surface);
-  background: var(--ink-secondary);
-  cursor: pointer;
-  padding: 0;
-  z-index: 3;
-}
-.wf-pin.ok { background: var(--ok-dot); }
-.wf-pin.warn { background: var(--warn-dot); }
-.wf-pin.err { background: var(--err-dot); }
-.wf-pin.selected {
-  background: var(--accent);
-  box-shadow: 0 0 0 2px var(--accent-ring);
+.dos-children {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-2);
 }
 
 /* Shared Evidence Preview Fade & Underline Tabs */
@@ -1212,16 +1257,11 @@ button, input, textarea, select {
   }
 }
 @media (max-width: 720px) {
-  .wf-row { flex-direction: column; align-items: stretch; }
-  .wf-row-meta {
-    width: auto;
-    flex: 0 0 auto;
-    border-right: none;
-    padding: 14px var(--gap-4) 6px;
-  }
-  .wf-row.nested .wf-row-meta { padding-left: 26px; }
-  .wf-track-cell { padding: 4px var(--gap-4) 14px; }
-  .wf-row.nested .wf-track-cell { padding-left: 26px; }
+  .dos-inner { padding: var(--gap-3) var(--gap-4) 40px; }
+  .dos-scope.nested { margin-left: 4px; padding-left: var(--gap-3); }
+  .dos-files { padding-left: 8px; }
+  .dos-gate-panel { padding-left: 8px; }
+  .dos-scope-cmd { padding-left: 8px; }
 }
 @media (max-width: 640px) {
   .topnav { padding: 0 10px; gap: var(--gap-2); }
@@ -1244,7 +1284,7 @@ button, input, textarea, select {
         <span>ddp</span>
       </div>
       <nav class="nav-tabs" aria-label="Primary Views">
-        <button id="navTimeline" class="nav-tab active" type="button">Timeline</button>
+        <button id="navDossier" class="nav-tab active" type="button">Dossier</button>
         <button id="navLineage" class="nav-tab" type="button">Lineage</button>
       </nav>
     </div>
@@ -1291,9 +1331,9 @@ button, input, textarea, select {
       <div id="treeScroll" class="tree-scroll"></div>
     </aside>
 
-    <!-- Default Primary View: Timeline Overview & Causal Span Waterfall -->
-    <main id="timelineView" class="timeline-view">
-      <div id="timelineInner" class="tl-inner"></div>
+    <!-- Default Primary View: Nested Delegation & Trust Dossier -->
+    <main id="dossierView" class="dossier-view">
+      <div id="dossierInner" class="dos-inner"></div>
     </main>
 
     <!-- Secondary View: Lineage Topology Canvas -->
@@ -1381,7 +1421,8 @@ button, input, textarea, select {
 
   // ── Application State ───────────────────────────────────────────────────
   let DATA = null;
-  let PRIMARY_VIEW = 'timeline';    // 'timeline' | 'lineage'
+  let PRIMARY_VIEW = 'dossier';     // 'dossier' | 'lineage'
+  let OPEN_FILES = new Set();       // seqs expanded inline inside Dossier
   let EXPANDED_BLOBS = new Set();   // blob hashes expanded past clamp
   let WB_EVIDENCE_SEQ = null;       // active artifact preview tab inside Timeline workbench
   let GRAPH_MODE = 'flow';          // 'flow' (Scope Groups) | 'files'
@@ -1658,7 +1699,7 @@ button, input, textarea, select {
       gc.classList.add('hidden');
     }
 
-    $('navTimeline').classList.toggle('active', PRIMARY_VIEW === 'timeline');
+    $('navDossier').classList.toggle('active', PRIMARY_VIEW === 'dossier');
     $('navLineage').classList.toggle('active', PRIMARY_VIEW === 'lineage');
     $('btnGatesFilter').classList.toggle('active', FILTER_GATES_ONLY);
     $('btnGatesFilter').setAttribute('aria-pressed', String(FILTER_GATES_ONLY));
@@ -1675,7 +1716,7 @@ button, input, textarea, select {
     $('btnHideLogs').setAttribute('aria-pressed', String(!HIDE_LOGS));
     $('btnHideLogs').title = HIDE_LOGS ? 'Show log records' : 'Hide log records';
 
-    $('timelineView').classList.toggle('hidden', inLineage);
+    $('dossierView').classList.toggle('hidden', inLineage);
     $('lineageView').classList.toggle('hidden', !inLineage);
   }
 
@@ -1883,113 +1924,74 @@ button, input, textarea, select {
     return box;
   }
 
-  // ── Causal Span Builder (Logical Seq #1 -> #N, Zero Fake Timestamps) ───
-  function buildCausalSpans(allNodes, visibleNodes, gateMap, idRes) {
-    const visibleSet = new Set(visibleNodes.map(n => n.seq));
-    const maxSeq = Math.max(1, ...allNodes.map(n => n.seq));
-    const byScope = new Map(); // scopeHash -> { submit, regs, deliver }
-    const standalone = [];
-
-    for (const n of allNodes) {
-      if (n.op === 'submit') {
-        if (!byScope.has(n.hash)) byScope.set(n.hash, { submit: n, regs: [], deliver: null });
-        else byScope.get(n.hash).submit = n;
-      } else if (n.scope) {
-        if (!byScope.has(n.scope)) byScope.set(n.scope, { submit: null, regs: [], deliver: null });
-        const g = byScope.get(n.scope);
-        if (n.op === 'register') g.regs.push(n);
-        else if (n.op === 'deliver') g.deliver = n;
-      } else {
-        standalone.push(n);
-      }
-    }
-
-    const spans = [];
-    for (const [scopeHash, g] of byScope.entries()) {
-      const members = [];
-      if (g.submit) members.push(g.submit);
-      for (const r of g.regs) members.push(r);
-      if (g.deliver) members.push(g.deliver);
-      const visMembers = members.filter(m => visibleSet.has(m.seq));
-      if (!visMembers.length) continue;
-
-      const startNode = g.submit || g.regs[0] || g.deliver;
-      const startSeq = startNode.seq;
-      const gate = gateMap.get(scopeHash);
-      const isPendingGate = Boolean(gate && gate.status === 'pending');
-      const endSeq = g.deliver
-        ? g.deliver.seq
-        : (isPendingGate ? maxSeq : Math.max(startSeq, ...members.map(m => m.seq)));
-
-      const actorNode = g.deliver || g.regs[0] || g.submit;
-      const status = g.deliver
-        ? nodeStatus(g.deliver, gateMap)
-        : (g.submit ? nodeStatus(g.submit, gateMap) : { label: 'Open', tone: 'neutral', dot: 'open' });
-
-      const visRegs = g.regs.filter(r => visibleSet.has(r.seq));
-      const isNested = Boolean(g.submit && g.submit.seq > 1);
-
-      spans.push({
-        scopeHash,
-        submit: g.submit,
-        deliver: g.deliver,
-        regs: visRegs,
-        allRegs: g.regs,
-        members: new Set(members.map(m => m.seq)),
-        anchorSeq: (g.submit && isPendingGate) ? g.submit.seq : (g.deliver ? g.deliver.seq : startNode.seq),
-        title: g.submit ? nodeTitle(g.submit) : `Scope ${shortHash(scopeHash, 8)}`,
-        actor: idRes.displayName(actorNode),
-        startSeq,
-        endSeq,
-        status,
-        isPendingGate,
-        isNested
-      });
-    }
-
-    for (const n of standalone) {
-      if (!visibleSet.has(n.seq)) continue;
-      spans.push({
-        scopeHash: n.hash,
-        submit: n,
-        deliver: null,
-        regs: [],
-        allRegs: [],
-        members: new Set([n.seq]),
-        anchorSeq: n.seq,
-        title: nodeTitle(n),
-        actor: idRes.displayName(n),
-        startSeq: n.seq,
-        endSeq: n.seq,
-        status: nodeStatus(n, gateMap),
-        isPendingGate: false,
-        isNested: false
-      });
-    }
-
-    spans.sort((a, b) => a.startSeq - b.startSeq);
-    return spans;
-  }
-
   // ── Concise Scope Title (Extract Script/Target from CLI argv) ──────────
-  function shortScopeTitle(sp) {
-    const meta = sp.submit && sp.submit.body && sp.submit.body.meta;
+  function shortScopeTitle(submitNode, fallback) {
+    const meta = submitNode && submitNode.body && submitNode.body.meta;
     if (meta && Array.isArray(meta.argv) && meta.argv.length) {
       const runners = new Set(['python', 'python3', 'node', 'bash', 'sh', 'uv', 'cargo', 'rscript', 'julia']);
       for (const tok of meta.argv) {
         const s = String(tok);
         if (!s || s.startsWith('-') || runners.has(s.toLowerCase())) continue;
-        const base = s.split('/').pop();
-        return base || s;
+        return s.split('/').pop() || s;
       }
       return String(meta.argv[0]);
     }
-    return sp.title;
+    return fallback;
   }
 
-  // ── Minimal Pure-White Waterfall View ───────────────────────────────────
-  function renderTimeline() {
-    const host = $('timelineInner');
+  // ── Native Delegation Scope Tree Builder (parent_scope -> submit -> regs -> deliver)
+  function buildScopeTree(allNodes, gateMap, idRes) {
+    const byHash = new Map(allNodes.map(n => [n.hash, n]));
+    const scopes = new Map(); // scopeHash -> node obj
+    const ensure = (h) => {
+      if (!scopes.has(h)) {
+        scopes.set(h, {
+          scopeHash: h,
+          parentScope: null,
+          submit: null,
+          regs: [],
+          deliver: null,
+          children: []
+        });
+      }
+      return scopes.get(h);
+    };
+
+    for (const n of allNodes) {
+      if (n.op === 'submit') {
+        const s = ensure(n.hash);
+        s.submit = n;
+        const ps = (n.body && n.body.parent_scope) || n.scope || null;
+        if (ps && ps !== n.hash) s.parentScope = ps;
+      } else if (n.scope) {
+        const s = ensure(n.scope);
+        if (n.op === 'register') s.regs.push(n);
+        else if (n.op === 'deliver') s.deliver = n;
+      }
+    }
+
+    const roots = [];
+    for (const s of scopes.values()) {
+      if (s.parentScope && scopes.has(s.parentScope)) {
+        scopes.get(s.parentScope).children.push(s);
+      } else {
+        roots.push(s);
+      }
+    }
+
+    const sortKey = (s) => (s.submit ? s.submit.seq : (s.regs[0] ? s.regs[0].seq : (s.deliver ? s.deliver.seq : 0)));
+    const sortRec = (list) => {
+      list.sort((a, b) => sortKey(a) - sortKey(b));
+      for (const x of list) sortRec(x.children);
+    };
+    sortRec(roots);
+
+    return { roots, byHash };
+  }
+
+  // ── Dossier View (Nested Proof Outline + Trust Boundaries + Inline Evidence)
+  function renderDossier() {
+    const host = $('dossierInner');
     host.replaceChildren();
     if (!DATA || !Array.isArray(DATA.nodes) || !DATA.nodes.length) {
       host.appendChild(el('div', { cls: 'empty-state', text: 'No provenance records loaded.' }));
@@ -1997,84 +1999,164 @@ button, input, textarea, select {
     }
 
     const allNodes = DATA.nodes;
-    const visibleNodes = getFilteredNodes();
     const idRes = buildIdentityResolver(allNodes);
     const gateMap = getGateMap(DATA);
-    const spans = buildCausalSpans(allNodes, visibleNodes, gateMap, idRes);
+    const { roots } = buildScopeTree(allNodes, gateMap, idRes);
 
-    if (!spans.length) {
-      host.appendChild(el('div', { cls: 'empty-state', text: 'No matching spans.' }));
-      return;
+    // Trust-tier artifact summary (one calm hairline row at top)
+    let cntHuman = 0, cntEnv = 0, cntAgent = 0;
+    for (const n of allNodes) {
+      if (n.op !== 'register') continue;
+      const rk = roleKey(n.writer_role);
+      if (rk === 'human' || rk === 'host') cntHuman++;
+      else if (rk === 'environment') cntEnv++;
+      else cntAgent++;
     }
+    const trustItems = el('div', { cls: 'dos-trust-items' }, [
+      cntHuman > 0 ? el('span', { cls: 'dos-trust-item' }, [
+        el('span', { cls: 'dos-trust-num', text: String(cntHuman) }),
+        el('span', { text: 'Human-pinned' })
+      ]) : null,
+      cntEnv > 0 ? el('span', { cls: 'dos-trust-item' }, [
+        el('span', { cls: 'dos-trust-num', text: String(cntEnv) }),
+        el('span', { text: 'Env-witnessed' })
+      ]) : null,
+      cntAgent > 0 ? el('span', { cls: 'dos-trust-item' }, [
+        el('span', { cls: 'dos-trust-num', text: String(cntAgent) }),
+        el('span', { text: 'Agent-authored' })
+      ]) : null
+    ]);
+    host.appendChild(el('div', { cls: 'dos-trust-bar' }, [
+      el('span', { text: 'Trust Provenance' }),
+      trustItems
+    ]));
 
-    const minSeq = allNodes[0].seq;
-    const maxSeq = allNodes[allNodes.length - 1].seq;
-    const seqSpan = Math.max(1, maxSeq - minSeq);
-    const pctOf = (s) => ((s - minSeq) / seqSpan) * 100;
+    function renderScope(sc, depth) {
+      const gate = gateMap.get(sc.scopeHash);
+      const isPendingGate = Boolean(gate && gate.status === 'pending');
+      const anchor = (sc.submit && isPendingGate) ? sc.submit : (sc.deliver || sc.submit || sc.regs[0]);
+      const status = sc.deliver
+        ? nodeStatus(sc.deliver, gateMap)
+        : (sc.submit ? nodeStatus(sc.submit, gateMap) : { label: 'Open', tone: 'neutral', dot: 'open' });
+      const meta = (sc.submit && sc.submit.body && sc.submit.body.meta) || {};
+      const witness = sc.deliver && sc.deliver.body && sc.deliver.body.meta && sc.deliver.body.meta.exec_witness;
+      const actorNode = sc.deliver || sc.regs[0] || sc.submit;
+      const actorRole = roleKey(actorNode && actorNode.writer_role);
 
-    const wfRows = el('div', { cls: 'wf-rows' });
-    for (const sp of spans) {
-      const rowSelected = SELECTED_SEQ !== null && sp.members.has(SELECTED_SEQ);
-      const startPct = pctOf(sp.startSeq);
-      const endPct = pctOf(sp.endSeq);
-      const widthPct = Math.max(5, endPct - startPct);
+      // Right-hand trust / status label
+      let trustTxt = idRes.displayName(actorNode);
+      let trustCls = 'dos-scope-trust';
+      if (isPendingGate) {
+        trustTxt = 'Pending Human Sign-off';
+        trustCls += ' warn';
+      } else if (status.tone === 'err') {
+        trustTxt = `${idRes.displayName(actorNode)} · ${status.label}`;
+        trustCls += ' err';
+      } else if (actorRole === 'environment') {
+        trustTxt = witness && witness.net_isolated
+          ? `${idRes.displayName(actorNode)} · net-isolated`
+          : idRes.displayName(actorNode);
+        trustCls += ' env';
+      }
 
-      const bar = el('div', {
-        cls: `wf-span-bar ${sp.status.tone}` + (rowSelected ? ' selected' : ''),
-        title: `${sp.title} (${sp.status.label})`
+      const titleText = isPendingGate
+        ? `Human Gate #${sc.submit ? sc.submit.seq : ''}`
+        : shortScopeTitle(sc.submit, sc.submit ? nodeTitle(sc.submit) : `Scope ${shortHash(sc.scopeHash, 8)}`);
+
+      const scopeEl = el('section', {
+        cls: 'dos-scope' + (depth > 0 ? ' nested' : '') + (isPendingGate ? ' pending' : ''),
+        attrs: isPendingGate ? { id: 'dosPendingGate' } : {}
       });
-      bar.style.left = `${startPct.toFixed(2)}%`;
-      bar.style.width = `${Math.min(100 - startPct, widthPct).toFixed(2)}%`;
 
-      const track = el('div', { cls: 'wf-track' }, [bar]);
-      for (const r of sp.regs) {
-        const rst = nodeStatus(r, gateMap);
-        const pin = el('button', {
-          cls: `wf-pin ${rst.dot}` + (SELECTED_SEQ === r.seq ? ' selected' : ''),
-          type: 'button',
-          title: nodeTitle(r),
-          on: {
-            click: (ev) => {
-              ev.stopPropagation();
-              WB_EVIDENCE_SEQ = null;
-              selectNode(r.seq, true);
-            }
-          }
-        });
-        pin.style.left = `${pctOf(r.seq).toFixed(2)}%`;
-        track.appendChild(pin);
-      }
-
-      // Silent success, vocal exceptions: only show text label for Pending or Failed
-      let alertEl = null;
-      if (sp.status.tone === 'warn') {
-        alertEl = el('span', { cls: 'wf-row-alert warn', text: 'Pending' });
-      } else if (sp.status.tone === 'err') {
-        alertEl = el('span', { cls: 'wf-row-alert err', text: sp.status.label });
-      }
-
-      const rowEl = el('div', {
-        cls: 'wf-row' + (sp.isNested ? ' nested' : '') + (rowSelected ? ' selected' : ''),
-        on: {
-          click: () => {
-            WB_EVIDENCE_SEQ = null;
-            selectNode(sp.anchorSeq, true);
-          }
-        }
+      scopeEl.appendChild(el('div', {
+        cls: 'dos-scope-hdr',
+        on: { click: () => { if (anchor) { WB_EVIDENCE_SEQ = null; selectNode(anchor.seq, true); } } }
       }, [
-        el('div', { cls: 'wf-row-meta' }, [
-          el('div', { cls: 'wf-row-top' }, [
-            el('div', { cls: 'wf-row-title', text: shortScopeTitle(sp), title: sp.title }),
-            alertEl
-          ]),
-          el('div', { cls: 'wf-row-actor', text: sp.actor })
+        el('div', { cls: 'dos-scope-left' }, [
+          el('span', { cls: `tree-dot ${status.dot}` }),
+          el('span', { cls: 'dos-scope-title', text: titleText })
         ]),
-        el('div', { cls: 'wf-track-cell' }, [track])
-      ]);
-      wfRows.appendChild(rowEl);
+        el('span', { cls: trustCls, text: trustTxt })
+      ]));
+
+      if (Array.isArray(meta.argv) && meta.argv.length) {
+        scopeEl.appendChild(el('div', { cls: 'dos-scope-cmd', text: meta.argv.join(' ') }));
+      }
+
+      // Registered artifacts directly readable & inline-expandable
+      if (sc.regs.length) {
+        const filesWrap = el('div', { cls: 'dos-files' });
+        for (const r of sc.regs) {
+          const item = nodeItem(r);
+          const rk = roleKey(r.writer_role);
+          const isOpen = OPEN_FILES.has(r.seq);
+          const originLbl = rk === 'environment'
+            ? (formatBytes(item ? item.size : undefined))
+            : `${idRes.displayName(r)} · ${formatBytes(item ? item.size : undefined)}`;
+          const metaCls = 'dos-file-meta' + (rk === 'human' || rk === 'host' ? ' human' : (rk === 'environment' ? ' env' : ''));
+
+          const row = el('div', { cls: 'dos-file-row' }, [
+            el('button', {
+              cls: 'dos-file-btn',
+              type: 'button',
+              on: {
+                click: () => {
+                  if (OPEN_FILES.has(r.seq)) OPEN_FILES.delete(r.seq);
+                  else OPEN_FILES.add(r.seq);
+                  renderDossier();
+                }
+              }
+            }, [
+              el('span', { cls: 'dos-file-name', text: `${isOpen ? '▾' : '▸'} ${nodeTitle(r)}` }),
+              el('span', { cls: metaCls, text: originLbl })
+            ])
+          ]);
+
+          if (isOpen) {
+            const evBox = renderEvidenceBox(r, () => renderDossier());
+            const inlineWrap = el('div', { cls: 'dos-inline-ev' }, [
+              evBox || el('div', { cls: 'dos-scope-trust', text: 'External or metadata-only artifact.' }),
+              el('div', { cls: 'dos-inline-ev-bar' }, [
+                el('span', { cls: 'mono', text: `#${r.seq} · ${shortHash(r.item_hash || r.hash, 12)}` }),
+                el('button', {
+                  cls: 'btn sm',
+                  type: 'button',
+                  text: 'Inspect & Lineage →',
+                  on: { click: () => { WB_EVIDENCE_SEQ = null; selectNode(r.seq, true); } }
+                })
+              ])
+            ]);
+            row.appendChild(inlineWrap);
+          }
+          filesWrap.appendChild(row);
+        }
+        scopeEl.appendChild(filesWrap);
+      }
+
+      // Inline Gate Approval directly at the end of the proof outline
+      if (isPendingGate && !DATA.read_only) {
+        const noteInput = el('textarea', { cls: 'gate-note', attrs: { placeholder: 'Optional review note…' } });
+        scopeEl.appendChild(el('div', { cls: 'dos-gate-panel' }, [
+          meta.instructions ? el('div', { cls: 'dos-gate-instr', text: String(meta.instructions) }) : null,
+          noteInput,
+          el('div', { cls: 'gate-actions' }, [
+            el('button', { cls: 'btn ok', type: 'button', text: 'Approve', on: { click: () => triggerApprove(gate.scope, 'approved', noteInput.value) } }),
+            el('button', { cls: 'btn danger', type: 'button', text: 'Reject', on: { click: () => triggerApprove(gate.scope, 'rejected', noteInput.value) } }),
+            el('button', { cls: 'btn', type: 'button', text: 'Off-host Sign…', on: { click: () => startOfflineSign(gate.scope, 'approved') } })
+          ])
+        ]));
+      }
+
+      if (sc.children.length) {
+        const kids = el('div', { cls: 'dos-children' });
+        for (const ch of sc.children) kids.appendChild(renderScope(ch, depth + 1));
+        scopeEl.appendChild(kids);
+      }
+
+      return scopeEl;
     }
 
-    host.appendChild(wfRows);
+    for (const r of roots) host.appendChild(renderScope(r, 0));
   }
 
   // ── Projection Builders (Scope Groups vs Files) ─────────────────────────
@@ -2741,6 +2823,7 @@ button, input, textarea, select {
 
   // ── Blob Preview Loader ─────────────────────────────────────────────────
   function refreshActiveDetail() {
+    if (PRIMARY_VIEW === 'dossier') renderDossier();
     renderInspector();
   }
 
@@ -3093,15 +3176,15 @@ button, input, textarea, select {
       renderTree();
       renderDag();
     } else {
-      renderTimeline();
+      renderDossier();
     }
     renderInspector();
   }
 
   // ── Event Wiring ────────────────────────────────────────────────────────
   function bindEvents() {
-    $('navTimeline').addEventListener('click', () => {
-      PRIMARY_VIEW = 'timeline';
+    $('navDossier').addEventListener('click', () => {
+      PRIMARY_VIEW = 'dossier';
       renderAll();
     });
     $('navLineage').addEventListener('click', () => {
@@ -3110,7 +3193,7 @@ button, input, textarea, select {
       renderAll();
     });
     $('btnGatesFilter').addEventListener('click', () => {
-      if (PRIMARY_VIEW === 'timeline' && DATA) {
+      if (PRIMARY_VIEW === 'dossier' && DATA) {
         const pending = (DATA.gates || []).find(g => g.status === 'pending');
         if (pending) {
           const gn = (DATA.nodes || []).find(n => n.hash === pending.scope || n.seq === pending.seq);
