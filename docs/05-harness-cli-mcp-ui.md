@@ -79,7 +79,7 @@ v1 收敛自动配置写入到具备标准 JSON 配置与硬拦截 Hook 的主�
 ## 4. 实时决策图服务（`ddp ui`）
 
 - **双视图薄投影与零盲签边界**：
-  - 单文件零外链前端（`assets/ui.html`，完整设计规范见 `docs/ui-design-tokens.md`）提供 **Dossier**（默认嵌套委托审阅树，内联展开证据）与 **Lineage**（按因果序排列的 `Swimlanes` 身份泳道 + `Files` 产物血缘双模式 DAG，配右侧 `Inspector` 证据预览与 A/B Diff）两个互补切面；
+  - 单文件零外链前端（`assets/ui.html`，完整设计规范见 `docs/ui-design-tokens.md`）提供 **Dossier**（默认平级阶段审阅视图，Genesis 输入、独立执行阶段与非折叠人工审批卡分块呈现并支持内联展开证据）与 **Lineage**（按因果序排列的 `Swimlanes` 身份泳道 + `Files` 产物血缘双模式 DAG，配右侧 `Inspector` 证据预览与 A/B Diff）两个互补切面；
   - 人工审批 Gate 采用渐进披露两步确认：点击 `Approve` / `Reject` 后在确认区内完整展示 **Signed Scope Boundary**（待签 Scope 哈希及所有绑定 `refs` 记录与哈希），并支持离机签名（`Approve` / `Reject` 双决策切换）。
 - **严格读写分离**：
   - 查询与 SSE 推送始终使用 `SQLITE_OPEN_READONLY`（`mode=ro`）连接，监听 `MAX(seq)` 实时推送因果 DAG、一键反向依赖高亮与任意双节点并排对比（支持图片/Markdown/JSON/Diff）；
