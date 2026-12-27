@@ -804,23 +804,30 @@ button, input, textarea, select {
 .dos-scope {
   display: flex;
   flex-direction: column;
-  gap: var(--gap-2);
-}
-.dos-scope.nested {
-  margin-left: 8px;
-  padding-left: var(--gap-4);
-  border-left: 1px solid var(--border-strong);
-  margin-top: var(--gap-2);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  overflow: hidden;
 }
 .dos-scope.pending {
-  border-left: 2px solid var(--warn-dot);
-  padding-left: var(--gap-4);
+  border-color: var(--warn-border);
+  border-left: 3px solid var(--warn-dot);
 }
 .dos-scope-hdr-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--gap-2);
+  gap: var(--gap-1);
+  background: var(--surface-subtle);
+  padding: 6px 10px 6px 12px;
+  border-bottom: 1px solid var(--border);
+}
+.dos-scope.collapsed .dos-scope-hdr-row {
+  border-bottom: none;
+}
+.dos-scope.pending .dos-scope-hdr-row {
+  background: var(--warn-bg);
+  border-bottom-color: var(--warn-border);
 }
 .dos-scope-hdr {
   flex: 1 1 auto;
@@ -832,11 +839,14 @@ button, input, textarea, select {
   justify-content: space-between;
   gap: var(--gap-3);
   cursor: pointer;
-  padding: 4px 0;
+  padding: 2px 0;
   text-align: left;
 }
-.dos-scope-hdr:hover .dos-scope-title { color: var(--accent); }
-.dos-scope-hdr:hover .dos-scope-chev { color: var(--ink); }
+.dos-scope-hdr.static {
+  cursor: default;
+}
+.dos-scope-hdr:not(.static):hover .dos-scope-title { color: var(--accent); }
+.dos-scope-hdr:not(.static):hover .dos-scope-chev { color: var(--ink); }
 .dos-scope-count {
   font-family: var(--font-mono);
   font-size: var(--text-2xs);
@@ -857,7 +867,7 @@ button, input, textarea, select {
 }
 .dos-scope-inspect:hover {
   color: var(--ink);
-  background: var(--surface-subtle);
+  background: var(--surface-muted);
 }
 .dos-scope-left {
   display: inline-flex;
@@ -866,7 +876,7 @@ button, input, textarea, select {
   min-width: 0;
 }
 .dos-scope-title {
-  font-size: var(--text-base);
+  font-size: var(--text-sm);
   font-weight: 650;
   color: var(--ink);
   word-break: break-word;
@@ -893,8 +903,10 @@ button, input, textarea, select {
 .dos-scope-cmd {
   font-family: var(--font-mono);
   font-size: var(--text-xs);
-  color: var(--ink-muted);
-  padding-left: 15px;
+  color: var(--ink-secondary);
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
   word-break: break-word;
 }
 .lane-band { fill: transparent; }
@@ -910,21 +922,28 @@ button, input, textarea, select {
 .dos-files {
   display: flex;
   flex-direction: column;
-  padding-left: 15px;
 }
 .dos-file-row {
   border-top: 1px solid var(--border);
   display: flex;
   flex-direction: column;
 }
-.dos-file-row:last-child { border-bottom: 1px solid var(--border); }
+.dos-file-row:first-child { border-top: none; }
 .dos-file-row.log-muted .dos-file-name { color: var(--ink-muted); font-weight: 400; }
+.dos-file-hdr {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--gap-1);
+  padding: 0 10px 0 14px;
+}
 .dos-file-btn {
-  width: 100%;
-  min-height: 40px;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 38px;
   border: none;
   background: transparent;
-  padding: 8px 2px;
+  padding: 7px 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -956,7 +975,7 @@ button, input, textarea, select {
 .dos-file-meta.human { color: var(--ink-secondary); font-weight: 550; }
 .dos-file-meta.env { color: var(--role-env-ink); }
 .dos-inline-ev {
-  padding: 0 0 var(--gap-3);
+  padding: 0 14px var(--gap-3);
   display: flex;
   flex-direction: column;
   gap: var(--gap-2);
@@ -972,7 +991,7 @@ button, input, textarea, select {
 
 /* Gate Signing Boundary & Two-Step Confirmation */
 .dos-gate-panel {
-  padding: var(--gap-2) 0 var(--gap-2) 15px;
+  padding: 12px 14px 14px;
   display: flex;
   flex-direction: column;
   gap: var(--gap-2);
@@ -1050,6 +1069,9 @@ button, input, textarea, select {
   display: flex;
   flex-direction: column;
   gap: var(--gap-2);
+  padding: 10px 12px;
+  border-top: 1px solid var(--border);
+  background: var(--surface-subtle);
 }
 
 /* Shared Evidence Preview Fade & Underline Tabs */
@@ -1415,10 +1437,6 @@ button, input, textarea, select {
 }
 @media (max-width: 720px) {
   .dos-inner { padding: var(--gap-3) var(--gap-4) calc(96px + env(safe-area-inset-bottom, 0px)); }
-  .dos-scope.nested { margin-left: 4px; padding-left: var(--gap-3); }
-  .dos-files { padding-left: 8px; }
-  .dos-gate-panel { padding-left: 8px; }
-  .dos-scope-cmd { padding-left: 8px; }
   .rail-btn { width: 38px; height: 38px; }
 }
 @media (max-width: 640px) {
@@ -2073,7 +2091,7 @@ button, input, textarea, select {
   }
 
   // ── Shared Inline Evidence Preview (Dagster Fade + Show More Style) ────
-  function renderEvidenceBox(node, onToggleExpand) {
+  function renderEvidenceBox(node, onToggleExpand, opts) {
     const item = nodeItem(node);
     const blobHash = node && (node.item_hash || (item && item.hash));
     if (!blobHash || (item && item.external)) return null;
@@ -2132,10 +2150,12 @@ button, input, textarea, select {
         ]));
       }
     }
-    box.appendChild(el('div', { cls: 'blob-foot' }, [
-      el('span', { cls: 'mono', text: `${(item && item.mime) || cached.mime || 'blob'} · ${formatBytes(item ? item.size : cached.size)}` }),
-      cached.truncated ? el('span', { text: 'Truncated preview' }) : el('span', { cls: 'mono', text: shortHash(blobHash, 10) })
-    ]));
+    if (!(opts && opts.hideFooter)) {
+      box.appendChild(el('div', { cls: 'blob-foot' }, [
+        el('span', { cls: 'mono', text: `${(item && item.mime) || cached.mime || 'blob'} · ${formatBytes(item ? item.size : cached.size)}` }),
+        cached.truncated ? el('span', { text: 'Truncated preview' }) : el('span', { cls: 'mono', text: shortHash(blobHash, 10) })
+      ]));
+    }
     return box;
   }
 
@@ -2384,7 +2404,7 @@ button, input, textarea, select {
       }) : null
     ]));
 
-    function renderScope(sc, depth) {
+    function renderScope(sc, depth, includeChildren) {
       const gate = gateMap.get(sc.scopeHash);
       const isPendingGate = Boolean(gate && gate.status === 'pending');
       const anchor = (sc.submit && isPendingGate) ? sc.submit : (sc.deliver || sc.submit || sc.regs[0]);
@@ -2418,45 +2438,59 @@ button, input, textarea, select {
         ? 'Human Approval Gate'
         : shortScopeTitle(sc.submit, sc.submit ? nodeTitle(sc.submit) : `Scope ${shortHash(sc.scopeHash, 8)}`);
 
-      const isCollapsed = COLLAPSED_DOS_SCOPES.has(sc.scopeHash);
+      // Pending Human Approval Gate is always open (decision CTA, not a collapsible folder)
+      const isCollapsed = !isPendingGate && COLLAPSED_DOS_SCOPES.has(sc.scopeHash);
       const visibleRegs = sc.regs.filter(r => !HIDE_LOGS || !isLogNode(r));
+      const childList = includeChildren ? sc.children : [];
       const summaryParts = [];
       if (visibleRegs.length) summaryParts.push(`${visibleRegs.length} file${visibleRegs.length > 1 ? 's' : ''}`);
-      if (sc.children.length) summaryParts.push(`${sc.children.length} scope${sc.children.length > 1 ? 's' : ''}`);
+      if (childList.length) summaryParts.push(`${childList.length} sub-step${childList.length > 1 ? 's' : ''}`);
 
       const scopeEl = el('section', {
-        cls: 'dos-scope' + (depth > 0 ? ' nested' : '') + (isPendingGate ? ' pending' : '') + (isCollapsed ? ' collapsed' : ''),
+        cls: 'dos-scope' + (isPendingGate ? ' pending' : '') + (isCollapsed ? ' collapsed' : ''),
         attrs: isPendingGate ? { id: 'dosPendingGate' } : {}
       });
 
-      scopeEl.appendChild(el('div', { cls: 'dos-scope-hdr-row' }, [
-        el('button', {
-          cls: 'dos-scope-hdr',
-          type: 'button',
-          title: isCollapsed ? 'Expand scope' : 'Collapse scope',
-          attrs: { 'aria-expanded': String(!isCollapsed) },
-          on: {
-            click: () => {
-              if (COLLAPSED_DOS_SCOPES.has(sc.scopeHash)) COLLAPSED_DOS_SCOPES.delete(sc.scopeHash);
-              else COLLAPSED_DOS_SCOPES.add(sc.scopeHash);
-              renderDossier();
-            }
-          }
-        }, [
-          el('span', { cls: 'dos-scope-left' }, [
-            el('span', { cls: 'dos-scope-chev ic-inline' }, [uiIcon(isCollapsed ? 'chev-right' : 'chev-down')]),
-            el('span', { cls: `tree-dot ${status.dot}` }),
-            el('span', { cls: 'dos-scope-title', text: titleText }),
-            isCollapsed && summaryParts.length ? el('span', { cls: 'dos-scope-count', text: `(${summaryParts.join(', ')})` }) : null
-          ]),
-          el('span', { cls: 'dos-scope-right' }, [
-            el('span', { cls: trustCls, text: trustTxt })
+      const hdrMain = isPendingGate
+        ? el('div', { cls: 'dos-scope-hdr static' }, [
+            el('span', { cls: 'dos-scope-left' }, [
+              el('span', { cls: `tree-dot ${status.dot}` }),
+              el('span', { cls: 'dos-scope-title', text: titleText })
+            ]),
+            el('span', { cls: 'dos-scope-right' }, [
+              el('span', { cls: trustCls, text: trustTxt })
+            ])
           ])
-        ]),
+        : el('button', {
+            cls: 'dos-scope-hdr',
+            type: 'button',
+            title: isCollapsed ? 'Expand stage' : 'Collapse stage',
+            attrs: { 'aria-expanded': String(!isCollapsed) },
+            on: {
+              click: () => {
+                if (COLLAPSED_DOS_SCOPES.has(sc.scopeHash)) COLLAPSED_DOS_SCOPES.delete(sc.scopeHash);
+                else COLLAPSED_DOS_SCOPES.add(sc.scopeHash);
+                renderDossier();
+              }
+            }
+          }, [
+            el('span', { cls: 'dos-scope-left' }, [
+              el('span', { cls: 'dos-scope-chev ic-inline' }, [uiIcon(isCollapsed ? 'chev-right' : 'chev-down')]),
+              el('span', { cls: `tree-dot ${status.dot}` }),
+              el('span', { cls: 'dos-scope-title', text: titleText }),
+              isCollapsed && summaryParts.length ? el('span', { cls: 'dos-scope-count', text: `(${summaryParts.join(', ')})` }) : null
+            ]),
+            el('span', { cls: 'dos-scope-right' }, [
+              el('span', { cls: trustCls, text: trustTxt })
+            ])
+          ]);
+
+      scopeEl.appendChild(el('div', { cls: 'dos-scope-hdr-row' }, [
+        hdrMain,
         anchor ? el('button', {
           cls: 'dos-scope-inspect',
           type: 'button',
-          title: 'Inspect scope provenance and metadata',
+          title: 'Inspect provenance and metadata',
           attrs: { 'aria-label': `Inspect ${titleText}` },
           on: {
             click: (ev) => {
@@ -2473,7 +2507,7 @@ button, input, textarea, select {
           scopeEl.appendChild(el('div', { cls: 'dos-scope-cmd', text: meta.argv.join(' ') }));
         }
 
-        // Registered artifacts (honoring HIDE_LOGS, consistent origin · size metadata)
+        // Registered artifacts (honoring HIDE_LOGS, symmetric Inspect button)
         if (visibleRegs.length) {
           const filesWrap = el('div', { cls: 'dos-files' });
           for (const r of visibleRegs) {
@@ -2483,38 +2517,55 @@ button, input, textarea, select {
             const logRow = isLogNode(r);
             const originLbl = `${idRes.displayName(r)} · ${formatBytes(item ? item.size : undefined)}`;
             const metaCls = 'dos-file-meta' + (rk === 'human' || rk === 'host' ? ' human' : (rk === 'environment' ? ' env' : ''));
+            const mimeTxt = (item && item.mime) ? `${item.mime} · ` : '';
 
             const row = el('div', {
               cls: 'dos-file-row' + (logRow ? ' log-muted' : ''),
               attrs: { id: `dosFile_${r.seq}` }
             }, [
-              el('button', {
-                cls: 'dos-file-btn',
-                type: 'button',
-                on: {
-                  click: () => {
-                    if (OPEN_FILES.has(r.seq)) OPEN_FILES.delete(r.seq);
-                    else OPEN_FILES.add(r.seq);
-                    renderDossier();
-                  },
-                  dblclick: (ev) => {
-                    ev.stopPropagation();
-                    WB_EVIDENCE_SEQ = null;
-                    selectNode(r.seq, true);
+              el('div', { cls: 'dos-file-hdr' }, [
+                el('button', {
+                  cls: 'dos-file-btn',
+                  type: 'button',
+                  attrs: { 'aria-expanded': String(isOpen) },
+                  on: {
+                    click: () => {
+                      if (OPEN_FILES.has(r.seq)) OPEN_FILES.delete(r.seq);
+                      else OPEN_FILES.add(r.seq);
+                      renderDossier();
+                    },
+                    dblclick: (ev) => {
+                      ev.stopPropagation();
+                      WB_EVIDENCE_SEQ = null;
+                      selectNode(r.seq, true);
+                    }
                   }
-                }
-              }, [
-                el('span', { cls: 'dos-file-name ic-inline' }, [uiIcon(isOpen ? 'chev-down' : 'chev-right'), nodeTitle(r)]),
-                el('span', { cls: metaCls, text: originLbl })
+                }, [
+                  el('span', { cls: 'dos-file-name ic-inline' }, [uiIcon(isOpen ? 'chev-down' : 'chev-right'), nodeTitle(r)]),
+                  el('span', { cls: metaCls, text: originLbl })
+                ]),
+                el('button', {
+                  cls: 'dos-scope-inspect',
+                  type: 'button',
+                  title: 'Inspect artifact and lineage',
+                  attrs: { 'aria-label': `Inspect ${nodeTitle(r)}` },
+                  on: {
+                    click: (ev) => {
+                      ev.stopPropagation();
+                      WB_EVIDENCE_SEQ = null;
+                      selectNode(r.seq, true);
+                    }
+                  }
+                }, [uiIcon('panel-right')])
               ])
             ]);
 
             if (isOpen) {
-              const evBox = renderEvidenceBox(r, () => renderDossier());
+              const evBox = renderEvidenceBox(r, () => renderDossier(), { hideFooter: true });
               const inlineWrap = el('div', { cls: 'dos-inline-ev' }, [
                 evBox || el('div', { cls: 'dos-scope-trust', text: 'External or metadata-only artifact.' }),
                 el('div', { cls: 'dos-inline-ev-bar' }, [
-                  el('span', { cls: 'mono', text: `#${r.seq} · ${shortHash(r.item_hash || r.hash, 12)}` }),
+                  el('span', { cls: 'mono', text: `${mimeTxt}#${r.seq} · ${shortHash(r.item_hash || r.hash, 12)}` }),
                   el('button', {
                     cls: 'btn sm ic-inline',
                     type: 'button',
@@ -2534,9 +2585,9 @@ button, input, textarea, select {
           scopeEl.appendChild(renderGatePanel(gate, sc.submit, bySeq, byHash, idRes, () => renderDossier()));
         }
 
-        if (sc.children.length) {
+        if (childList.length) {
           const kids = el('div', { cls: 'dos-children' });
-          for (const ch of sc.children) kids.appendChild(renderScope(ch, depth + 1));
+          for (const ch of childList) kids.appendChild(renderScope(ch, depth + 1, true));
           scopeEl.appendChild(kids);
         }
       }
@@ -2544,7 +2595,16 @@ button, input, textarea, select {
       return scopeEl;
     }
 
-    for (const r of roots) host.appendChild(renderScope(r, 0));
+    // Flatten root Genesis Bootstrap so execution stages & approval gates render as peer stage cards
+    for (const r of roots) {
+      const isGenesisRoot = Boolean(r.submit && r.submit.seq === 1);
+      if (isGenesisRoot) {
+        host.appendChild(renderScope(r, 0, false));
+        for (const ch of r.children) host.appendChild(renderScope(ch, 0, true));
+      } else {
+        host.appendChild(renderScope(r, 0, true));
+      }
+    }
   }
 
   // ── Projection Builders (Scope Groups vs Files) ─────────────────────────
