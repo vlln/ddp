@@ -336,7 +336,10 @@ header h2{margin:0;font-size:var(--fs-lg);font-weight:600;letter-spacing:-0.02em
 .dag-node .sub-dir{fill:var(--text-dim);font-weight:400}
 .dag-node .sub-base{fill:var(--text);font-weight:600}
 .dag-node .role-tag{font-family:var(--mono);font-size:var(--fs-xs);font-weight:500;fill:var(--text-muted)}
-.dag-node .role-tag.quiet{fill:var(--text-dim);opacity:0.65}
+.dag-node .role-tag.role-human{fill:var(--text);font-weight:600}
+.dag-node .role-tag.role-environment{fill:var(--op-deliver);font-weight:500}
+.dag-node .role-tag.role-host{fill:var(--op-submit);font-weight:500}
+.dag-node .role-tag.quiet{fill:var(--text-dim);opacity:0.62}
 .dag-node .gate-tag{font-family:var(--mono);font-size:var(--fs-xs);font-weight:700}
 .dag-node .ab-tag{font-family:var(--mono);font-size:var(--fs-xs);font-weight:700;fill:var(--causal-in)}
 
@@ -382,7 +385,7 @@ header h2{margin:0;font-size:var(--fs-lg);font-weight:600;letter-spacing:-0.02em
 .node-lbl{color:var(--text);font-size:var(--fs-md);font-weight:500;line-height:1.35;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 .node-lbl.muted{color:var(--text-muted);font-weight:400}
 .node-actions{display:flex;gap:var(--sp-1);flex-shrink:0}
-.node .badge.role-human,.node .badge.role-agent,.node .badge.role-coordinator,.node .badge.role-reviewer,.node .badge.role-executor,.node .badge.role-unknown{font-size:var(--fs-xs);padding:0 2px}
+.node .badge.role-host,.node .badge.role-human,.node .badge.role-agent,.node .badge.role-environment,.node .badge.role-unknown{font-size:var(--fs-xs);padding:0 2px}
 
 .badge{
   display:inline-block;padding:0 4px;border-radius:var(--r-sm);font-size:var(--fs-xs);font-weight:500;
@@ -390,10 +393,9 @@ header h2{margin:0;font-size:var(--fs-lg);font-weight:600;letter-spacing:-0.02em
   border:none;white-space:nowrap;line-height:18px;
 }
 .badge.role-human{color:var(--text);font-weight:600}
-.badge.role-agent{color:var(--text-dim);opacity:0.7}
-.badge.role-coordinator{color:var(--op-submit)}
-.badge.role-reviewer{color:var(--op-submit);font-style:italic}
-.badge.role-executor,.badge.role-unknown{color:var(--text-dim);opacity:0.7}
+.badge.role-environment{color:var(--op-deliver);font-weight:500}
+.badge.role-host{color:var(--op-submit);font-weight:500}
+.badge.role-agent,.badge.role-unknown{color:var(--text-dim);opacity:0.68}
 .badge.gate-pending{background:var(--status-pending-bg);color:var(--status-pending-fg);padding:1px 7px;border-radius:var(--r-pill);font-weight:600}
 .badge.gate-approved{background:var(--status-approved-bg);color:var(--status-approved-fg);padding:1px 7px;border-radius:var(--r-pill);font-weight:600}
 .badge.gate-rejected{background:var(--status-rejected-bg);color:var(--status-rejected-fg);padding:1px 7px;border-radius:var(--r-pill);font-weight:600}
@@ -457,9 +459,7 @@ button.mini.active{background:var(--surface-fill-hover);color:var(--text);font-w
 .ref-chip.out{background:var(--causal-out-bg);color:var(--causal-out)}
 .ref-chip:hover{text-decoration:underline}
 
-.blob-bar{display:flex;flex-wrap:wrap;gap:var(--sp-2);margin:var(--sp-4) 0 var(--sp-2) 0}
 .btn-secondary{min-height:var(--ctl-h-md);padding:0 11px;font-size:var(--fs-sm);font-family:var(--mono);background:var(--surface-fill)}
-.btn-secondary.active{background:var(--causal-in-bg);color:var(--causal-in);font-weight:600}
 .preview-box{margin-top:var(--sp-2);padding:var(--sp-3) var(--sp-4);background:var(--well);border:none;border-radius:var(--r-lg)}
 .preview-err{background:var(--err-bg);color:var(--err-fg);border:none;border-radius:var(--r-md);padding:var(--sp-2) var(--sp-3);margin-top:var(--sp-2);font-family:var(--mono);font-size:var(--fs-sm);white-space:pre-wrap;word-break:break-word}
 .preview-head{display:flex;align-items:center;justify-content:space-between;gap:var(--sp-2);flex-wrap:wrap;padding-bottom:var(--sp-2)}
@@ -864,7 +864,7 @@ async function postJson(path, body) {
   return { ok: r.ok, status: r.status, data: await parseJsonSafe(r) };
 }
 
-const KNOWN_ROLES = new Set(['human', 'agent', 'reviewer', 'executor', 'coordinator']);
+const KNOWN_ROLES = new Set(['host', 'human', 'agent', 'environment']);
 const roleKey = (role) => { const r = String(role || '').toLowerCase(); return KNOWN_ROLES.has(r) ? r : 'unknown'; };
 const makeBadge = (text, extra) => el('span', { cls: 'badge' + (extra ? ' ' + extra : ''), text });
 const makeRoleBadge = (role) => makeBadge(String(role || 'unknown'), `role-${roleKey(role)}`);
@@ -1064,7 +1064,13 @@ function nodeLabel(n) {
   if (b && b.meta && b.meta.instructions) return String(b.meta.instructions);
   if (b && b.meta && b.meta.gate_decision) return `gate: ${b.meta.gate_decision}`;
   if (b && b.meta && b.meta.summary) return String(b.meta.summary);
+  if (b && b.meta && b.meta.exec_witness && typeof b.meta.exec_witness === 'object') {
+    const w = b.meta.exec_witness;
+    const base = `exit ${w.exit_code}${w.timed_out ? ' (timeout)' : ''}`;
+    return w.tcb_claim ? `${base} · ${w.tcb_claim}` : base;
+  }
   if (b && b.meta && b.meta.statement) return String(b.meta.statement);
+  if (b && b.meta && Array.isArray(b.meta.argv) && b.meta.argv.length) return b.meta.argv.join(' ');
   if (n.seq === 1) return 'genesis';
   return '';
 }
@@ -1352,7 +1358,7 @@ function renderDagSvg(hlInfo, scrollToSelected) {
     ['dag-card-clip', { x: 0, y: 0, width: nodeW, height: nodeH, rx: 10, ry: 10 }],
     ['dag-text-clip', { x: 10, y: 0, width: nodeW - 20, height: nodeH }],
     ['dag-title-ab-clip', { x: 10, y: 0, width: nodeW - 44, height: nodeH }],
-    ['dag-title-gate-clip', { x: 10, y: 0, width: nodeW - 76, height: nodeH }]
+    ['dag-title-gate-clip', { x: 10, y: 0, width: nodeW - 88, height: nodeH }]
   ]) {
     const cp = svgEl('clipPath', { id });
     cp.appendChild(svgEl('rect', rect));
@@ -1500,7 +1506,8 @@ function renderDagSvg(hlInfo, scrollToSelected) {
     const abTag = DIFF_A === n.seq && DIFF_B === n.seq ? 'A/B'
       : (DIFF_A === n.seq ? 'A' : (DIFF_B === n.seq ? 'B' : null));
     const hasSub = Boolean(lblText);
-    const isRoutineRole = rk === 'agent' || rk === 'executor' || rk === 'unknown';
+    const isRoutineRole = rk === 'agent' || rk === 'unknown';
+    const roleCls = isRoutineRole ? 'role-tag quiet' : `role-tag role-${rk}`;
     if (hasSub) {
       tg.appendChild(svgEl('circle', { cx: 14, cy: 16.5, r: 3.3, fill: accent }));
       const t1 = svgEl('text', {
@@ -1533,7 +1540,7 @@ function renderDagSvg(hlInfo, scrollToSelected) {
         gt.textContent = gs === 'pending' ? 'gate' : gs;
         tg.appendChild(gt);
       } else if (rk && rk !== 'unknown') {
-        const rt = svgEl('text', { x: nodeW - 12, y: 38.5, 'text-anchor': 'end', class: isRoutineRole ? 'role-tag quiet' : 'role-tag' });
+        const rt = svgEl('text', { x: nodeW - 12, y: 38.5, 'text-anchor': 'end', class: roleCls });
         rt.textContent = rk;
         tg.appendChild(rt);
       }
@@ -1551,7 +1558,7 @@ function renderDagSvg(hlInfo, scrollToSelected) {
         at.textContent = abTag;
         tg.appendChild(at);
       } else if (rk && rk !== 'unknown') {
-        const rt = svgEl('text', { x: nodeW - 12, y: 29.5, 'text-anchor': 'end', class: isRoutineRole ? 'role-tag quiet' : 'role-tag' });
+        const rt = svgEl('text', { x: nodeW - 12, y: 29.5, 'text-anchor': 'end', class: roleCls });
         rt.textContent = rk;
         tg.appendChild(rt);
       }
@@ -1777,6 +1784,14 @@ function showInspector(n, preservePreview = false) {
   }
   if (hasInst) appendKv(meta, 'gate', String(n.body.meta.instructions), false);
   const bMeta = (n.body && n.body.meta) || {};
+  if (bMeta.exec_witness && typeof bMeta.exec_witness === 'object') {
+    const w = bMeta.exec_witness;
+    appendKv(meta, 'exit', `${w.exit_code}${w.timed_out ? ' (timed out)' : ''}`, true);
+    if (w.tcb_claim) appendKv(meta, 'tcb', `${w.tcb_claim}${w.net_isolated ? ' · net isolated' : ''}`, true);
+    if (Array.isArray(w.write_set) && w.write_set.length) {
+      appendKv(meta, 'outputs', w.write_set.map(f => f.path).join(', '), true);
+    }
+  }
   for (const k of ['gate_decision', 'statement', 'rationale', 'summary', 'reason', 'excerpt', 'note', 'command', 'argv']) {
     if (bMeta[k] !== undefined && bMeta[k] !== null && bMeta[k] !== '') {
       let val;
@@ -1827,23 +1842,6 @@ function showInspector(n, preservePreview = false) {
   }
 }
 
-function syncPreviewButtons() {
-  for (const b of document.querySelectorAll('#blobPreview [data-preview-hash]')) {
-    const on = ACTIVE_PREVIEW_HASH !== null && b.getAttribute('data-preview-hash') === ACTIVE_PREVIEW_HASH;
-    b.classList.toggle('active', on);
-    b.setAttribute('aria-pressed', String(on));
-  }
-}
-
-function closeBlobPreview() {
-  ++ACTIVE_BLOB_REQ;
-  ACTIVE_PREVIEW_HASH = null;
-  if (ACTIVE_BLOB_URL) { URL.revokeObjectURL(ACTIVE_BLOB_URL); ACTIVE_BLOB_URL = null; }
-  const box = $('blobPreviewBox');
-  if (box) box.replaceChildren();
-  syncPreviewButtons();
-}
-
 function formatBytes(n) {
   if (typeof n !== 'number' || !Number.isFinite(n)) return '';
   if (n < 1024) return `${n} B`;
@@ -1857,7 +1855,6 @@ async function loadBlobPreview(hash, displayName = 'Blob', sizeLabel = '') {
   if (!box) return;
   if (ACTIVE_BLOB_URL) { URL.revokeObjectURL(ACTIVE_BLOB_URL); ACTIVE_BLOB_URL = null; }
   ACTIVE_PREVIEW_HASH = hash;
-  syncPreviewButtons();
   const blobUrl = `/api/blob/${encodeURIComponent(hash)}`;
   const statusEl = el('span', { text: 'loading…' });
   const title = el('div', { cls: 'preview-title' },
