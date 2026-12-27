@@ -718,7 +718,7 @@ button, input, textarea, select {
 }
 
 
-/* ── Timeline Overview & Causal Span Waterfall (Flat Architectural) ─────── */
+/* ── Timeline Waterfall (Minimal Pure-White Architectural) ─────────────── */
 .timeline-view {
   flex: 1 1 auto;
   min-width: 0;
@@ -729,176 +729,10 @@ button, input, textarea, select {
 }
 .tl-inner {
   width: 100%;
-  max-width: 1280px;
+  max-width: 1200px;
   margin: 0 auto;
   display: flex;
   flex-direction: column;
-}
-.tl-section {
-  border-bottom: 1px solid var(--border);
-  padding: var(--gap-4) 20px;
-  display: flex;
-  flex-direction: column;
-  gap: var(--gap-3);
-}
-.tl-section.flush {
-  padding: 0;
-  gap: 0;
-}
-.tl-sec-hdr {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--gap-2);
-  flex-wrap: wrap;
-}
-.tl-sec-hdr.padded {
-  padding: var(--gap-3) 20px;
-  border-bottom: 1px solid var(--border);
-}
-.tl-sec-title {
-  font-size: var(--text-sm);
-  font-weight: 650;
-  color: var(--ink);
-  letter-spacing: -0.01em;
-  display: inline-flex;
-  align-items: center;
-  gap: var(--gap-2);
-}
-.tl-sec-meta {
-  font-family: var(--font-mono);
-  font-size: var(--text-2xs);
-  color: var(--ink-muted);
-  white-space: nowrap;
-}
-.tl-counters {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--gap-3);
-  font-size: var(--text-xs);
-  color: var(--ink-muted);
-}
-.tl-counter {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--gap-1);
-}
-.tl-counter-val {
-  font-family: var(--font-mono);
-  font-weight: 600;
-  color: var(--ink);
-}
-
-/* Flat Hairline Causal Tick Strip (Dagster Recent Updates Style) */
-.tick-strip-wrap {
-  display: flex;
-  flex-direction: column;
-  gap: var(--gap-1);
-}
-.tick-strip {
-  display: flex;
-  align-items: stretch;
-  height: 28px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-xs);
-  overflow: hidden;
-}
-.tick-cell {
-  flex: 1 1 0;
-  min-width: 6px;
-  border: none;
-  border-right: 1px solid var(--border);
-  background: transparent;
-  cursor: pointer;
-  padding: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  transition: background 0.1s;
-}
-.tick-cell:last-child { border-right: none; }
-.tick-cell:hover { background: var(--surface-hover); }
-.tick-cell.selected {
-  background: var(--accent-soft);
-  box-shadow: inset 0 -2px 0 var(--accent);
-}
-.tick-bar {
-  width: 2.5px;
-  height: 12px;
-  border-radius: var(--radius-pill);
-  background: var(--ink-faint);
-}
-.tick-cell.ok .tick-bar { background: var(--ok-dot); }
-.tick-cell.warn .tick-bar { background: var(--warn-dot); height: 15px; }
-.tick-cell.err .tick-bar { background: var(--err-dot); height: 15px; }
-.tick-cell.open .tick-bar { background: var(--border-strong); }
-.tick-axis {
-  display: flex;
-  justify-content: space-between;
-  font-family: var(--font-mono);
-  font-size: var(--text-2xs);
-  color: var(--ink-faint);
-}
-
-/* Flush Pending Gate Action Strip */
-.gate-strip {
-  background: var(--warn-bg);
-  border-bottom: 1px solid var(--warn-border);
-  padding: 10px 20px;
-  display: flex;
-  flex-direction: column;
-  gap: var(--gap-1);
-}
-.gate-strip-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--gap-2);
-}
-.gate-strip-label {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--gap-2);
-  font-size: var(--text-xs);
-  font-weight: 650;
-  color: var(--warn-ink);
-}
-.gate-strip-desc {
-  font-size: var(--text-xs);
-  color: var(--ink-secondary);
-  padding-left: 15px;
-}
-
-/* Temporal-Style Causal Span Waterfall (Desktop + Mobile) */
-.wf-axis-row {
-  display: flex;
-  align-items: center;
-  border-bottom: 1px solid var(--border);
-  background: var(--surface-subtle);
-  font-family: var(--font-mono);
-  font-size: var(--text-2xs);
-  color: var(--ink-faint);
-}
-.wf-axis-label {
-  width: var(--wf-label-w);
-  flex: 0 0 var(--wf-label-w);
-  padding: 6px 20px;
-  border-right: 1px solid var(--border);
-  font-family: var(--font-sans);
-  font-weight: 600;
-  color: var(--ink-muted);
-}
-.wf-axis-track {
-  flex: 1 1 auto;
-  position: relative;
-  height: 24px;
-  margin: 0 20px;
-}
-.wf-axis-tick {
-  position: absolute;
-  top: 5px;
-  transform: translateX(-50%);
 }
 .wf-rows {
   display: flex;
@@ -911,13 +745,12 @@ button, input, textarea, select {
   cursor: pointer;
   transition: background 0.1s;
 }
-.wf-row:last-child { border-bottom: none; }
 .wf-row:hover { background: var(--surface-hover); }
 .wf-row.selected { background: var(--accent-soft); }
 .wf-row-meta {
   width: var(--wf-label-w);
   flex: 0 0 var(--wf-label-w);
-  padding: 10px 20px;
+  padding: var(--gap-4) 20px;
   border-right: 1px solid var(--border);
   display: flex;
   flex-direction: column;
@@ -925,7 +758,7 @@ button, input, textarea, select {
   min-width: 0;
 }
 .wf-row.nested .wf-row-meta {
-  padding-left: 30px;
+  padding-left: 32px;
 }
 .wf-row-top {
   display: flex;
@@ -934,7 +767,7 @@ button, input, textarea, select {
   gap: var(--gap-2);
 }
 .wf-row-title {
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
   font-weight: 600;
   color: var(--ink);
   white-space: nowrap;
@@ -942,22 +775,16 @@ button, input, textarea, select {
   text-overflow: ellipsis;
   min-width: 0;
 }
-.wf-row-status-inline {
-  display: none;
+.wf-row-alert {
   font-size: var(--text-2xs);
   font-weight: 600;
   white-space: nowrap;
   flex: 0 0 auto;
 }
-.wf-row-status-inline.ok { color: var(--ok-ink); }
-.wf-row-status-inline.warn { color: var(--warn-ink); }
-.wf-row-status-inline.err { color: var(--err-ink); }
-.wf-row-status-inline.neutral { color: var(--ink-muted); }
-.wf-row-sub {
-  display: flex;
-  align-items: center;
-  gap: var(--gap-2);
-  font-size: var(--text-2xs);
+.wf-row-alert.warn { color: var(--warn-ink); }
+.wf-row-alert.err { color: var(--err-ink); }
+.wf-row-actor {
+  font-size: var(--text-xs);
   color: var(--ink-muted);
   white-space: nowrap;
   overflow: hidden;
@@ -966,27 +793,23 @@ button, input, textarea, select {
 .wf-track-cell {
   flex: 1 1 auto;
   min-width: 0;
-  padding: 10px 20px;
+  padding: var(--gap-4) 24px;
 }
 .wf-track {
   position: relative;
-  height: 22px;
+  height: 18px;
   width: 100%;
   background-image: linear-gradient(to right, var(--wf-gridline) 1px, transparent 1px);
-  background-size: 20% 100%;
+  background-size: 25% 100%;
 }
 .wf-span-bar {
   position: absolute;
   top: 2px;
-  height: 18px;
+  height: 14px;
   border-radius: var(--radius-xs);
   background: var(--wf-bar-open-bg);
   border: 1px solid var(--wf-bar-open-border);
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  padding: 0 6px;
-  min-width: 14px;
+  min-width: 12px;
   transition: border-color 0.12s, box-shadow 0.12s;
 }
 .wf-span-bar.ok {
@@ -1006,25 +829,12 @@ button, input, textarea, select {
   border-color: var(--accent);
   box-shadow: 0 0 0 2px var(--accent-ring);
 }
-.wf-span-end-lbl {
-  font-family: var(--font-mono);
-  font-size: var(--text-2xs);
-  font-weight: 600;
-  color: var(--ink-secondary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.wf-span-bar.ok .wf-span-end-lbl { color: var(--ok-ink); }
-.wf-span-bar.warn .wf-span-end-lbl { color: var(--warn-ink); }
-.wf-span-bar.err .wf-span-end-lbl { color: var(--err-ink); }
-
 .wf-pin {
   position: absolute;
   top: 50%;
   transform: translate(-50%, -50%);
-  width: 9px;
-  height: 9px;
+  width: 8px;
+  height: 8px;
   border-radius: var(--radius-pill);
   border: 2px solid var(--surface);
   background: var(--ink-secondary);
@@ -1040,32 +850,7 @@ button, input, textarea, select {
   box-shadow: 0 0 0 2px var(--accent-ring);
 }
 
-/* Flush Inline Contract + Evidence Workbench */
-.wb-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
-}
-.wb-col {
-  padding: var(--gap-4) 20px;
-  display: flex;
-  flex-direction: column;
-  gap: var(--gap-3);
-  min-width: 0;
-}
-.wb-col:first-child {
-  border-right: 1px solid var(--border);
-}
-.wb-sec-title {
-  font-size: var(--text-2xs);
-  font-weight: 650;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: var(--ink-muted);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--gap-2);
-}
+/* Shared Evidence Preview Fade & Underline Tabs */
 .wb-cmd {
   margin: 0;
   padding: 8px 10px;
@@ -1078,44 +863,19 @@ button, input, textarea, select {
   white-space: pre-wrap;
   word-break: break-word;
 }
-.wb-list {
-  display: flex;
-  flex-direction: column;
-  border-top: 1px solid var(--border);
-}
-.wb-list-row {
-  width: 100%;
-  border: none;
-  border-bottom: 1px solid var(--border);
-  background: transparent;
-  padding: 7px 2px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--gap-2);
-  cursor: pointer;
-  font-size: var(--text-xs);
-  color: var(--ink);
-  text-align: left;
-}
-.wb-list-row:hover { color: var(--accent); }
-.wb-list-row-lbl {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 .wb-ev-tabs {
   display: flex;
   align-items: center;
   gap: var(--gap-3);
   border-bottom: 1px solid var(--border);
+  margin-bottom: var(--gap-2);
   overflow-x: auto;
 }
 .wb-ev-tab {
   border: none;
   border-bottom: 2px solid transparent;
   background: transparent;
-  padding: 6px 0;
+  padding: 5px 0;
   font-family: var(--font-mono);
   font-size: var(--text-2xs);
   color: var(--ink-muted);
@@ -1451,28 +1211,17 @@ button, input, textarea, select {
     box-shadow: var(--shadow-md);
   }
 }
-@media (max-width: 820px) {
-  .wb-grid { grid-template-columns: 1fr; }
-  .wb-col:first-child { border-right: none; border-bottom: 1px solid var(--border); }
-}
 @media (max-width: 720px) {
-  .tl-section { padding: var(--gap-3) 14px; gap: var(--gap-2); }
-  .tl-sec-hdr.padded { padding: 10px 14px; }
-  .gate-strip { padding: 10px 14px; }
-  .wf-axis-row { display: none; }
   .wf-row { flex-direction: column; align-items: stretch; }
   .wf-row-meta {
     width: auto;
     flex: 0 0 auto;
     border-right: none;
-    padding: 10px 14px 4px;
+    padding: 14px var(--gap-4) 6px;
   }
-  .wf-row.nested .wf-row-meta { padding-left: 22px; }
-  .wf-row-status-inline { display: inline; }
-  .wf-track-cell { padding: 2px 14px 10px; }
-  .wf-row.nested .wf-track-cell { padding-left: 22px; }
-  .wf-span-end-lbl { display: none; }
-  .wb-col { padding: var(--gap-3) 14px; }
+  .wf-row.nested .wf-row-meta { padding-left: 26px; }
+  .wf-track-cell { padding: 4px var(--gap-4) 14px; }
+  .wf-row.nested .wf-track-cell { padding-left: 26px; }
 }
 @media (max-width: 640px) {
   .topnav { padding: 0 10px; gap: var(--gap-2); }
@@ -1521,7 +1270,7 @@ button, input, textarea, select {
   </div>
 
   <!-- Sub-Header Toolbar -->
-  <div class="subbar">
+  <div id="subbar" class="subbar">
     <div class="subbar-left">
       <button id="btnToggleSidebar" class="btn icon-only" type="button" title="Toggle tree sidebar" aria-label="Toggle tree sidebar"><svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="2" y="2.5" width="12" height="11" rx="2"/><line x1="6" y1="2.5" x2="6" y2="13.5"/></svg></button>
       <input id="treeSearch" class="search-input" type="search" placeholder="Jump to…" aria-label="Jump to asset or record" />
@@ -1915,12 +1664,12 @@ button, input, textarea, select {
     $('btnGatesFilter').setAttribute('aria-pressed', String(FILTER_GATES_ONLY));
 
     const inLineage = PRIMARY_VIEW === 'lineage';
+    $('subbar').classList.toggle('hidden', !inLineage);
     $('btnGraphFlow').classList.toggle('active', GRAPH_MODE === 'flow');
     $('btnGraphFiles').classList.toggle('active', GRAPH_MODE === 'files');
     $('modeSeg').classList.toggle('hidden', !inLineage);
     $('btnToggleSidebar').classList.toggle('hidden', !inLineage);
     $('sidebar').classList.toggle('collapsed', !inLineage || !SIDEBAR_OPEN);
-    if (!inLineage) $('inspector').classList.add('collapsed');
 
     $('btnHideLogs').classList.toggle('active', !HIDE_LOGS);
     $('btnHideLogs').setAttribute('aria-pressed', String(!HIDE_LOGS));
@@ -2222,17 +1971,23 @@ button, input, textarea, select {
     return spans;
   }
 
-  // ── Timeline Overview View (Situation Strip + Waterfall + Workbench) ────
-  function pickDefaultSelection() {
-    if (!DATA || !Array.isArray(DATA.nodes) || !DATA.nodes.length) return null;
-    const pending = (DATA.gates || []).find(g => g.status === 'pending');
-    if (pending) {
-      const gn = DATA.nodes.find(n => n.hash === pending.scope || n.seq === pending.seq);
-      if (gn) return gn.seq;
+  // ── Concise Scope Title (Extract Script/Target from CLI argv) ──────────
+  function shortScopeTitle(sp) {
+    const meta = sp.submit && sp.submit.body && sp.submit.body.meta;
+    if (meta && Array.isArray(meta.argv) && meta.argv.length) {
+      const runners = new Set(['python', 'python3', 'node', 'bash', 'sh', 'uv', 'cargo', 'rscript', 'julia']);
+      for (const tok of meta.argv) {
+        const s = String(tok);
+        if (!s || s.startsWith('-') || runners.has(s.toLowerCase())) continue;
+        const base = s.split('/').pop();
+        return base || s;
+      }
+      return String(meta.argv[0]);
     }
-    return DATA.nodes[DATA.nodes.length - 1].seq;
+    return sp.title;
   }
 
+  // ── Minimal Pure-White Waterfall View ───────────────────────────────────
   function renderTimeline() {
     const host = $('timelineInner');
     host.replaceChildren();
@@ -2245,357 +2000,81 @@ button, input, textarea, select {
     const visibleNodes = getFilteredNodes();
     const idRes = buildIdentityResolver(allNodes);
     const gateMap = getGateMap(DATA);
-    const byHash = new Map(allNodes.map(n => [n.hash, n]));
-    const bySeq = new Map(allNodes.map(n => [n.seq, n]));
+    const spans = buildCausalSpans(allNodes, visibleNodes, gateMap, idRes);
 
-    if (SELECTED_SEQ === null || !bySeq.has(SELECTED_SEQ)) {
-      SELECTED_SEQ = pickDefaultSelection();
-    }
-
-    // 1. Flat Status Section + Hairline Causal Tick Strip (Dagster Overview style)
-    let cntOk = 0, cntWarn = 0, cntErr = 0, cntOpen = 0;
-    for (const n of allNodes) {
-      const st = nodeStatus(n, gateMap);
-      if (st.tone === 'ok') cntOk++;
-      else if (st.tone === 'warn') cntWarn++;
-      else if (st.tone === 'err') cntErr++;
-      else cntOpen++;
-    }
-
-    const counters = el('div', { cls: 'tl-counters' }, [
-      el('span', { cls: 'tl-counter', title: 'Verified records' }, [
-        el('span', { cls: 'tree-dot ok' }),
-        el('span', { cls: 'tl-counter-val', text: String(cntOk) })
-      ]),
-      el('span', { cls: 'tl-counter', title: 'Delegated / Open' }, [
-        el('span', { cls: 'tree-dot open' }),
-        el('span', { cls: 'tl-counter-val', text: String(cntOpen) })
-      ]),
-      cntWarn > 0 ? el('span', { cls: 'tl-counter', title: 'Pending Gate' }, [
-        el('span', { cls: 'tree-dot warn' }),
-        el('span', { cls: 'tl-counter-val', text: String(cntWarn) })
-      ]) : null,
-      cntErr > 0 ? el('span', { cls: 'tl-counter', title: 'Failed' }, [
-        el('span', { cls: 'tree-dot err' }),
-        el('span', { cls: 'tl-counter-val', text: String(cntErr) })
-      ]) : null
-    ]);
-
-    const tickStrip = el('div', { cls: 'tick-strip', attrs: { role: 'list', 'aria-label': 'Causal sequence strip' } });
-    for (const n of allNodes) {
-      const st = nodeStatus(n, gateMap);
-      const cls = `tick-cell ${st.dot}` + (SELECTED_SEQ === n.seq ? ' selected' : '');
-      tickStrip.appendChild(el('button', {
-        cls,
-        type: 'button',
-        title: `#${n.seq} · ${nodeTitle(n)} (${st.label})`,
-        on: {
-          click: () => {
-            SELECTED_SEQ = n.seq;
-            WB_EVIDENCE_SEQ = null;
-            renderAll();
-          }
-        }
-      }, [el('span', { cls: 'tick-bar' })]));
+    if (!spans.length) {
+      host.appendChild(el('div', { cls: 'empty-state', text: 'No matching spans.' }));
+      return;
     }
 
     const minSeq = allNodes[0].seq;
     const maxSeq = allNodes[allNodes.length - 1].seq;
-    host.appendChild(el('section', { cls: 'tl-section' }, [
-      el('div', { cls: 'tl-sec-hdr' }, [
-        el('div', { cls: 'tl-sec-title' }, [
-          el('span', { text: 'Status' }),
-          el('span', { cls: 'tl-sec-meta', text: `#${minSeq}–#${maxSeq} · ${allNodes.length} records` })
-        ]),
-        counters
-      ]),
-      el('div', { cls: 'tick-strip-wrap' }, [
-        tickStrip,
-        el('div', { cls: 'tick-axis' }, [
-          el('span', { text: `seq #${minSeq}` }),
-          el('span', { text: `seq #${maxSeq}` })
-        ])
-      ])
-    ]));
-
-    // 2. Flush Pending Gate Strip (Clean 2-line hierarchy)
-    const pendingGates = (DATA.gates || []).filter(g => g.status === 'pending');
-    if (pendingGates.length > 0) {
-      const g0 = pendingGates[0];
-      const gNode = allNodes.find(n => n.hash === g0.scope || n.seq === g0.seq);
-      const gTitle = g0.instructions || (gNode ? nodeTitle(gNode) : 'Human approval required');
-      host.appendChild(el('div', { cls: 'gate-strip', attrs: { role: 'region', 'aria-label': 'Pending approval gate' } }, [
-        el('div', { cls: 'gate-strip-top' }, [
-          el('span', { cls: 'gate-strip-label' }, [
-            el('span', { cls: 'tree-dot warn' }),
-            el('span', { text: `Gate ${gNode ? '#' + gNode.seq : ''} awaiting review` })
-          ]),
-          el('button', {
-            cls: 'btn primary sm',
-            type: 'button',
-            text: 'Review →',
-            on: {
-              click: () => {
-                if (gNode) {
-                  SELECTED_SEQ = gNode.seq;
-                  WB_EVIDENCE_SEQ = null;
-                  renderAll();
-                  const wb = $('tlWorkbench');
-                  if (wb && wb.scrollIntoView) wb.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                }
-              }
-            }
-          })
-        ]),
-        el('div', { cls: 'gate-strip-desc', text: gTitle })
-      ]));
-    }
-
-    // 3. Flush Temporal-Style Causal Waterfall (Zero tag clouds, visible bars on mobile too!)
-    const spans = buildCausalSpans(allNodes, visibleNodes, gateMap, idRes);
     const seqSpan = Math.max(1, maxSeq - minSeq);
     const pctOf = (s) => ((s - minSeq) / seqSpan) * 100;
 
-    const axisTrack = el('div', { cls: 'wf-axis-track' });
-    const tickCount = Math.min(5, allNodes.length);
-    for (let i = 0; i < tickCount; i++) {
-      const s = tickCount === 1 ? minSeq : Math.round(minSeq + (seqSpan * i) / (tickCount - 1));
-      const tickEl = el('span', { cls: 'wf-axis-tick', text: `#${s}` });
-      tickEl.style.left = `${pctOf(s).toFixed(1)}%`;
-      axisTrack.appendChild(tickEl);
-    }
-
     const wfRows = el('div', { cls: 'wf-rows' });
-    if (!spans.length) {
-      wfRows.appendChild(el('div', { cls: 'empty-state', text: 'No matching spans or records.' }));
-    } else {
-      for (const sp of spans) {
-        const rowSelected = SELECTED_SEQ !== null && sp.members.has(SELECTED_SEQ);
-        const startPct = pctOf(sp.startSeq);
-        const endPct = pctOf(sp.endSeq);
-        const widthPct = Math.max(5, endPct - startPct);
+    for (const sp of spans) {
+      const rowSelected = SELECTED_SEQ !== null && sp.members.has(SELECTED_SEQ);
+      const startPct = pctOf(sp.startSeq);
+      const endPct = pctOf(sp.endSeq);
+      const widthPct = Math.max(5, endPct - startPct);
 
-        const bar = el('div', {
-          cls: `wf-span-bar ${sp.status.tone}` + (SELECTED_SEQ === sp.anchorSeq ? ' selected' : ''),
-          title: `${sp.title} (#${sp.startSeq} → #${sp.endSeq} · ${sp.status.label})`
-        }, [
-          el('span', { cls: 'wf-span-end-lbl', text: sp.status.label })
-        ]);
-        bar.style.left = `${startPct.toFixed(2)}%`;
-        bar.style.width = `${Math.min(100 - startPct, widthPct).toFixed(2)}%`;
+      const bar = el('div', {
+        cls: `wf-span-bar ${sp.status.tone}` + (rowSelected ? ' selected' : ''),
+        title: `${sp.title} (${sp.status.label})`
+      });
+      bar.style.left = `${startPct.toFixed(2)}%`;
+      bar.style.width = `${Math.min(100 - startPct, widthPct).toFixed(2)}%`;
 
-        const track = el('div', { cls: 'wf-track' }, [bar]);
-        for (const r of sp.regs) {
-          const rst = nodeStatus(r, gateMap);
-          const pin = el('button', {
-            cls: `wf-pin ${rst.dot}` + (SELECTED_SEQ === r.seq ? ' selected' : ''),
-            type: 'button',
-            title: `#${r.seq} · ${nodeTitle(r)}`,
-            on: {
-              click: (ev) => {
-                ev.stopPropagation();
-                SELECTED_SEQ = r.seq;
-                WB_EVIDENCE_SEQ = null;
-                renderAll();
-              }
-            }
-          });
-          pin.style.left = `${pctOf(r.seq).toFixed(2)}%`;
-          track.appendChild(pin);
-        }
-
-        const artifactCount = sp.regs.length;
-        const subText = `${sp.actor} · ${sp.startSeq === sp.endSeq ? '#' + sp.startSeq : '#' + sp.startSeq + '→#' + sp.endSeq}${artifactCount ? ' · ' + artifactCount + ' file' + (artifactCount > 1 ? 's' : '') : ''}`;
-
-        const rowEl = el('div', {
-          cls: 'wf-row' + (sp.isNested ? ' nested' : '') + (rowSelected ? ' selected' : ''),
-          on: {
-            click: () => {
-              SELECTED_SEQ = sp.anchorSeq;
-              WB_EVIDENCE_SEQ = null;
-              renderAll();
-            }
-          }
-        }, [
-          el('div', { cls: 'wf-row-meta' }, [
-            el('div', { cls: 'wf-row-top' }, [
-              el('div', { cls: 'wf-row-title', text: sp.title, title: sp.title }),
-              el('span', { cls: `wf-row-status-inline ${sp.status.tone}`, text: sp.status.label })
-            ]),
-            el('div', { cls: 'wf-row-sub', text: subText })
-          ]),
-          el('div', { cls: 'wf-track-cell' }, [track])
-        ]);
-        wfRows.appendChild(rowEl);
-      }
-    }
-
-    host.appendChild(el('section', { cls: 'tl-section flush' }, [
-      el('div', { cls: 'tl-sec-hdr padded' }, [
-        el('span', { cls: 'tl-sec-title', text: 'Execution Timeline' }),
-        el('span', { cls: 'tl-sec-meta', text: `${spans.length} scope${spans.length === 1 ? '' : 's'} · seq #${minSeq}–#${maxSeq}` })
-      ]),
-      el('div', { cls: 'wf-axis-row' }, [
-        el('div', { cls: 'wf-axis-label', text: 'Scope / Identity' }),
-        axisTrack
-      ]),
-      wfRows
-    ]));
-
-    // 4. Flush Contract + Inline Evidence Workbench
-    const selNode = bySeq.get(SELECTED_SEQ);
-    if (selNode) {
-      const st = nodeStatus(selNode, gateMap);
-      const meta = (selNode.body && selNode.body.meta) || {};
-      const upstream = (selNode.refs || []).map(r => resolveRef(r, bySeq, byHash)).filter(Boolean);
-      const scopeHash = selNode.op === 'submit' ? selNode.hash : selNode.scope;
-      const scopeOutputs = scopeHash
-        ? allNodes.filter(x => x.scope === scopeHash && x.op === 'register')
-        : [];
-      const downstream = allNodes.filter(x => (x.refs || []).some(r => r === selNode.seq || r === selNode.hash));
-
-      const wbSec = el('section', { cls: 'tl-section flush', attrs: { id: 'tlWorkbench' } });
-      wbSec.appendChild(el('div', { cls: 'tl-sec-hdr padded' }, [
-        el('div', { cls: 'tl-sec-title' }, [
-          el('span', { cls: `tree-dot ${st.dot}` }),
-          el('span', { text: nodeTitle(selNode) }),
-          el('span', { cls: 'tl-sec-meta', text: `#${selNode.seq} · ${idRes.displayName(selNode)}` })
-        ]),
-        el('button', {
-          cls: 'btn sm',
+      const track = el('div', { cls: 'wf-track' }, [bar]);
+      for (const r of sp.regs) {
+        const rst = nodeStatus(r, gateMap);
+        const pin = el('button', {
+          cls: `wf-pin ${rst.dot}` + (SELECTED_SEQ === r.seq ? ' selected' : ''),
           type: 'button',
-          text: 'Lineage →',
+          title: nodeTitle(r),
           on: {
-            click: () => {
-              PRIMARY_VIEW = 'lineage';
-              DAG_CAM_READY = false;
-              $('inspector').classList.remove('collapsed');
-              renderAll();
+            click: (ev) => {
+              ev.stopPropagation();
+              WB_EVIDENCE_SEQ = null;
+              selectNode(r.seq, true);
             }
           }
-        })
-      ]));
-
-      const gate = gateMap.get(selNode.hash);
-      if (selNode.op === 'submit' && gate && gate.status === 'pending' && !DATA.read_only) {
-        const noteInput = el('textarea', { cls: 'gate-note', attrs: { placeholder: 'Optional review note…' } });
-        wbSec.appendChild(el('div', { cls: 'gate-box' }, [
-          el('div', { cls: 'tl-sec-title', text: 'Human Approval Required' }),
-          noteInput,
-          el('div', { cls: 'gate-actions' }, [
-            el('button', { cls: 'btn ok', type: 'button', text: 'Approve', on: { click: () => triggerApprove(gate.scope, 'approved', noteInput.value) } }),
-            el('button', { cls: 'btn danger', type: 'button', text: 'Reject', on: { click: () => triggerApprove(gate.scope, 'rejected', noteInput.value) } }),
-            el('button', { cls: 'btn', type: 'button', text: 'Off-host Sign…', on: { click: () => startOfflineSign(gate.scope, 'approved') } })
-          ])
-        ]));
+        });
+        pin.style.left = `${pctOf(r.seq).toFixed(2)}%`;
+        track.appendChild(pin);
       }
 
-      const leftCol = el('div', { cls: 'wb-col' });
-      if (Array.isArray(meta.argv) && meta.argv.length) {
-        leftCol.appendChild(el('div', { cls: 'wb-sec-title', text: 'Command' }));
-        leftCol.appendChild(el('pre', { cls: 'wb-cmd', text: meta.argv.join(' ') }));
-      } else if (meta.instructions) {
-        leftCol.appendChild(el('div', { cls: 'wb-sec-title', text: 'Instructions' }));
-        leftCol.appendChild(el('pre', { cls: 'wb-cmd', text: String(meta.instructions) }));
-      } else if (meta.statement || meta.summary) {
-        leftCol.appendChild(el('div', { cls: 'wb-sec-title', text: 'Statement' }));
-        leftCol.appendChild(el('pre', { cls: 'wb-cmd', text: String(meta.statement || meta.summary) }));
+      // Silent success, vocal exceptions: only show text label for Pending or Failed
+      let alertEl = null;
+      if (sp.status.tone === 'warn') {
+        alertEl = el('span', { cls: 'wf-row-alert warn', text: 'Pending' });
+      } else if (sp.status.tone === 'err') {
+        alertEl = el('span', { cls: 'wf-row-alert err', text: sp.status.label });
       }
 
-      leftCol.appendChild(el('div', { cls: 'wb-sec-title', text: `Inputs (${upstream.length})` }));
-      if (upstream.length) {
-        const inList = el('div', { cls: 'wb-list' });
-        for (const u of upstream) {
-          inList.appendChild(el('button', {
-            cls: 'wb-list-row',
-            type: 'button',
-            on: { click: () => { SELECTED_SEQ = u.seq; WB_EVIDENCE_SEQ = null; renderAll(); } }
-          }, [
-            el('span', { cls: 'wb-list-row-lbl', text: `↑ ${nodeTitle(u)}` }),
-            el('span', { cls: 'tl-sec-meta', text: `#${u.seq}` })
-          ]));
-        }
-        leftCol.appendChild(inList);
-      } else {
-        leftCol.appendChild(el('div', { cls: 'tl-sec-meta', text: 'Root anchor — no upstream inputs.' }));
-      }
-
-      const outNodes = scopeOutputs.length && selNode.op !== 'register' ? scopeOutputs : downstream;
-      leftCol.appendChild(el('div', { cls: 'wb-sec-title', text: `${scopeOutputs.length && selNode.op !== 'register' ? 'Outputs' : 'Downstream'} (${outNodes.length})` }));
-      if (outNodes.length) {
-        const outList = el('div', { cls: 'wb-list' });
-        for (const d of outNodes) {
-          outList.appendChild(el('button', {
-            cls: 'wb-list-row',
-            type: 'button',
-            on: { click: () => { SELECTED_SEQ = d.seq; WB_EVIDENCE_SEQ = null; renderAll(); } }
-          }, [
-            el('span', { cls: 'wb-list-row-lbl', text: `↓ ${nodeTitle(d)}` }),
-            el('span', { cls: 'tl-sec-meta', text: `#${d.seq}` })
-          ]));
-        }
-        leftCol.appendChild(outList);
-      } else {
-        leftCol.appendChild(el('div', { cls: 'tl-sec-meta', text: 'Terminal record.' }));
-      }
-
-      const kvRows = [
-        ['Operation', selNode.op],
-        ['Record Hash', shortHash(selNode.hash, 16)],
-        selNode.item_hash ? ['Item Hash', shortHash(selNode.item_hash, 16)] : null,
-        meta.exec_witness ? ['Witness', `exit ${meta.exec_witness.exit_code} · ${meta.exec_witness.tcb_claim || 'local'}`] : null
-      ].filter(Boolean);
-      leftCol.appendChild(el('table', { cls: 'kv-table' }, [
-        el('tbody', {}, kvRows.map(([k, v]) => el('tr', {}, [
-          el('th', { text: k }),
-          el('td', { cls: 'mono', text: v })
-        ])))
-      ]));
-
-      const rightCol = el('div', { cls: 'wb-col' });
-      const candidates = [];
-      const seenSeq = new Set();
-      const pushCand = (cand) => {
-        if (!cand || seenSeq.has(cand.seq)) return;
-        const it = nodeItem(cand);
-        const bh = cand.item_hash || (it && it.hash);
-        if (bh && !(it && it.external)) {
-          seenSeq.add(cand.seq);
-          candidates.push(cand);
-        }
-      };
-      pushCand(selNode);
-      for (const o of scopeOutputs) pushCand(o);
-      for (const u of upstream) pushCand(u);
-
-      if (candidates.length) {
-        let activeEv = candidates.find(c => c.seq === WB_EVIDENCE_SEQ) || candidates[0];
-        rightCol.appendChild(el('div', { cls: 'wb-sec-title' }, [
-          el('span', { text: 'Evidence' }),
-          el('span', { cls: 'tl-sec-meta', text: `#${activeEv.seq}` })
-        ]));
-        if (candidates.length > 1) {
-          const tabs = el('div', { cls: 'wb-ev-tabs' });
-          for (const c of candidates.slice(0, 5)) {
-            tabs.appendChild(el('button', {
-              cls: 'wb-ev-tab' + (c.seq === activeEv.seq ? ' active' : ''),
-              type: 'button',
-              text: nodeTitle(c),
-              on: { click: () => { WB_EVIDENCE_SEQ = c.seq; renderTimeline(); } }
-            }));
+      const rowEl = el('div', {
+        cls: 'wf-row' + (sp.isNested ? ' nested' : '') + (rowSelected ? ' selected' : ''),
+        on: {
+          click: () => {
+            WB_EVIDENCE_SEQ = null;
+            selectNode(sp.anchorSeq, true);
           }
-          rightCol.appendChild(tabs);
         }
-        const evBox = renderEvidenceBox(activeEv, () => renderTimeline());
-        if (evBox) rightCol.appendChild(evBox);
-      } else {
-        rightCol.appendChild(el('div', { cls: 'wb-sec-title', text: 'Payload' }));
-        rightCol.appendChild(el('pre', { cls: 'blob-pre', text: JSON.stringify(selNode.body || {}, null, 2) }));
-      }
-
-      wbSec.appendChild(el('div', { cls: 'wb-grid' }, [leftCol, rightCol]));
-      host.appendChild(wbSec);
+      }, [
+        el('div', { cls: 'wf-row-meta' }, [
+          el('div', { cls: 'wf-row-top' }, [
+            el('div', { cls: 'wf-row-title', text: shortScopeTitle(sp), title: sp.title }),
+            alertEl
+          ]),
+          el('div', { cls: 'wf-row-actor', text: sp.actor })
+        ]),
+        el('div', { cls: 'wf-track-cell' }, [track])
+      ]);
+      wfRows.appendChild(rowEl);
     }
+
+    host.appendChild(wfRows);
   }
 
   // ── Projection Builders (Scope Groups vs Files) ─────────────────────────
@@ -3262,8 +2741,7 @@ button, input, textarea, select {
 
   // ── Blob Preview Loader ─────────────────────────────────────────────────
   function refreshActiveDetail() {
-    if (PRIMARY_VIEW === 'timeline') renderTimeline();
-    else renderInspector();
+    renderInspector();
   }
 
   async function loadBlobPreview(hash) {
@@ -3384,11 +2862,52 @@ button, input, textarea, select {
       ]));
     }
 
-    // 2. Artifact Preview (Top of Inspector, Instant Load + Show More)
+    // 2. Command / Instructions Callout (when present)
+    if (Array.isArray(meta.argv) && meta.argv.length) {
+      ov.appendChild(makeSection('Command', el('pre', { cls: 'wb-cmd', text: meta.argv.join(' ') }), false, true));
+    } else if (meta.instructions) {
+      ov.appendChild(makeSection('Instructions', el('pre', { cls: 'wb-cmd', text: String(meta.instructions) }), false, true));
+    }
+
+    // 3. Inline Evidence Preview (own blob OR associated scope/upstream artifacts with underline tabs)
     const blobHash = n.item_hash || (item && item.hash);
-    const evBox = renderEvidenceBox(n, () => renderInspector());
-    if (evBox) {
-      ov.appendChild(makeSection('Artifact Preview', evBox, false, true));
+    const byHashEv = new Map((DATA.nodes || []).map(x => [x.hash, x]));
+    const bySeqEv = new Map((DATA.nodes || []).map(x => [x.seq, x]));
+    const evScope = n.op === 'submit' ? n.hash : n.scope;
+    const evCands = [];
+    const seenEv = new Set();
+    const addEv = (cand) => {
+      if (!cand || seenEv.has(cand.seq)) return;
+      const it = nodeItem(cand);
+      const bh = cand.item_hash || (it && it.hash);
+      if (bh && !(it && it.external)) { seenEv.add(cand.seq); evCands.push(cand); }
+    };
+    addEv(n);
+    if (evScope) {
+      for (const x of DATA.nodes || []) {
+        if (x.scope === evScope && x.op === 'register') addEv(x);
+      }
+    }
+    for (const r of n.refs || []) addEv(resolveRef(r, bySeqEv, byHashEv));
+
+    if (evCands.length) {
+      const activeEv = evCands.find(c => c.seq === WB_EVIDENCE_SEQ) || evCands[0];
+      const evWrap = el('div', {});
+      if (evCands.length > 1) {
+        const tabs = el('div', { cls: 'wb-ev-tabs' });
+        for (const c of evCands.slice(0, 5)) {
+          tabs.appendChild(el('button', {
+            cls: 'wb-ev-tab' + (c.seq === activeEv.seq ? ' active' : ''),
+            type: 'button',
+            text: nodeTitle(c),
+            on: { click: () => { WB_EVIDENCE_SEQ = c.seq; renderInspector(); } }
+          }));
+        }
+        evWrap.appendChild(tabs);
+      }
+      const evBox = renderEvidenceBox(activeEv, () => renderInspector());
+      if (evBox) evWrap.appendChild(evBox);
+      ov.appendChild(makeSection('Evidence', evWrap, false, true));
     }
 
     // 3. Dagster Hairline Metadata Table
@@ -3573,10 +3092,10 @@ button, input, textarea, select {
     if (PRIMARY_VIEW === 'lineage') {
       renderTree();
       renderDag();
-      renderInspector();
     } else {
       renderTimeline();
     }
+    renderInspector();
   }
 
   // ── Event Wiring ────────────────────────────────────────────────────────
@@ -3591,6 +3110,17 @@ button, input, textarea, select {
       renderAll();
     });
     $('btnGatesFilter').addEventListener('click', () => {
+      if (PRIMARY_VIEW === 'timeline' && DATA) {
+        const pending = (DATA.gates || []).find(g => g.status === 'pending');
+        if (pending) {
+          const gn = (DATA.nodes || []).find(n => n.hash === pending.scope || n.seq === pending.seq);
+          if (gn) {
+            WB_EVIDENCE_SEQ = null;
+            selectNode(gn.seq, true);
+            return;
+          }
+        }
+      }
       FILTER_GATES_ONLY = !FILTER_GATES_ONLY;
       renderAll();
     });
