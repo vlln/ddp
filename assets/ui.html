@@ -487,12 +487,16 @@ tr.diff-same td{color:var(--text-muted)}
   #main[data-mobile-view="records"] #canvasPane,#main[data-mobile-view="records"] #right{display:none}
   #main[data-mobile-view="inspector"] #left,#main[data-mobile-view="inspector"] #canvasPane{display:none}
   #btnToggleList,#btnToggleInspector{display:none}
-  .gate-banner{flex-wrap:wrap;align-items:flex-start;gap:8px}
+  .gate-banner{flex-wrap:wrap;align-items:flex-start;gap:6px;padding:7px 12px 7px 10px}
+  .gate-info{gap:4px 8px}
+  .gate-top{width:100%;justify-content:space-between}
+  .gate-inst{font-size:12px;line-height:1.35}
   .gate-btns{width:100%;justify-content:flex-end}
   .canvas-hud-br{display:none}
   .tabs{height:auto;min-height:40px;flex-wrap:wrap;padding-top:4px;padding-bottom:4px}
   .tab-group button{min-height:34px}
   button.mini,.btn-secondary{min-height:32px;padding:4px 10px}
+  .canvas-hud-tr button.mini{min-height:28px;height:28px;padding:2px 8px}
 }
 </style></head>
 <body>
@@ -1034,8 +1038,8 @@ const DAG_MAX_ZOOM = 2.5;
 function resolveDagOrientation() {
   if (DAG_ORIENT_MODE !== 'auto') return DAG_ORIENT_MODE;
   const wrap = $('dagWrap');
-  if (!wrap || !wrap.clientWidth || !wrap.clientHeight) return 'lr';
-  return wrap.clientHeight > wrap.clientWidth * 1.15 ? 'tb' : 'lr';
+  if (!wrap || !wrap.clientWidth || !wrap.clientHeight) return isMobileLayout() ? 'tb' : 'lr';
+  return (wrap.clientWidth < 520 || wrap.clientHeight > wrap.clientWidth * 0.95) ? 'tb' : 'lr';
 }
 
 function updateOrientButton() {
@@ -1177,13 +1181,13 @@ function renderDagSvg(hlInfo, scrollToSelected) {
 
   let colGap, rowGap, padX, padY, width, height;
   if (orient === 'tb') {
-    colGap = 16; rowGap = 28; padX = hasSkipArc ? 38 : 20; padY = 20;
-    width = Math.max(240, padX * 2 + maxRows * nodeW + (maxRows - 1) * colGap);
+    colGap = 16; rowGap = 28; padX = hasSkipArc ? 56 : 20; padY = 20;
+    width = Math.max(260, padX * 2 + maxRows * nodeW + (maxRows - 1) * colGap);
     height = Math.max(160, padY * 2 + (maxDepth + 1) * nodeH + maxDepth * rowGap);
   } else {
-    colGap = 30; rowGap = 14; padX = 20; padY = hasSkipArc ? 34 : 20;
+    colGap = 30; rowGap = 14; padX = 20; padY = hasSkipArc ? 52 : 20;
     width = Math.max(440, padX * 2 + (maxDepth + 1) * nodeW + maxDepth * colGap);
-    height = Math.max(120, padY * 2 + maxRows * nodeH + (maxRows - 1) * rowGap);
+    height = Math.max(140, padY * 2 + maxRows * nodeH + (maxRows - 1) * rowGap);
   }
   DAG_BASE_W = width;
   DAG_BASE_H = height;
@@ -1260,9 +1264,12 @@ function renderDagSvg(hlInfo, scrollToSelected) {
         if (tDepth - sDepth > 1) {
           const laneMid = (x1 + x2) / 2;
           const arcDir = laneMid <= width / 2 ? -1 : 1;
-          const laneOff = nodeW / 2 + 18 + Math.min(30, (tDepth - sDepth - 1) * 8);
-          const cx = Math.max(10, Math.min(width - 10, (arcDir < 0 ? Math.min(x1, x2) : Math.max(x1, x2)) + arcDir * laneOff));
-          pathD = `M ${x1} ${y1} C ${cx} ${y1 + dy * 0.45}, ${cx} ${y2 - dy * 0.45}, ${x2} ${y2}`;
+          const spanOff = Math.min(22, (tDepth - sDepth - 2) * 6);
+          const cx = arcDir < 0 ? Math.max(12, padX - 24 - spanOff) : Math.min(width - 12, width - padX + 24 + spanOff);
+          const sxOut = arcDir < 0 ? src.x : src.x + nodeW;
+          const txIn = arcDir < 0 ? target.x - 1 : target.x + nodeW + 1;
+          const syMid = src.y + nodeH / 2, tyMid = target.y + nodeH / 2;
+          pathD = `M ${sxOut} ${syMid} C ${cx} ${syMid}, ${cx} ${tyMid}, ${txIn} ${tyMid}`;
         }
       } else {
         const x1 = src.x + nodeW, y1 = src.y + nodeH / 2, x2 = target.x - 1, y2 = target.y + nodeH / 2;
@@ -1271,9 +1278,12 @@ function renderDagSvg(hlInfo, scrollToSelected) {
         if (tDepth - sDepth > 1) {
           const laneMid = (y1 + y2) / 2;
           const arcDir = laneMid <= height / 2 ? -1 : 1;
-          const laneOff = 24 + Math.min(34, (tDepth - sDepth - 1) * 10);
-          const cy = Math.max(10, Math.min(height - 10, (arcDir < 0 ? Math.min(y1, y2) : Math.max(y1, y2)) + arcDir * laneOff));
-          pathD = `M ${x1} ${y1} C ${x1 + dx * 0.55} ${cy}, ${x2 - dx * 0.55} ${cy}, ${x2} ${y2}`;
+          const spanOff = Math.min(18, (tDepth - sDepth - 2) * 5);
+          const cy = arcDir < 0 ? Math.max(12, padY - 22 - spanOff) : Math.min(height - 12, height - padY + 22 + spanOff);
+          const syOut = arcDir < 0 ? src.y : src.y + nodeH;
+          const tyIn = arcDir < 0 ? target.y - 1 : target.y + nodeH + 1;
+          const sxMid = src.x + nodeW / 2, txMid = target.x + nodeW / 2;
+          pathD = `M ${sxMid} ${syOut} C ${sxMid} ${cy}, ${txMid} ${cy}, ${txMid} ${tyIn}`;
         }
       }
       let cls = 'dag-edge', marker = 'url(#arrow-def)', bucket = normEdges;
@@ -1930,11 +1940,13 @@ function render(scrollToSelected = false) {
       attrs: { tabindex: '0', role: 'button' }
     },
       el('div', { cls: 'gate-top' },
-        el('span', { cls: 'gate-title', text: `Gate #${g.seq}` }),
-        makeBadge(g.status, 'gate-pending')
+        el('span', { cls: 'gate-top-left', style: { display: 'inline-flex', alignItems: 'center', gap: '6px' } },
+          el('span', { cls: 'gate-title', text: `Gate #${g.seq}` }),
+          makeBadge(g.status, 'gate-pending')
+        ),
+        el('span', { cls: 'gate-cue', text: 'Inspect →' })
       ),
-      g.instructions ? el('span', { cls: 'gate-inst', text: g.instructions }) : null,
-      el('span', { cls: 'gate-cue', text: 'Inspect →' })
+      g.instructions ? el('span', { cls: 'gate-inst', text: g.instructions }) : null
     );
     onActivate(info, () => selectNode(g.seq));
 
