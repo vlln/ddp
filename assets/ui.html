@@ -1578,6 +1578,7 @@ button, input, textarea, select {
       <button id="offlineDecApprove" class="seg-btn active" type="button">Approve</button>
       <button id="offlineDecReject" class="seg-btn" type="button">Reject</button>
     </div>
+    <div id="offlineBound" class="gate-bound hidden"></div>
     <textarea id="offlineCmd" class="modal-textarea" readonly></textarea>
     <div class="modal-actions">
       <button id="offlineCmdCopy" class="btn sm" type="button">Copy command</button>
@@ -1614,6 +1615,8 @@ button, input, textarea, select {
   let SELECTED_SEQ = null;
   let HOVER_SEQ = null;
   let INSP_TAB = 'overview';        // 'overview' | 'diff'
+  let INSP_META_OPEN = false;       // persists Metadata accordion state across node clicks
+  let INTEGRITY_BANNER_DISMISSED = false;
   let DIFF_A = null;
   let DIFF_B = null;
   let DIFF_CHANGES_ONLY = true;
@@ -1840,8 +1843,9 @@ button, input, textarea, select {
     const gate = gateMap.get(n.hash) || gateMap.get(n.scope);
     if (n.op === 'submit' && gate && gate.scope === n.hash) {
       if (gate.status === 'pending') return { label: 'Pending Gate', tone: 'warn', dot: 'warn' };
-      if (gate.decision === 'approved') return { label: 'Approved', tone: 'ok', dot: 'ok' };
-      if (gate.decision === 'rejected') return { label: 'Rejected', tone: 'err', dot: 'err' };
+      const dec = gate.decision || gate.status;
+      if (dec === 'approved') return { label: 'Approved', tone: 'ok', dot: 'ok' };
+      if (dec === 'rejected') return { label: 'Rejected', tone: 'err', dot: 'err' };
     }
     if (n.op === 'deliver') {
       if (meta.gate_decision === 'approved') return { label: 'Approved', tone: 'ok', dot: 'ok' };
@@ -1892,6 +1896,7 @@ button, input, textarea, select {
       const r = await fetch('/api/graph');
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       DATA = await r.json();
+      INTEGRITY_BANNER_DISMISSED = false;
       hideBanner();
       updateChrome();
       renderAll();
@@ -1907,12 +1912,18 @@ button, input, textarea, select {
     const chainTxt = DATA.chain_id ? shortHash(DATA.chain_id, 14) : `head #${DATA.head_seq || 0}`;
     const badge = $('chainIdBadge');
     badge.className = 'mono ic-inline';
+    const roSuffix = DATA.read_only ? ' · Read-only' : '';
     badge.replaceChildren(
       uiIcon(DATA.verified ? 'check' : 'alert'),
-      document.createTextNode((DATA.verified ? 'Verified · ' : 'Unverified · ') + chainTxt)
+      document.createTextNode((DATA.verified ? 'Verified · ' : 'Unverified · ') + chainTxt + roSuffix)
     );
-    $('chainPill').title = (DATA.verified ? 'Chain verified' : 'Chain unverified') + ' · ' + (DATA.chain_id || chainTxt);
-    $('liveDot').className = DATA.read_only ? 'live-dot readonly' : 'live-dot';
+    $('chainPill').title = (DATA.verified ? 'Chain verified' : 'Chain unverified') + (DATA.read_only ? ' (Read-only)' : '') + ' · ' + (DATA.chain_id || chainTxt);
+    $('liveDot').className = !DATA.verified
+      ? 'live-dot offline'
+      : (DATA.read_only ? 'live-dot readonly' : 'live-dot');
+    if (!DATA.verified && !INTEGRITY_BANNER_DISMISSED) {
+      showBanner('Chain integrity unverified — review provenance carefully before approving.');
+    }
 
     const pendingGates = (DATA.gates || []).filter(g => g.status === 'pending').length;
     const gc = $('navGatesCount');
@@ -1925,8 +1936,9 @@ button, input, textarea, select {
 
     $('navDossier').classList.toggle('active', PRIMARY_VIEW === 'dossier');
     $('navLineage').classList.toggle('active', PRIMARY_VIEW === 'lineage');
-    $('btnGatesFilter').classList.toggle('active', FILTER_GATES_ONLY);
-    $('btnGatesFilter').setAttribute('aria-pressed', String(FILTER_GATES_ONLY));
+    const gatesActive = PRIMARY_VIEW === 'lineage' && FILTER_GATES_ONLY;
+    $('btnGatesFilter').classList.toggle('active', gatesActive);
+    $('btnGatesFilter').setAttribute('aria-pressed', String(gatesActive));
 
     const inLineage = PRIMARY_VIEW === 'lineage';
     $('subbar').classList.toggle('hidden', !inLineage);
@@ -1951,12 +1963,27 @@ button, input, textarea, select {
     if (!DATA || !Array.isArray(DATA.nodes)) return [];
     const gateMap = getGateMap(DATA);
     const q = SEARCH_Q.trim().toLowerCase();
+    let gateRelatedSeqs = null;
+    if (FILTER_GATES_ONLY) {
+      const bySeqAll = new Map(DATA.nodes.map(x => [x.seq, x]));
+      const byHashAll = new Map(DATA.nodes.map(x => [x.hash, x]));
+      gateRelatedSeqs = new Set();
+      for (const x of DATA.nodes) {
+        const isGateSubmit = x.op === 'submit' && gateMap.has(x.hash);
+        const isGateDeliver = x.op === 'deliver' && x.body && x.body.meta && x.body.meta.gate_decision;
+        if (isGateSubmit || isGateDeliver) {
+          gateRelatedSeqs.add(x.seq);
+          for (const r of x.refs || []) {
+            const refNode = resolveRef(r, bySeqAll, byHashAll);
+            if (refNode) gateRelatedSeqs.add(refNode.seq);
+          }
+        }
+      }
+    }
     return DATA.nodes.filter(n => {
       if (HIDE_LOGS && isLogNode(n)) return false;
-      if (FILTER_GATES_ONLY) {
-        const isGateSubmit = n.op === 'submit' && gateMap.has(n.hash);
-        const isGateDeliver = n.op === 'deliver' && n.body && n.body.meta && n.body.meta.gate_decision;
-        if (!isGateSubmit && !isGateDeliver) return false;
+      if (FILTER_GATES_ONLY && gateRelatedSeqs && !gateRelatedSeqs.has(n.seq)) {
+        return false;
       }
       if (q) {
         const hay = [
@@ -2428,9 +2455,10 @@ button, input, textarea, select {
         trustTxt = `${idRes.displayName(actorNode)} · ${status.label}`;
         trustCls += ' err';
       } else if (actorRole === 'environment') {
-        trustTxt = witness && witness.net_isolated
-          ? `${idRes.displayName(actorNode)} · net-isolated`
-          : idRes.displayName(actorNode);
+        const envParts = [idRes.displayName(actorNode)];
+        if (witness && witness.exit_code !== undefined) envParts.push(`Exit ${witness.exit_code}`);
+        if (witness && witness.net_isolated) envParts.push('net-isolated');
+        trustTxt = envParts.join(' · ');
         trustCls += ' env';
       }
 
@@ -2569,7 +2597,15 @@ button, input, textarea, select {
                   el('button', {
                     cls: 'btn sm ic-inline',
                     type: 'button',
-                    on: { click: () => { WB_EVIDENCE_SEQ = null; selectNode(r.seq, true); } }
+                    on: {
+                      click: () => {
+                        WB_EVIDENCE_SEQ = null;
+                        PRIMARY_VIEW = 'lineage';
+                        DAG_CAM_READY = false;
+                        selectNode(r.seq, true);
+                        focusNodeInDag(r.seq);
+                      }
+                    }
                   }, ['Inspect & Lineage', uiIcon('arrow-right')])
                 ])
               ]);
@@ -2582,7 +2618,7 @@ button, input, textarea, select {
 
         // Inline Gate Approval with full Cryptographic Signing Boundary
         if (isPendingGate) {
-          scopeEl.appendChild(renderGatePanel(gate, sc.submit, bySeq, byHash, idRes, () => renderDossier()));
+          scopeEl.appendChild(renderGatePanel(gate, sc.submit, bySeq, byHash, idRes, () => { renderDossier(); renderInspector(); }));
         }
 
         if (childList.length) {
@@ -2673,6 +2709,27 @@ button, input, textarea, select {
         }
         v.parents = [...parentMap.values()];
       }
+
+      // Transitive reduction: drop redundant shortcut edge A->C if A is already an ancestor of another visible parent B of C
+      const vById = new Map(vnodes.map(v => [v.id, v]));
+      const ancCache = new Map();
+      const getAncestors = (vid) => {
+        if (ancCache.has(vid)) return ancCache.get(vid);
+        const set = new Set();
+        ancCache.set(vid, set);
+        const node = vById.get(vid);
+        if (!node) return set;
+        for (const p of node.parents) {
+          set.add(p.id);
+          for (const a of getAncestors(p.id)) set.add(a);
+        }
+        return set;
+      };
+      for (const v of vnodes) {
+        if (v.parents.length <= 1) continue;
+        v.parents = v.parents.filter(p => !v.parents.some(other => other.id !== p.id && getAncestors(other.id).has(p.id)));
+      }
+
       return { vnodes, groups: [] };
     }
 
@@ -2688,6 +2745,12 @@ button, input, textarea, select {
         execScopes.get(n.scope).deliver = n;
       }
     }
+    const deliverByScopeAll = new Map();
+    for (const n of allNodes) {
+      if (n.op === 'deliver' && roleKey(n.writer_role) === 'environment' && n.scope) {
+        deliverByScopeAll.set(n.scope, n);
+      }
+    }
     for (const [scopeHash, g] of execScopes.entries()) {
       const sub = byHash.get(scopeHash);
       if (sub && visibleSet.has(sub.seq)) g.submit = sub;
@@ -2698,14 +2761,16 @@ button, input, textarea, select {
     const groups = [];
     for (const [scopeHash, g] of execScopes.entries()) {
       if (g.regs.length === 0) continue;
+      const metaSub = g.submit || byHash.get(scopeHash) || null;
+      const metaDel = g.deliver || deliverByScopeAll.get(scopeHash) || null;
       const anchor = g.deliver || g.regs[0] || g.submit;
-      const subMeta = (g.submit && g.submit.body && g.submit.body.meta) || {};
+      const subMeta = (metaSub && metaSub.body && metaSub.body.meta) || {};
       const argvTitle = Array.isArray(subMeta.argv) && subMeta.argv.length
         ? subMeta.argv.join(' ')
-        : (g.submit ? nodeTitle(g.submit) : `exec · ${shortHash(scopeHash, 8)}`);
-      const envName = idRes.displayName(g.deliver || g.regs[0]);
-      const witness = g.deliver && g.deliver.body && g.deliver.body.meta && g.deliver.body.meta.exec_witness;
-      const status = g.deliver ? nodeStatus(g.deliver, gateMap) : { label: 'Running / Open', tone: 'neutral', dot: 'open' };
+        : (metaSub ? nodeTitle(metaSub) : `exec · ${shortHash(scopeHash, 8)}`);
+      const envName = idRes.displayName(metaDel || g.regs[0]);
+      const witness = metaDel && metaDel.body && metaDel.body.meta && metaDel.body.meta.exec_witness;
+      const status = metaDel ? nodeStatus(metaDel, gateMap) : { label: 'Running / Open', tone: 'neutral', dot: 'open' };
 
       const members = new Set();
       if (g.submit) members.add(g.submit.seq);
@@ -3530,7 +3595,7 @@ button, input, textarea, select {
   }
 
   // ── Right Inspector Drawer (Dagster Table & Accordion Style) ────────────
-  function makeSection(title, contentNode, flush = false, defaultOpen = true) {
+  function makeSection(title, contentNode, flush = false, defaultOpen = true, onToggle = null) {
     let open = defaultOpen;
     const body = el('div', { cls: 'sec-body' + (flush ? ' flush' : '') + (open ? '' : ' hidden') }, [contentNode]);
     const caret = el('span', { cls: 'ic-inline' }, [uiIcon(open ? 'chev-down' : 'chev-right')]);
@@ -3542,6 +3607,7 @@ button, input, textarea, select {
           open = !open;
           body.classList.toggle('hidden', !open);
           caret.replaceChildren(uiIcon(open ? 'chev-down' : 'chev-right'));
+          if (onToggle) onToggle(open);
         }
       }
     }, [el('span', { text: title }), caret]);
@@ -3610,7 +3676,7 @@ button, input, textarea, select {
     if (n.op === 'submit' && gate && gate.status === 'pending') {
       ov.appendChild(el('div', { cls: 'gate-box' }, [
         el('div', { cls: 'insp-title', text: 'Human Approval Required' }),
-        renderGatePanel(gate, n, bySeqInsp, byHashInsp, idRes, () => renderInspector())
+        renderGatePanel(gate, n, bySeqInsp, byHashInsp, idRes, () => { if (PRIMARY_VIEW === 'dossier') renderDossier(); renderInspector(); })
       ]));
     }
 
@@ -3683,7 +3749,7 @@ button, input, textarea, select {
         el('td', { cls: 'mono', text: v })
       ])))
     ]);
-    ov.appendChild(makeSection('Metadata', tbl, true, false));
+    ov.appendChild(makeSection('Metadata', tbl, true, INSP_META_OPEN, (isOpen) => { INSP_META_OPEN = isOpen; }));
 
     // 4. Causal Lineage (Upstream & Downstream)
     const byHash = new Map((DATA.nodes || []).map(x => [x.hash, x]));
@@ -3720,9 +3786,31 @@ button, input, textarea, select {
   // ── Diff Renderer ───────────────────────────────────────────────────────
   function formatDiffVal(v) {
     if (v === undefined) return '—';
-    if (typeof v === 'string') return v.length > 64 ? v.slice(0, 61) + '…' : v;
+    if (v === null) return 'null';
+    if (typeof v === 'string') return v.length > 160 ? v.slice(0, 157) + '…' : v;
     const s = JSON.stringify(v);
-    return s.length > 72 ? s.slice(0, 69) + '…' : s;
+    return s.length > 160 ? s.slice(0, 157) + '…' : s;
+  }
+
+  function flattenDiffObj(prefix, obj, out) {
+    if (!obj || typeof obj !== 'object' || Array.isArray(obj)) {
+      out.set(prefix, obj);
+      return;
+    }
+    const ks = Object.keys(obj);
+    if (!ks.length) {
+      out.set(prefix, {});
+      return;
+    }
+    for (const k of ks.sort()) {
+      const nextKey = prefix ? `${prefix}.${k}` : k;
+      const val = obj[k];
+      if (val && typeof val === 'object' && !Array.isArray(val)) {
+        flattenDiffObj(nextKey, val, out);
+      } else {
+        out.set(nextKey, val);
+      }
+    }
   }
 
   function renderDiff() {
@@ -3765,8 +3853,12 @@ button, input, textarea, select {
     add('refs', a.refs, b.refs);
     add('body_hash', a.body_hash, b.body_hash);
     add('item_hash', a.item_hash, b.item_hash);
-    const keys = new Set([...Object.keys(a.body || {}), ...Object.keys(b.body || {})]);
-    for (const k of [...keys].sort()) add(`body.${k}`, a.body ? a.body[k] : undefined, b.body ? b.body[k] : undefined);
+    const flatA = new Map();
+    const flatB = new Map();
+    flattenDiffObj('body', a.body || {}, flatA);
+    flattenDiffObj('body', b.body || {}, flatB);
+    const keys = new Set([...flatA.keys(), ...flatB.keys()]);
+    for (const k of [...keys].sort()) add(k, flatA.has(k) ? flatA.get(k) : undefined, flatB.has(k) ? flatB.get(k) : undefined);
 
     const changedCount = rows.filter(r => r.st !== 'same').length;
     sum.textContent = a.seq === b.seq ? 'Same record' : `${changedCount} / ${rows.length} fields changed`;
@@ -3820,6 +3912,30 @@ button, input, textarea, select {
     $('offlineDecApprove').classList.toggle('active', OFFLINE_DECISION === 'approved');
     $('offlineDecReject').classList.toggle('active', OFFLINE_DECISION === 'rejected');
     $('offlineErr').textContent = '';
+    const boundEl = $('offlineBound');
+    if (boundEl) {
+      const allN = (DATA && DATA.nodes) || [];
+      const bySeqM = new Map(allN.map(x => [x.seq, x]));
+      const byHashM = new Map(allN.map(x => [x.hash, x]));
+      const gateNode = byHashM.get(scope);
+      const refs = ((gateNode && gateNode.refs) || []).map(r => resolveRef(r, bySeqM, byHashM)).filter(Boolean);
+      const draftNote = (GATE_NOTES.get(scope) || '').trim();
+      boundEl.replaceChildren(
+        el('div', { cls: 'gate-bound-hdr' }, [
+          el('span', { text: 'Signed Scope Boundary' }),
+          el('span', { cls: 'mono', text: shortHash(scope, 12) })
+        ]),
+        ...refs.map(r => el('div', { cls: 'gate-bound-row' }, [
+          el('span', { text: `${nodeTitle(r)} (#${r.seq})` }),
+          el('span', { cls: 'mono', text: shortHash(r.item_hash || r.hash, 12) })
+        ])),
+        draftNote ? el('div', { cls: 'gate-bound-row' }, [
+          el('span', { text: 'Draft note' }),
+          el('span', { text: draftNote })
+        ]) : null
+      );
+      boundEl.classList.remove('hidden');
+    }
     try {
       const res = await postJson('/api/approve/prepare', { scope, decision: OFFLINE_DECISION });
       OFFLINE_PAYLOAD = res;
@@ -3880,6 +3996,11 @@ button, input, textarea, select {
           target.scrollIntoView({ behavior: 'smooth', block: 'center' });
           return;
         }
+        PRIMARY_VIEW = 'lineage';
+        FILTER_GATES_ONLY = true;
+        DAG_CAM_READY = false;
+        renderAll();
+        return;
       }
       FILTER_GATES_ONLY = !FILTER_GATES_ONLY;
       renderAll();
@@ -3922,7 +4043,7 @@ button, input, textarea, select {
 
     // Banner
     $('uiBannerRetry').addEventListener('click', () => refresh());
-    $('uiBannerClose').addEventListener('click', () => hideBanner());
+    $('uiBannerClose').addEventListener('click', () => { INTEGRITY_BANNER_DISMISSED = true; hideBanner(); });
 
     // Zoom Rail
     const zoomAroundCenter = (newScale) => {
@@ -4024,8 +4145,10 @@ button, input, textarea, select {
       if (PAN_MOVED) return;
       if (SELECTED_SEQ !== null) {
         SELECTED_SEQ = null;
+        $('inspector').classList.add('collapsed');
         applyDagHighlights();
         renderTree();
+        renderInspector();
       }
     });
     wrap.addEventListener('dblclick', () => {
@@ -4061,19 +4184,32 @@ button, input, textarea, select {
     });
     $('offlineCmdCopy').addEventListener('click', async () => {
       const btn = $('offlineCmdCopy');
+      const cmdEl = $('offlineCmd');
       try {
-        if (navigator.clipboard) {
-          await navigator.clipboard.writeText($('offlineCmd').value);
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          await navigator.clipboard.writeText(cmdEl.value);
           btn.textContent = 'Copied';
           setTimeout(() => { btn.textContent = 'Copy command'; }, 1500);
+        } else {
+          cmdEl.focus();
+          if (cmdEl.select) cmdEl.select();
+          $('offlineErr').textContent = 'Command selected — press Cmd/Ctrl+C to copy.';
         }
       } catch {
-        $('offlineErr').textContent = 'Copy failed — select and copy manually.';
+        cmdEl.focus();
+        if (cmdEl.select) cmdEl.select();
+        $('offlineErr').textContent = 'Copy failed — command selected, press Cmd/Ctrl+C.';
       }
     });
     $('offlineApply').addEventListener('click', async () => {
+      let parsed;
       try {
-        const parsed = JSON.parse($('offlineInput').value);
+        parsed = JSON.parse($('offlineInput').value);
+      } catch {
+        $('offlineErr').textContent = 'Invalid JSON signature payload — paste the complete JSON output from ddp sign-gate.';
+        return;
+      }
+      try {
         await postJson('/api/approve/apply-sig', parsed);
         $('offlineModal').classList.add('hidden');
         OFFLINE_PAYLOAD = null;
@@ -4086,6 +4222,15 @@ button, input, textarea, select {
     // Keyboard shortcuts
     window.addEventListener('keydown', (ev) => {
       if (ev.target && ['INPUT', 'TEXTAREA'].includes(ev.target.tagName)) return;
+      if (ev.key === 'Escape') {
+        $('passModal').classList.add('hidden');
+        $('offlineModal').classList.add('hidden');
+        PENDING_APPROVE = null;
+        OFFLINE_PAYLOAD = null;
+        OFFLINE_SCOPE = null;
+        return;
+      }
+      if (PRIMARY_VIEW !== 'lineage') return;
       if (ev.key === '0') fitDagZoom();
       else if (ev.key === 'f' || ev.key === 'F') {
         GRAPH_MODE = GRAPH_MODE === 'flow' ? 'files' : 'flow';
@@ -4094,12 +4239,6 @@ button, input, textarea, select {
       } else if (ev.key === '/') {
         ev.preventDefault();
         $('treeSearch').focus();
-      } else if (ev.key === 'Escape') {
-        $('passModal').classList.add('hidden');
-        $('offlineModal').classList.add('hidden');
-        PENDING_APPROVE = null;
-        OFFLINE_PAYLOAD = null;
-        OFFLINE_SCOPE = null;
       }
     });
 
