@@ -366,14 +366,14 @@ header h2{margin:0;font-size:var(--fs-lg);font-weight:600;letter-spacing:-0.02em
   display:flex;flex-direction:column;gap:var(--sp-1);
 }
 .node:hover{background:var(--surface-hover)}
-.node.hl{background:transparent;box-shadow:inset 2px 0 0 var(--causal-in)}
-.node.hl-out{background:transparent;box-shadow:inset 2px 0 0 var(--causal-out)}
-.node.sel{background:var(--causal-in-bg-sel);box-shadow:inset 2px 0 0 var(--text)}
-.node.is-log{opacity:0.55}
+.node.hl,.node.hl-out{background:transparent}
+.node.sel{background:var(--surface-fill)}
+.node.sel .node-lbl{font-weight:600}
+.node.is-log{opacity:0.52}
 .node.is-log:hover,.node.is-log.sel{opacity:1}
 .node-top{display:flex;align-items:center;justify-content:space-between;gap:var(--sp-2);min-width:0}
 .node-id{display:flex;align-items:center;gap:var(--sp-2);min-width:0;flex:1}
-.node-dot{width:7px;height:7px;border-radius:var(--r-pill);background:var(--node-accent,var(--text-dim));flex-shrink:0}
+.node-dot{width:6px;height:6px;border-radius:var(--r-pill);background:var(--node-accent,var(--text-dim));flex-shrink:0}
 .node-meta{display:flex;align-items:center;gap:var(--sp-1);flex-shrink:0}
 .node-sub{display:flex;align-items:center;justify-content:space-between;gap:var(--sp-2);padding-left:15px;min-width:0}
 .node-sub-left{display:flex;align-items:center;gap:var(--sp-1);min-width:0;font-family:var(--mono);font-size:var(--fs-xs);color:var(--text-dim)}
@@ -444,7 +444,9 @@ button.mini.active{background:var(--surface-fill-hover);color:var(--text);font-w
 .kv-v{color:var(--text);overflow-wrap:anywhere;min-width:0}
 .kv-v.prose{white-space:pre-wrap;line-height:1.55;color:var(--text)}
 .kv-v.mono{font-family:var(--mono);font-size:var(--fs-sm);color:var(--text-muted)}
-.insp-lineage{margin-top:var(--sp-4)}
+.insp-lineage{margin-top:var(--sp-4);padding-top:var(--sp-3);border-top:1px solid var(--rim)}
+#blobPreview:not(:empty){margin-bottom:var(--sp-4)}
+#inspectorMeta:empty{display:none}
 .copy-chip{cursor:pointer;border-bottom:1px dotted var(--border-strong);color:var(--text-muted)}
 .copy-chip:hover{color:var(--text);border-bottom-color:var(--text)}
 .ref-chip{
@@ -685,8 +687,8 @@ tr.diff-same td{color:var(--text-dim);opacity:0.5}
             <div id="inspectorTitle" class="insp-title"></div>
             <div id="inspectorActions"></div>
           </div>
-          <div id="inspectorMeta" class="kv-grid"></div>
           <div id="blobPreview"></div>
+          <div id="inspectorMeta" class="kv-grid"></div>
           <div id="inspectorLineage"></div>
         </div>
         <details id="rawJsonDetails" class="raw-json">
@@ -1768,9 +1770,9 @@ function showInspector(n, preservePreview = false) {
   meta.replaceChildren();
   const item = n.body && n.body.item;
   const hasInst = Boolean(n.body && n.body.meta && n.body.meta.instructions);
-  if (item && item.name) {
-    appendKv(meta, 'artifact', `${item.name}${item.size !== undefined ? ` (${item.size} B)` : ''}`, false);
-  } else if (!hasInst && nodeLabel(n)) {
+  if (item && item.name && (!item.hash || item.external)) {
+    appendKv(meta, 'artifact', `${item.name}${item.size !== undefined ? ` (${formatBytes(item.size)})` : ''}`, false);
+  } else if (!item && !hasInst && nodeLabel(n)) {
     appendKv(meta, 'label', nodeLabel(n), false);
   }
   if (hasInst) appendKv(meta, 'gate', String(n.body.meta.instructions), false);
@@ -1817,29 +1819,11 @@ function showInspector(n, preservePreview = false) {
   pv.replaceChildren();
 
   const hasArtifactBlob = Boolean(item && item.hash && !item.external);
-  const makePreviewBtn = (label, hash, displayName) => el('button', {
-    cls: 'btn-secondary',
-    text: label,
-    title: `${displayName} (${hash})`,
-    attrs: { 'data-preview-hash': hash, 'aria-pressed': 'false' },
-    on: {
-      click: () => {
-        if (ACTIVE_PREVIEW_HASH === hash) closeBlobPreview();
-        else loadBlobPreview(hash, displayName);
-      }
-    }
-  });
-  const btns = [];
   if (hasArtifactBlob) {
     const artName = item.name || shortId(item.hash, 8, 4);
-    btns.push(makePreviewBtn('Preview', item.hash, artName));
-    if (n.body_hash) btns.push(makePreviewBtn('Raw', n.body_hash, 'Raw'));
-  } else if (n.body_hash) {
-    btns.push(makePreviewBtn('Preview', n.body_hash, 'Record'));
-  }
-  if (btns.length) {
-    pv.appendChild(el('div', { cls: 'blob-bar' }, ...btns));
+    const sizeLabel = item.size !== undefined ? formatBytes(item.size) : '';
     pv.appendChild(el('div', { id: 'blobPreviewBox' }));
+    loadBlobPreview(item.hash, artName, sizeLabel);
   }
 }
 
@@ -1860,7 +1844,14 @@ function closeBlobPreview() {
   syncPreviewButtons();
 }
 
-async function loadBlobPreview(hash, displayName = 'Blob') {
+function formatBytes(n) {
+  if (typeof n !== 'number' || !Number.isFinite(n)) return '';
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+  return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+async function loadBlobPreview(hash, displayName = 'Blob', sizeLabel = '') {
   const my = ++ACTIVE_BLOB_REQ;
   const box = $('blobPreviewBox');
   if (!box) return;
@@ -1871,7 +1862,7 @@ async function loadBlobPreview(hash, displayName = 'Blob') {
   const statusEl = el('span', { text: 'loading…' });
   const title = el('div', { cls: 'preview-title' },
     el('span', { cls: 'preview-name', text: displayName, title: displayName }),
-    copyHashSpan(hash),
+    sizeLabel ? el('span', { text: sizeLabel }) : null,
     statusEl
   );
   const actions = el('div', { cls: 'preview-actions' });
@@ -1880,15 +1871,7 @@ async function loadBlobPreview(hash, displayName = 'Blob') {
     text: 'Download',
     attrs: { href: blobUrl, download: `blob-${hash.slice(0, 12)}`, 'aria-label': `Download blob ${hash.slice(0, 12)}` }
   });
-  const closeBtn = el('button', {
-    cls: 'mini',
-    text: '✕',
-    title: 'Close preview',
-    attrs: { 'aria-label': 'Close preview' },
-    on: { click: closeBlobPreview }
-  });
   actions.appendChild(dlLink);
-  actions.appendChild(closeBtn);
   const wrap = el('div', { cls: 'preview-box' }, el('div', { cls: 'preview-head' }, title, actions));
   box.replaceChildren(wrap);
 
