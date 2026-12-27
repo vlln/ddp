@@ -731,12 +731,12 @@ button, input, textarea, select {
   width: 100%;
   max-width: 820px;
   margin: 0 auto;
-  padding: var(--gap-4) 24px 48px;
+  padding: var(--gap-4) 24px calc(88px + env(safe-area-inset-bottom, 0px));
   display: flex;
   flex-direction: column;
   gap: var(--gap-3);
 }
-.dos-trust-bar {
+.dos-header-bar {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -745,6 +745,25 @@ button, input, textarea, select {
   padding-bottom: var(--gap-3);
   border-bottom: 1px solid var(--border);
   font-size: var(--text-xs);
+  color: var(--ink-muted);
+}
+.dos-chain-status {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--gap-2);
+  min-width: 0;
+}
+.dos-verify-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--gap-1);
+  font-weight: 600;
+  color: var(--ok-ink);
+}
+.dos-verify-tag.unverified { color: var(--warn-ink); }
+.dos-chain-id {
+  font-family: var(--font-mono);
+  font-size: var(--text-2xs);
   color: var(--ink-muted);
 }
 .dos-trust-items {
@@ -763,6 +782,21 @@ button, input, textarea, select {
   font-weight: 600;
   color: var(--ink);
 }
+.dos-logs-toggle {
+  border: none;
+  background: transparent;
+  padding: 2px 4px;
+  font-size: var(--text-2xs);
+  color: var(--ink-muted);
+  cursor: pointer;
+  text-decoration: underline;
+}
+.dos-logs-toggle:hover { color: var(--ink); }
+
+.tree-dot.anchor {
+  border-color: var(--ink-secondary);
+  background: var(--ink-secondary);
+}
 
 .dos-scope {
   display: flex;
@@ -780,12 +814,16 @@ button, input, textarea, select {
   padding-left: var(--gap-4);
 }
 .dos-scope-hdr {
+  width: 100%;
+  border: none;
+  background: transparent;
   display: flex;
   align-items: baseline;
   justify-content: space-between;
   gap: var(--gap-3);
   cursor: pointer;
-  padding: 2px 0;
+  padding: 4px 0;
+  text-align: left;
 }
 .dos-scope-hdr:hover .dos-scope-title { color: var(--accent); }
 .dos-scope-left {
@@ -800,22 +838,55 @@ button, input, textarea, select {
   color: var(--ink);
   word-break: break-word;
 }
+.dos-scope-right {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--gap-1);
+  flex: 0 0 auto;
+}
 .dos-scope-trust {
   font-family: var(--font-mono);
   font-size: var(--text-2xs);
   color: var(--ink-muted);
   white-space: nowrap;
-  flex: 0 0 auto;
 }
 .dos-scope-trust.env { color: var(--role-env-ink); }
 .dos-scope-trust.warn { color: var(--warn-ink); font-weight: 600; }
 .dos-scope-trust.err { color: var(--err-ink); font-weight: 600; }
+.dos-scope-chev {
+  font-size: var(--text-xs);
+  color: var(--ink-faint);
+}
 .dos-scope-cmd {
   font-family: var(--font-mono);
-  font-size: var(--text-2xs);
+  font-size: var(--text-xs);
   color: var(--ink-muted);
   padding-left: 15px;
   word-break: break-word;
+}
+.dos-inputs {
+  padding-left: 15px;
+  display: flex;
+  align-items: center;
+  gap: var(--gap-1);
+  flex-wrap: wrap;
+  font-size: var(--text-xs);
+  color: var(--ink-muted);
+}
+.dos-input-link {
+  border: none;
+  background: transparent;
+  padding: 1px 4px;
+  border-radius: var(--radius-xs);
+  font-family: var(--font-mono);
+  font-size: var(--text-2xs);
+  color: var(--ink-secondary);
+  cursor: pointer;
+  text-decoration: underline;
+}
+.dos-input-link:hover {
+  color: var(--accent);
+  background: var(--accent-soft);
 }
 
 .dos-files {
@@ -829,8 +900,10 @@ button, input, textarea, select {
   flex-direction: column;
 }
 .dos-file-row:last-child { border-bottom: 1px solid var(--border); }
+.dos-file-row.log-muted .dos-file-name { color: var(--ink-muted); font-weight: 400; }
 .dos-file-btn {
   width: 100%;
+  min-height: 40px;
   border: none;
   background: transparent;
   padding: 8px 2px;
@@ -879,6 +952,7 @@ button, input, textarea, select {
   color: var(--ink-muted);
 }
 
+/* Gate Signing Boundary & Two-Step Confirmation */
 .dos-gate-panel {
   padding: var(--gap-2) 0 var(--gap-2) 15px;
   display: flex;
@@ -888,6 +962,66 @@ button, input, textarea, select {
 .dos-gate-instr {
   font-size: var(--text-sm);
   color: var(--ink);
+  font-weight: 500;
+}
+.gate-bound {
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xs);
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-1);
+  font-size: var(--text-2xs);
+  color: var(--ink-muted);
+}
+.gate-bound-hdr {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--gap-2);
+  font-weight: 600;
+  color: var(--ink-secondary);
+}
+.gate-bound-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--gap-2);
+  font-family: var(--font-mono);
+  color: var(--ink);
+}
+.gate-bound-note {
+  font-size: var(--text-2xs);
+  color: var(--ink-muted);
+  padding-top: 2px;
+}
+.gate-confirm-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--gap-2);
+  flex-wrap: wrap;
+  padding: 8px 10px;
+  border-radius: var(--radius-xs);
+  background: var(--warn-bg);
+  border: 1px solid var(--warn-border);
+  font-size: var(--text-xs);
+  color: var(--warn-ink);
+  font-weight: 600;
+}
+.gate-inline-msg {
+  font-size: var(--text-xs);
+  color: var(--err-ink);
+  font-weight: 500;
+}
+.gate-readonly-note {
+  font-size: var(--text-xs);
+  color: var(--ink-muted);
+  padding: 6px 8px;
+  border-radius: var(--radius-xs);
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
 }
 .dos-children {
   display: flex;
@@ -920,7 +1054,7 @@ button, input, textarea, select {
   border: none;
   border-bottom: 2px solid transparent;
   background: transparent;
-  padding: 5px 0;
+  padding: 6px 0;
   font-family: var(--font-mono);
   font-size: var(--text-2xs);
   color: var(--ink-muted);
@@ -1257,11 +1391,12 @@ button, input, textarea, select {
   }
 }
 @media (max-width: 720px) {
-  .dos-inner { padding: var(--gap-3) var(--gap-4) 40px; }
+  .dos-inner { padding: var(--gap-3) var(--gap-4) calc(96px + env(safe-area-inset-bottom, 0px)); }
   .dos-scope.nested { margin-left: 4px; padding-left: var(--gap-3); }
   .dos-files { padding-left: 8px; }
   .dos-gate-panel { padding-left: 8px; }
-  .dos-scope-cmd { padding-left: 8px; }
+  .dos-scope-cmd, .dos-inputs { padding-left: 8px; }
+  .rail-btn { width: 38px; height: 38px; }
 }
 @media (max-width: 640px) {
   .topnav { padding: 0 10px; gap: var(--gap-2); }
@@ -1397,7 +1532,11 @@ button, input, textarea, select {
 <div id="offlineModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
   <div class="modal">
     <h3 class="modal-title">Off-Host Human Gate Signing</h3>
-    <p class="modal-desc">Run this command on your signing device, then paste the signed JSON response below.</p>
+    <p class="modal-desc">Choose decision, run this command on your signing device, then paste the signed JSON response below.</p>
+    <div class="seg" role="group" aria-label="Off-host gate decision">
+      <button id="offlineDecApprove" class="seg-btn active" type="button">Approve</button>
+      <button id="offlineDecReject" class="seg-btn" type="button">Reject</button>
+    </div>
     <textarea id="offlineCmd" class="modal-textarea" readonly></textarea>
     <div class="modal-actions">
       <button id="offlineCmdCopy" class="btn sm" type="button">Copy command</button>
@@ -1441,6 +1580,14 @@ button, input, textarea, select {
   let BLOB_CACHE = new Map();       // hash -> { status, mime, text, url, truncated, size }
   let PENDING_APPROVE = null;       // { scope, decision, note }
   let OFFLINE_PAYLOAD = null;
+  let OFFLINE_SCOPE = null;
+  let OFFLINE_DECISION = 'approved';
+  let GATE_NOTES = new Map();       // scope -> draft review note (preserved across re-renders)
+  let GATE_CONFIRM = new Map();     // scope -> 'approved' | 'rejected' (two-step confirm)
+  let GATE_INFLIGHT = new Set();    // scopes currently submitting
+  let GATE_ERRORS = new Map();      // scope -> inline error text
+  let ACTIVE_POINTERS = new Map();  // pointerId -> { x, y } for pinch-to-zoom
+  let PINCH_START = null;
 
   // Camera State
   let DAG_ORIENT_MODE = 'auto';     // 'auto' | 'lr' | 'tb'
@@ -1639,9 +1786,12 @@ button, input, textarea, select {
       return { label: 'Delivered', tone: 'ok', dot: 'ok' };
     }
     if (n.op === 'register') {
-      return { label: nodeKind(n) || 'Registered', tone: 'ok', dot: 'ok' };
+      const rk = roleKey(n.writer_role);
+      if (rk === 'environment') return { label: nodeKind(n) || 'Witnessed', tone: 'ok', dot: 'ok' };
+      if (rk === 'human' || rk === 'host') return { label: nodeKind(n) || 'Pinned', tone: 'neutral', dot: 'anchor' };
+      return { label: nodeKind(n) || 'Authored', tone: 'neutral', dot: 'open' };
     }
-    if (n.seq === 1) return { label: 'Root Anchor', tone: 'ok', dot: 'ok' };
+    if (n.seq === 1) return { label: 'Root Anchor', tone: 'neutral', dot: 'anchor' };
     return { label: 'Delegated', tone: 'neutral', dot: 'open' };
   }
 
@@ -1712,9 +1862,11 @@ button, input, textarea, select {
     $('btnToggleSidebar').classList.toggle('hidden', !inLineage);
     $('sidebar').classList.toggle('collapsed', !inLineage || !SIDEBAR_OPEN);
 
-    $('btnHideLogs').classList.toggle('active', !HIDE_LOGS);
-    $('btnHideLogs').setAttribute('aria-pressed', String(!HIDE_LOGS));
-    $('btnHideLogs').title = HIDE_LOGS ? 'Show log records' : 'Hide log records';
+    $('btnHideLogs').textContent = HIDE_LOGS ? 'Show logs' : 'Hide logs';
+    $('btnHideLogs').classList.toggle('active', HIDE_LOGS);
+    $('btnHideLogs').setAttribute('aria-pressed', String(HIDE_LOGS));
+    $('btnHideLogs').title = HIDE_LOGS ? 'Currently hiding log files' : 'Click to hide log files';
+    $('btnGatesFilter').title = inLineage ? 'Filter graph to human approval gates' : 'Jump to pending human approval gate';
 
     $('dossierView').classList.toggle('hidden', inLineage);
     $('lineageView').classList.toggle('hidden', !inLineage);
@@ -1989,7 +2141,130 @@ button, input, textarea, select {
     return { roots, byHash };
   }
 
-  // ── Dossier View (Nested Proof Outline + Trust Boundaries + Inline Evidence)
+  // ── Shared Gate Signing Boundary & Approval Panel (P0-1, P1-1, P1-5, P1-6)
+  function renderGatePanel(gate, gateNode, bySeq, byHash, idRes, rerenderFn) {
+    const scope = gate.scope;
+    const meta = (gateNode && gateNode.body && gateNode.body.meta) || {};
+    const refs = ((gateNode && gateNode.refs) || []).map(r => resolveRef(r, bySeq, byHash)).filter(Boolean);
+    const wrap = el('div', { cls: 'dos-gate-panel' });
+
+    if (meta.instructions) {
+      wrap.appendChild(el('div', { cls: 'dos-gate-instr', text: String(meta.instructions) }));
+    }
+
+    // Explicit Cryptographic Signing Boundary (No Blind Signing!)
+    const bound = el('div', { cls: 'gate-bound' }, [
+      el('div', { cls: 'gate-bound-hdr' }, [
+        el('span', { text: 'Signed Scope Boundary' }),
+        el('span', { cls: 'mono', text: `scope ${shortHash(scope, 12)}` })
+      ])
+    ]);
+    for (const ref of refs) {
+      const h = shortHash(ref.item_hash || ref.hash, 10);
+      bound.appendChild(el('div', { cls: 'gate-bound-row' }, [
+        el('span', { text: `${nodeTitle(ref)} (${idRes.displayName(ref)})` }),
+        el('span', { text: h })
+      ]));
+    }
+    bound.appendChild(el('div', {
+      cls: 'gate-bound-note',
+      text: 'Signing cryptographically binds this scope hash and all referenced hashes above.'
+    }));
+    wrap.appendChild(bound);
+
+    if (DATA && DATA.read_only) {
+      wrap.appendChild(el('div', {
+        cls: 'gate-readonly-note',
+        text: 'Read-only session — approve or reject via CLI or a writable ddp host.'
+      }));
+      return wrap;
+    }
+
+    const noteInput = el('textarea', {
+      cls: 'gate-note',
+      attrs: { placeholder: 'Optional review note (preserved while inspecting files)…' }
+    });
+    noteInput.value = GATE_NOTES.get(scope) || '';
+    noteInput.addEventListener('input', () => { GATE_NOTES.set(scope, noteInput.value); });
+    wrap.appendChild(noteInput);
+
+    const inflight = GATE_INFLIGHT.has(scope);
+    const armed = GATE_CONFIRM.get(scope);
+
+    if (armed) {
+      wrap.appendChild(el('div', { cls: 'gate-confirm-bar' }, [
+        el('span', { text: `Confirm ${armed === 'approved' ? 'Approve' : 'Reject'} on ${shortHash(scope, 10)}?` }),
+        el('div', { cls: 'gate-actions' }, [
+          el('button', {
+            cls: armed === 'approved' ? 'btn ok sm' : 'btn danger sm',
+            type: 'button',
+            text: inflight ? 'Signing…' : `Confirm ${armed === 'approved' ? 'Approve' : 'Reject'}`,
+            attrs: inflight ? { disabled: 'true' } : {},
+            on: { click: () => triggerApprove(scope, armed, GATE_NOTES.get(scope) || '') }
+          }),
+          el('button', {
+            cls: 'btn sm',
+            type: 'button',
+            text: 'Cancel',
+            attrs: inflight ? { disabled: 'true' } : {},
+            on: { click: () => { GATE_CONFIRM.delete(scope); rerenderFn(); } }
+          })
+        ])
+      ]));
+    } else {
+      wrap.appendChild(el('div', { cls: 'gate-actions' }, [
+        el('button', {
+          cls: 'btn ok',
+          type: 'button',
+          text: 'Approve',
+          attrs: inflight ? { disabled: 'true' } : {},
+          on: {
+            click: () => {
+              GATE_ERRORS.delete(scope);
+              if (DATA && DATA.human_key_encrypted) {
+                triggerApprove(scope, 'approved', GATE_NOTES.get(scope) || '');
+              } else {
+                GATE_CONFIRM.set(scope, 'approved');
+                rerenderFn();
+              }
+            }
+          }
+        }),
+        el('button', {
+          cls: 'btn danger',
+          type: 'button',
+          text: 'Reject',
+          attrs: inflight ? { disabled: 'true' } : {},
+          on: {
+            click: () => {
+              GATE_ERRORS.delete(scope);
+              if (DATA && DATA.human_key_encrypted) {
+                triggerApprove(scope, 'rejected', GATE_NOTES.get(scope) || '');
+              } else {
+                GATE_CONFIRM.set(scope, 'rejected');
+                rerenderFn();
+              }
+            }
+          }
+        }),
+        el('button', {
+          cls: 'btn',
+          type: 'button',
+          text: 'Off-host Sign…',
+          attrs: inflight ? { disabled: 'true' } : {},
+          on: { click: () => startOfflineSign(scope, 'approved') }
+        })
+      ]));
+    }
+
+    const errMsg = GATE_ERRORS.get(scope);
+    if (errMsg) {
+      wrap.appendChild(el('div', { cls: 'gate-inline-msg', text: errMsg }));
+    }
+    return wrap;
+  }
+
+  // ── Dossier View (Nested Proof Outline + Trust Boundaries + Refs Causality)
   function renderDossier() {
     const host = $('dossierInner');
     host.replaceChildren();
@@ -2001,33 +2276,56 @@ button, input, textarea, select {
     const allNodes = DATA.nodes;
     const idRes = buildIdentityResolver(allNodes);
     const gateMap = getGateMap(DATA);
+    const byHash = new Map(allNodes.map(n => [n.hash, n]));
+    const bySeq = new Map(allNodes.map(n => [n.seq, n]));
     const { roots } = buildScopeTree(allNodes, gateMap, idRes);
 
-    // Trust-tier artifact summary (one calm hairline row at top)
-    let cntHuman = 0, cntEnv = 0, cntAgent = 0;
+    // 1. Single-line Verified Chain + Color-Coded Trust Provenance Bar + Logs Toggle
+    let cntHuman = 0, cntEnv = 0, cntAgent = 0, cntLogs = 0;
     for (const n of allNodes) {
       if (n.op !== 'register') continue;
+      if (isLogNode(n)) cntLogs++;
+      if (HIDE_LOGS && isLogNode(n)) continue;
       const rk = roleKey(n.writer_role);
       if (rk === 'human' || rk === 'host') cntHuman++;
       else if (rk === 'environment') cntEnv++;
       else cntAgent++;
     }
+
+    const isVerified = Boolean(DATA.verified);
+    const chainShort = DATA.chain_id ? shortHash(DATA.chain_id, 14) : `head #${DATA.head_seq || 0}`;
     const trustItems = el('div', { cls: 'dos-trust-items' }, [
       cntHuman > 0 ? el('span', { cls: 'dos-trust-item' }, [
+        el('span', { cls: 'tree-dot anchor' }),
         el('span', { cls: 'dos-trust-num', text: String(cntHuman) }),
-        el('span', { text: 'Human-pinned' })
+        el('span', { text: 'Human' })
       ]) : null,
       cntEnv > 0 ? el('span', { cls: 'dos-trust-item' }, [
+        el('span', { cls: 'tree-dot ok' }),
         el('span', { cls: 'dos-trust-num', text: String(cntEnv) }),
-        el('span', { text: 'Env-witnessed' })
+        el('span', { text: 'Witnessed' })
       ]) : null,
       cntAgent > 0 ? el('span', { cls: 'dos-trust-item' }, [
+        el('span', { cls: 'tree-dot open' }),
         el('span', { cls: 'dos-trust-num', text: String(cntAgent) }),
-        el('span', { text: 'Agent-authored' })
-      ]) : null
+        el('span', { text: 'Agent' })
+      ]) : null,
+      cntLogs > 0 ? el('button', {
+        cls: 'dos-logs-toggle',
+        type: 'button',
+        text: HIDE_LOGS ? `Show ${cntLogs} log${cntLogs > 1 ? 's' : ''}` : 'Hide logs',
+        on: { click: () => { HIDE_LOGS = !HIDE_LOGS; renderAll(); } }
+      }) : null
     ]);
-    host.appendChild(el('div', { cls: 'dos-trust-bar' }, [
-      el('span', { text: 'Trust Provenance' }),
+
+    host.appendChild(el('div', { cls: 'dos-header-bar' }, [
+      el('div', { cls: 'dos-chain-status' }, [
+        el('span', {
+          cls: 'dos-verify-tag' + (isVerified ? '' : ' unverified'),
+          text: isVerified ? '✓ Verified' : '⚠ Unverified'
+        }),
+        el('span', { cls: 'dos-chain-id', text: chainShort })
+      ]),
       trustItems
     ]));
 
@@ -2035,19 +2333,21 @@ button, input, textarea, select {
       const gate = gateMap.get(sc.scopeHash);
       const isPendingGate = Boolean(gate && gate.status === 'pending');
       const anchor = (sc.submit && isPendingGate) ? sc.submit : (sc.deliver || sc.submit || sc.regs[0]);
-      const status = sc.deliver
-        ? nodeStatus(sc.deliver, gateMap)
-        : (sc.submit ? nodeStatus(sc.submit, gateMap) : { label: 'Open', tone: 'neutral', dot: 'open' });
+      const isRoot = depth === 0 && sc.submit && sc.submit.seq === 1;
+      const status = isRoot
+        ? { label: 'Root Anchor', tone: 'neutral', dot: 'anchor' }
+        : (sc.deliver
+          ? nodeStatus(sc.deliver, gateMap)
+          : (sc.submit ? nodeStatus(sc.submit, gateMap) : { label: 'Open', tone: 'neutral', dot: 'open' }));
       const meta = (sc.submit && sc.submit.body && sc.submit.body.meta) || {};
       const witness = sc.deliver && sc.deliver.body && sc.deliver.body.meta && sc.deliver.body.meta.exec_witness;
-      const actorNode = sc.deliver || sc.regs[0] || sc.submit;
+      const actorNode = isRoot ? sc.submit : (sc.deliver || sc.regs[0] || sc.submit);
       const actorRole = roleKey(actorNode && actorNode.writer_role);
 
-      // Right-hand trust / status label
       let trustTxt = idRes.displayName(actorNode);
       let trustCls = 'dos-scope-trust';
       if (isPendingGate) {
-        trustTxt = 'Pending Human Sign-off';
+        trustTxt = `Pending · seq #${sc.submit ? sc.submit.seq : ''}`;
         trustCls += ' warn';
       } else if (status.tone === 'err') {
         trustTxt = `${idRes.displayName(actorNode)} · ${status.label}`;
@@ -2060,7 +2360,7 @@ button, input, textarea, select {
       }
 
       const titleText = isPendingGate
-        ? `Human Gate #${sc.submit ? sc.submit.seq : ''}`
+        ? 'Human Approval Gate'
         : shortScopeTitle(sc.submit, sc.submit ? nodeTitle(sc.submit) : `Scope ${shortHash(sc.scopeHash, 8)}`);
 
       const scopeEl = el('section', {
@@ -2068,34 +2368,68 @@ button, input, textarea, select {
         attrs: isPendingGate ? { id: 'dosPendingGate' } : {}
       });
 
-      scopeEl.appendChild(el('div', {
+      scopeEl.appendChild(el('button', {
         cls: 'dos-scope-hdr',
+        type: 'button',
+        title: 'Inspect scope provenance and metadata',
         on: { click: () => { if (anchor) { WB_EVIDENCE_SEQ = null; selectNode(anchor.seq, true); } } }
       }, [
-        el('div', { cls: 'dos-scope-left' }, [
+        el('span', { cls: 'dos-scope-left' }, [
           el('span', { cls: `tree-dot ${status.dot}` }),
           el('span', { cls: 'dos-scope-title', text: titleText })
         ]),
-        el('span', { cls: trustCls, text: trustTxt })
+        el('span', { cls: 'dos-scope-right' }, [
+          el('span', { cls: trustCls, text: trustTxt }),
+          el('span', { cls: 'dos-scope-chev', text: '›' })
+        ])
       ]));
 
       if (Array.isArray(meta.argv) && meta.argv.length) {
         scopeEl.appendChild(el('div', { cls: 'dos-scope-cmd', text: meta.argv.join(' ') }));
       }
 
-      // Registered artifacts directly readable & inline-expandable
-      if (sc.regs.length) {
+      // Causal Inputs (refs) row for child execution scopes (P0-2)
+      if (depth > 0 && !isPendingGate && sc.submit && Array.isArray(sc.submit.refs) && sc.submit.refs.length) {
+        const refNodes = sc.submit.refs
+          .map(r => resolveRef(r, bySeq, byHash))
+          .filter(r => r && r.op === 'register');
+        if (refNodes.length) {
+          const inRow = el('div', { cls: 'dos-inputs' }, [el('span', { text: '←' })]);
+          for (const rn of refNodes) {
+            inRow.appendChild(el('button', {
+              cls: 'dos-input-link',
+              type: 'button',
+              title: `Jump to input ${nodeTitle(rn)} (#${rn.seq})`,
+              on: {
+                click: () => {
+                  OPEN_FILES.add(rn.seq);
+                  renderDossier();
+                  const target = $(`dosFile_${rn.seq}`);
+                  if (target && target.scrollIntoView) target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                }
+              }
+            }, [nodeTitle(rn)]));
+          }
+          scopeEl.appendChild(inRow);
+        }
+      }
+
+      // Registered artifacts (honoring HIDE_LOGS, consistent origin · size metadata)
+      const visibleRegs = sc.regs.filter(r => !HIDE_LOGS || !isLogNode(r));
+      if (visibleRegs.length) {
         const filesWrap = el('div', { cls: 'dos-files' });
-        for (const r of sc.regs) {
+        for (const r of visibleRegs) {
           const item = nodeItem(r);
           const rk = roleKey(r.writer_role);
           const isOpen = OPEN_FILES.has(r.seq);
-          const originLbl = rk === 'environment'
-            ? (formatBytes(item ? item.size : undefined))
-            : `${idRes.displayName(r)} · ${formatBytes(item ? item.size : undefined)}`;
+          const logRow = isLogNode(r);
+          const originLbl = `${idRes.displayName(r)} · ${formatBytes(item ? item.size : undefined)}`;
           const metaCls = 'dos-file-meta' + (rk === 'human' || rk === 'host' ? ' human' : (rk === 'environment' ? ' env' : ''));
 
-          const row = el('div', { cls: 'dos-file-row' }, [
+          const row = el('div', {
+            cls: 'dos-file-row' + (logRow ? ' log-muted' : ''),
+            attrs: { id: `dosFile_${r.seq}` }
+          }, [
             el('button', {
               cls: 'dos-file-btn',
               type: 'button',
@@ -2133,18 +2467,9 @@ button, input, textarea, select {
         scopeEl.appendChild(filesWrap);
       }
 
-      // Inline Gate Approval directly at the end of the proof outline
-      if (isPendingGate && !DATA.read_only) {
-        const noteInput = el('textarea', { cls: 'gate-note', attrs: { placeholder: 'Optional review note…' } });
-        scopeEl.appendChild(el('div', { cls: 'dos-gate-panel' }, [
-          meta.instructions ? el('div', { cls: 'dos-gate-instr', text: String(meta.instructions) }) : null,
-          noteInput,
-          el('div', { cls: 'gate-actions' }, [
-            el('button', { cls: 'btn ok', type: 'button', text: 'Approve', on: { click: () => triggerApprove(gate.scope, 'approved', noteInput.value) } }),
-            el('button', { cls: 'btn danger', type: 'button', text: 'Reject', on: { click: () => triggerApprove(gate.scope, 'rejected', noteInput.value) } }),
-            el('button', { cls: 'btn', type: 'button', text: 'Off-host Sign…', on: { click: () => startOfflineSign(gate.scope, 'approved') } })
-          ])
-        ]));
+      // Inline Gate Approval with full Cryptographic Signing Boundary
+      if (isPendingGate) {
+        scopeEl.appendChild(renderGatePanel(gate, sc.submit, bySeq, byHash, idRes, () => renderDossier()));
       }
 
       if (sc.children.length) {
@@ -2839,13 +3164,16 @@ button, input, textarea, select {
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       const mime = (r.headers.get('content-type') || 'application/octet-stream').split(';')[0].trim();
       const truncated = r.headers.get('x-ddp-truncated') === 'true';
+      const prev = BLOB_CACHE.get(hash);
+      if (prev && prev.url && URL.revokeObjectURL) URL.revokeObjectURL(prev.url);
       if (mime.startsWith('image/')) {
         const blob = await r.blob();
         const url = URL.createObjectURL(blob);
         BLOB_CACHE.set(hash, { status: 'ready', mime, url, size: blob.size, truncated });
       } else {
         const text = await r.text();
-        BLOB_CACHE.set(hash, { status: 'ready', mime, text, size: text.length, truncated });
+        const byteSize = typeof TextEncoder !== 'undefined' ? new TextEncoder().encode(text).length : text.length;
+        BLOB_CACHE.set(hash, { status: 'ready', mime, text, size: byteSize, truncated });
       }
     } catch (e) {
       BLOB_CACHE.set(hash, { status: 'error', error: e && e.message ? e.message : String(e) });
@@ -2929,19 +3257,14 @@ button, input, textarea, select {
       ])
     );
 
-    // 1. Pending Gate Action Card (if applicable)
+    // 1. Pending Gate Action Card (shared signing boundary & read_only notice)
+    const byHashInsp = new Map((DATA.nodes || []).map(x => [x.hash, x]));
+    const bySeqInsp = new Map((DATA.nodes || []).map(x => [x.seq, x]));
     const gate = gateMap.get(n.hash);
-    if (n.op === 'submit' && gate && gate.status === 'pending' && !DATA.read_only) {
-      const noteInput = el('textarea', { cls: 'gate-note', attrs: { placeholder: 'Optional review note…' } });
-      const actRow = el('div', { cls: 'gate-actions' }, [
-        el('button', { cls: 'btn ok', type: 'button', text: 'Approve', on: { click: () => triggerApprove(gate.scope, 'approved', noteInput.value) } }),
-        el('button', { cls: 'btn danger', type: 'button', text: 'Reject', on: { click: () => triggerApprove(gate.scope, 'rejected', noteInput.value) } }),
-        el('button', { cls: 'btn', type: 'button', text: 'Off-host Sign…', on: { click: () => startOfflineSign(gate.scope, 'approved') } })
-      ]);
+    if (n.op === 'submit' && gate && gate.status === 'pending') {
       ov.appendChild(el('div', { cls: 'gate-box' }, [
         el('div', { cls: 'insp-title', text: 'Human Approval Required' }),
-        noteInput,
-        actRow
+        renderGatePanel(gate, n, bySeqInsp, byHashInsp, idRes, () => renderInspector())
       ]));
     }
 
@@ -2978,7 +3301,7 @@ button, input, textarea, select {
       const evWrap = el('div', {});
       if (evCands.length > 1) {
         const tabs = el('div', { cls: 'wb-ev-tabs' });
-        for (const c of evCands.slice(0, 5)) {
+        for (const c of evCands) {
           tabs.appendChild(el('button', {
             cls: 'wb-ev-tab' + (c.seq === activeEv.seq ? ' active' : ''),
             type: 'button',
@@ -3003,11 +3326,9 @@ button, input, textarea, select {
       ['Record Hash', shortHash(n.hash, 16)],
       ['Body Hash', shortHash(n.body_hash, 16)],
       blobHash ? ['Item Hash', shortHash(blobHash, 16)] : null,
-      Array.isArray(meta.argv) ? ['Command', meta.argv.join(' ')] : null,
       meta.exec_witness ? ['Exit Code', String(meta.exec_witness.exit_code)] : null,
       meta.exec_witness ? ['TCB Claim', String(meta.exec_witness.tcb_claim || '—')] : null,
       meta.exec_witness ? ['Net Isolated', String(Boolean(meta.exec_witness.net_isolated))] : null,
-      meta.instructions ? ['Instructions', String(meta.instructions)] : null
     ].filter(Boolean);
 
     const tbl = el('table', { cls: 'kv-table' }, [
@@ -3120,8 +3441,9 @@ button, input, textarea, select {
     content.appendChild(tbl);
   }
 
-  // ── Gate Approval Flows (Local + Encrypted + Off-Host) ──────────────────
+  // ── Gate Approval Flows (Local + Encrypted + Off-Host Approve/Reject) ───
   async function triggerApprove(scope, decision, note) {
+    if (GATE_INFLIGHT.has(scope)) return;
     if (DATA && DATA.human_key_encrypted) {
       PENDING_APPROVE = { scope, decision, note };
       $('passInput').value = '';
@@ -3130,24 +3452,37 @@ button, input, textarea, select {
       $('passInput').focus();
       return;
     }
+    GATE_INFLIGHT.add(scope);
+    GATE_ERRORS.delete(scope);
+    refreshActiveDetail();
     try {
       await postJson('/api/approve', { scope, decision, note: note || '' });
+      GATE_CONFIRM.delete(scope);
+      GATE_NOTES.delete(scope);
       await refresh();
     } catch (e) {
-      showBanner(`Approval failed: ${e.message}`);
+      GATE_ERRORS.set(scope, `Approval failed: ${e.message}`);
+    } finally {
+      GATE_INFLIGHT.delete(scope);
+      refreshActiveDetail();
     }
   }
 
   async function startOfflineSign(scope, decision) {
+    OFFLINE_SCOPE = scope;
+    OFFLINE_DECISION = decision === 'rejected' ? 'rejected' : 'approved';
+    $('offlineDecApprove').classList.toggle('active', OFFLINE_DECISION === 'approved');
+    $('offlineDecReject').classList.toggle('active', OFFLINE_DECISION === 'rejected');
+    $('offlineErr').textContent = '';
     try {
-      const res = await postJson('/api/approve/prepare', { scope, decision });
+      const res = await postJson('/api/approve/prepare', { scope, decision: OFFLINE_DECISION });
       OFFLINE_PAYLOAD = res;
       $('offlineCmd').value = res.cli_command || JSON.stringify(res, null, 2);
       $('offlineInput').value = '';
-      $('offlineErr').textContent = '';
       $('offlineModal').classList.remove('hidden');
     } catch (e) {
-      showBanner(`Offline prepare failed: ${e.message}`);
+      GATE_ERRORS.set(scope, `Offline prepare failed: ${e.message}`);
+      refreshActiveDetail();
     }
   }
 
@@ -3193,15 +3528,11 @@ button, input, textarea, select {
       renderAll();
     });
     $('btnGatesFilter').addEventListener('click', () => {
-      if (PRIMARY_VIEW === 'dossier' && DATA) {
-        const pending = (DATA.gates || []).find(g => g.status === 'pending');
-        if (pending) {
-          const gn = (DATA.nodes || []).find(n => n.hash === pending.scope || n.seq === pending.seq);
-          if (gn) {
-            WB_EVIDENCE_SEQ = null;
-            selectNode(gn.seq, true);
-            return;
-          }
+      if (PRIMARY_VIEW === 'dossier') {
+        const target = $('dosPendingGate');
+        if (target && target.scrollIntoView) {
+          target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          return;
         }
       }
       FILTER_GATES_ONLY = !FILTER_GATES_ONLY;
@@ -3287,21 +3618,57 @@ button, input, textarea, select {
     }, { passive: false });
 
     wrap.addEventListener('pointerdown', (ev) => {
-      if (ev.button !== 0) return;
-      PAN_STATE = { x: ev.clientX, y: ev.clientY, tx: DAG_TX, ty: DAG_TY };
-      wrap.classList.add('panning');
+      if (ev.button !== 0 && ev.pointerType === 'mouse') return;
+      ACTIVE_POINTERS.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+      if (ACTIVE_POINTERS.size === 1) {
+        PAN_STATE = { id: ev.pointerId, x: ev.clientX, y: ev.clientY, tx: DAG_TX, ty: DAG_TY };
+        PINCH_START = null;
+        wrap.classList.add('panning');
+      } else if (ACTIVE_POINTERS.size === 2) {
+        const pts = [...ACTIVE_POINTERS.values()];
+        const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y) || 1;
+        const rect = wrap.getBoundingClientRect();
+        PINCH_START = {
+          dist,
+          scale: DAG_SCALE,
+          tx: DAG_TX,
+          ty: DAG_TY,
+          mx: (pts[0].x + pts[1].x) / 2 - rect.left,
+          my: (pts[0].y + pts[1].y) / 2 - rect.top
+        };
+        PAN_STATE = null;
+      }
     });
     window.addEventListener('pointermove', (ev) => {
-      if (!PAN_STATE) return;
-      DAG_TX = PAN_STATE.tx + (ev.clientX - PAN_STATE.x);
-      DAG_TY = PAN_STATE.ty + (ev.clientY - PAN_STATE.y);
-      DAG_USER_MOVED = true;
-      applyDagCamera();
+      if (!ACTIVE_POINTERS.has(ev.pointerId)) return;
+      ACTIVE_POINTERS.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+      if (ACTIVE_POINTERS.size === 2 && PINCH_START) {
+        const pts = [...ACTIVE_POINTERS.values()];
+        const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y) || 1;
+        const clamped = Math.max(0.25, Math.min(2.2, PINCH_START.scale * (dist / PINCH_START.dist)));
+        const ratio = clamped / PINCH_START.scale;
+        DAG_TX = PINCH_START.mx - (PINCH_START.mx - PINCH_START.tx) * ratio;
+        DAG_TY = PINCH_START.my - (PINCH_START.my - PINCH_START.ty) * ratio;
+        DAG_SCALE = clamped;
+        DAG_USER_MOVED = true;
+        applyDagCamera();
+      } else if (PAN_STATE && PAN_STATE.id === ev.pointerId) {
+        DAG_TX = PAN_STATE.tx + (ev.clientX - PAN_STATE.x);
+        DAG_TY = PAN_STATE.ty + (ev.clientY - PAN_STATE.y);
+        DAG_USER_MOVED = true;
+        applyDagCamera();
+      }
     });
-    window.addEventListener('pointerup', () => {
-      PAN_STATE = null;
-      wrap.classList.remove('panning');
-    });
+    const endPtr = (ev) => {
+      ACTIVE_POINTERS.delete(ev.pointerId);
+      if (ACTIVE_POINTERS.size < 2) PINCH_START = null;
+      if (ACTIVE_POINTERS.size === 0) {
+        PAN_STATE = null;
+        wrap.classList.remove('panning');
+      }
+    };
+    window.addEventListener('pointerup', endPtr);
+    window.addEventListener('pointercancel', endPtr);
 
     // Modals
     $('passCancel').addEventListener('click', () => { $('passModal').classList.add('hidden'); PENDING_APPROVE = null; });
@@ -3316,9 +3683,31 @@ button, input, textarea, select {
         $('passErr').textContent = e.message;
       }
     });
-    $('offlineCancel').addEventListener('click', () => { $('offlineModal').classList.add('hidden'); OFFLINE_PAYLOAD = null; });
-    $('offlineCmdCopy').addEventListener('click', () => {
-      if (navigator.clipboard) navigator.clipboard.writeText($('offlineCmd').value).catch(() => {});
+    $('passInput').addEventListener('keydown', (ev) => {
+      if (ev.key === 'Enter') $('passConfirm').click();
+    });
+    $('offlineDecApprove').addEventListener('click', () => {
+      if (OFFLINE_SCOPE) startOfflineSign(OFFLINE_SCOPE, 'approved');
+    });
+    $('offlineDecReject').addEventListener('click', () => {
+      if (OFFLINE_SCOPE) startOfflineSign(OFFLINE_SCOPE, 'rejected');
+    });
+    $('offlineCancel').addEventListener('click', () => {
+      $('offlineModal').classList.add('hidden');
+      OFFLINE_PAYLOAD = null;
+      OFFLINE_SCOPE = null;
+    });
+    $('offlineCmdCopy').addEventListener('click', async () => {
+      const btn = $('offlineCmdCopy');
+      try {
+        if (navigator.clipboard) {
+          await navigator.clipboard.writeText($('offlineCmd').value);
+          btn.textContent = 'Copied ✓';
+          setTimeout(() => { btn.textContent = 'Copy command'; }, 1500);
+        }
+      } catch {
+        $('offlineErr').textContent = 'Copy failed — select and copy manually.';
+      }
     });
     $('offlineApply').addEventListener('click', async () => {
       try {
@@ -3346,6 +3735,9 @@ button, input, textarea, select {
       } else if (ev.key === 'Escape') {
         $('passModal').classList.add('hidden');
         $('offlineModal').classList.add('hidden');
+        PENDING_APPROVE = null;
+        OFFLINE_PAYLOAD = null;
+        OFFLINE_SCOPE = null;
       }
     });
 
