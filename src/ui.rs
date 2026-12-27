@@ -102,7 +102,8 @@ pub(crate) fn serve_ui_with_rules(
     }
     for stream_res in listener.incoming() {
         let Ok(mut stream) = stream_res else { continue };
-        if active_conns.fetch_add(1, std::sync::atomic::Ordering::AcqRel) >= MAX_UI_CONCURRENT_CONNS {
+        if active_conns.fetch_add(1, std::sync::atomic::Ordering::AcqRel) >= MAX_UI_CONCURRENT_CONNS
+        {
             active_conns.fetch_sub(1, std::sync::atomic::Ordering::AcqRel);
             let _ = write_response(
                 &mut stream,

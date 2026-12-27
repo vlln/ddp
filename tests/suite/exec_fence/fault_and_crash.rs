@@ -518,7 +518,9 @@ fn obs_linux_netns_isolation_blocks_host_loopback_and_records_witness() {
             net_isolated: true,
         },
     )
-    .expect("probe_linux_netns_isolation returned true; isolated execution must record witness cleanly");
+    .expect(
+        "probe_linux_netns_isolation returned true; isolated execution must record witness cleanly",
+    );
     assert_ne!(
         isolated_res.witness.exit_code, 0,
         "net_isolated child MUST fail to reach host loopback port {host_port}; stdout={}",
@@ -646,7 +648,9 @@ fn obs_exec_explicit_output_rejects_intermediate_dir_symlink_and_fifo() {
         }
         #[cfg(not(target_os = "linux"))]
         Ok(res) => {
-            panic!("non-Linux FIFO output must be rejected by open_sandbox_output_nofollow: {res:?}");
+            panic!(
+                "non-Linux FIFO output must be rejected by open_sandbox_output_nofollow: {res:?}"
+            );
         }
     }
 

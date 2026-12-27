@@ -900,7 +900,21 @@ fn obs_macos_seatbelt_profile_is_fail_closed() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
     let sock_dir = root.join("sock");
+    let keys_dir = root.join(".ddp").join("keys");
     fs::create_dir_all(&sock_dir).unwrap();
+    fs::create_dir_all(&keys_dir).unwrap();
+    for rel in [
+        ".ddp/chain.ddp",
+        ".ddp/keys/agent.key",
+        ".ddp/keys/agent.pub",
+        ".ddp/keys/human.key",
+        ".ddp/keys/human.pub",
+        ".ddp/keys/env_default.key",
+        ".ddp/keys/env_default.pub",
+        ".ddp/keys/env_extra.key",
+    ] {
+        fs::write(root.join(rel), b"test-key-material").unwrap();
+    }
     let exe = PathBuf::from("/bin/sh");
     let profile = ddp::layer3::build_macos_seatbelt_profile(root, &sock_dir, &exe).unwrap();
 
@@ -915,6 +929,31 @@ fn obs_macos_seatbelt_profile_is_fail_closed() {
         !write_line.contains(".ddp"),
         "write rule must not cover .ddp: {write_line}"
     );
+    // Allowlisted agent.key and public keys MUST be readable; a blanket read-deny on `.ddp`
+    // subpath would override allow rules in SBPL and break wrapped MCP (deny > allow).
+    let allow_read_lines: Vec<&str> = profile
+        .lines()
+        .filter(|l| l.starts_with("(allow file-read"))
+        .collect();
+    assert!(
+        allow_read_lines.iter().any(|l| l.contains("agent.key")),
+        "agent.key must be explicitly allowed for wrapped agent lane: {profile}"
+    );
+    assert!(
+        !profile.lines().any(|l| l.starts_with("(deny file-read")
+            && l.contains("(subpath ")
+            && l.contains(".ddp")),
+        "blanket read-deny on .ddp subpath overrides all .ddp allows in SBPL: {profile}"
+    );
+    // Non-allowlisted private keys must be explicitly denied (literals and/or regex backstops).
+    for secret in ["human.key", "env_default.key", "env_extra.key"] {
+        assert!(
+            profile
+                .lines()
+                .any(|l| l.starts_with("(deny file-read") && l.contains(secret)),
+            "{secret} must have explicit literal read deny: {profile}"
+        );
+    }
     // Secret *.key reads must never appear in an allow rule (only in explicit deny rules).
     for line in profile
         .lines()

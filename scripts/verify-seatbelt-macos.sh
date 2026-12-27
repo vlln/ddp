@@ -80,6 +80,13 @@ if [ -n "$ENV_KEY" ]; then
   [ $? -ne 0 ] && check "reading $ENV_KEY is denied" 1 || check "reading $ENV_KEY is denied" 0
 fi
 
+# 3b. Allowlisted agent.key and chain.ddp ARE readable (guards SBPL deny-overrides-allow regressions)
+(cd "$PROJ" && "$DDP" wrap --project "$PROJ" --require-seatbelt -- /bin/cat "$PROJ/.ddp/keys/agent.key" >/dev/null 2>&1)
+RC_AGENT=$?
+(cd "$PROJ" && "$DDP" wrap --project "$PROJ" --require-seatbelt -- /bin/cat "$PROJ/.ddp/chain.ddp" >/dev/null 2>&1)
+RC_CHAIN=$?
+[ $RC_AGENT -eq 0 ] && [ $RC_CHAIN -eq 0 ] && check "agent.key and chain.ddp remain readable (allowlist not overridden by deny)" 1 || check "agent.key/chain.ddp readable (agent=$RC_AGENT chain=$RC_CHAIN)" 0
+
 # 4. Cannot create files inside .ddp/
 (cd "$PROJ" && "$DDP" wrap --project "$PROJ" --require-seatbelt -- /usr/bin/touch "$PROJ/.ddp/pwn" >/dev/null 2>&1)
 RC=$?

@@ -489,7 +489,6 @@ except OSError:
     let _ = (open_runtime_rw, upsert_blob_inline, sha256);
 }
 
-
 #[test]
 fn obs_unified_identity_labels_validation_and_atomicity() {
     use ddp::layer1::RecordRow;

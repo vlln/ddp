@@ -16,8 +16,8 @@ use crate::executor::{
 use crate::layer1::{chain_db_path, export_delivery_bundle, VerifyMode};
 use crate::ops::{
     append_record_locked, detect_human_key_mode, export_causal_slice, find_project_root,
-    load_role_key, load_verified_runtime_state, start_project_with_custody, HumanKeyCustody,
-    verify_target_path_with_rules,
+    load_role_key, load_verified_runtime_state, start_project_with_custody,
+    verify_target_path_with_rules, HumanKeyCustody,
 };
 use crate::path_safety::{try_ficlone, try_macos_fclonefileat, verify_ddp_dir_no_symlinks};
 use crate::unpack::{unpack_bundle_with_rules, UnpackScope};

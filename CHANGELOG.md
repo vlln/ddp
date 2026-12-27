@@ -4,6 +4,9 @@ All notable changes to DDP are documented in this file. Format follows [Keep a C
 
 ## [Unreleased]
 
+### Fixed
+- **Post-merge Sandbox & Test Hardening**: Fixed an SBPL policy bug where a blanket `(deny file-read* (subpath ".ddp"))` overrode `allow` rules for `agent.key`, `chain.ddp`, `blobs` and `rules` (in SBPL `deny` always beats `allow`); `.ddp` secrets are now denied via regex backstops (`human.key*`, `env_*.key*`) plus exact `literal` denies on existing non-allowlisted `keys/` files, while allowlisted `agent.key` and `*.pub` remain readable and `human.key`/`env_*.key` stay denied. Fixed Linux Landlock checker execution after narrowing checker `TMPDIR` away from broad `/tmp` rw by explicitly adding the verified checker inode (`exe_path`) to Landlock read/execute rules instead of re-opening `/tmp` writes. Restored fail-closed validation on unsafe top-level workspace filename characters and `start_project` doc comment placement. Updated `keychain status` tests for spec'd `--verify-key` semantics, made `layer3_02` blob_dir cleanup assertion deterministic under checker private TMPDIR isolation, and applied `rustfmt` across bundle files. Added positive `agent.key`/`chain.ddp` read assertions to `scripts/verify-seatbelt-macos.sh`.
+
 ### Changed
 - **Local-First CI & Release Verification Policy**: `ci.yml` now runs only via manual `workflow_dispatch` (no longer on branch pushes, PRs, or `v*` tags, eliminating duplicate macOS test jobs competing with `release.yml` for GitHub's shared macOS runner quota). Added concurrency groups and explicit `timeout-minutes` across CI and Release workflows. Added `scripts/pre-release-check.sh` as the local pre-tag gate (`release-check.py --release`, fmt/clippy/tests/release build, live macOS Seatbelt verification, TLC model + Rust trace checking, optional OrbStack Linux/musl verification via `--with-linux-vm`, and `--tag` version/clean-tree checks).
 

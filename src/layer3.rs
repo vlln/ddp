@@ -708,6 +708,12 @@ pub fn build_macos_seatbelt_profile(
 
     let root_lit = lit(project_root)?;
     let sock_lit = lit(sock_dir)?;
+    // Fail closed on top-level workspace entries with characters unsafe for SBPL literals/regexes.
+    if let Ok(rd) = fs::read_dir(project_root) {
+        for entry in rd.flatten() {
+            lit(&entry.path())?;
+        }
+    }
 
     // dyld bootstrap on modern macOS needs: literal "/" lookup (libignition), file-map-executable
     // (NOT part of file-read*), file-test-existence (separate op from file-read*), and cryptex paths.
@@ -757,19 +763,18 @@ pub fn build_macos_seatbelt_profile(
     let keys_dir = ddp_dir.join("keys");
     let keys_lit = lit(&keys_dir)?;
     lines.push(format!(
-        "(deny file-read* file-map-executable (subpath {ddp_lit}))"
-    ));
-    lines.push(format!(
         "(allow file-read-metadata file-test-existence (literal {ddp_lit}) (literal {keys_lit}))"
     ));
 
     let policy = collect_ddp_read_policy(project_root);
     let mut ddp_read_targets = Vec::new();
-    for f in policy.files {
-        ddp_read_targets.push(format!("(literal {})", lit(&f)?));
+    let allow_set: std::collections::BTreeSet<PathBuf> =
+        policy.files.iter().map(|p| canon(p)).collect();
+    for f in &policy.files {
+        ddp_read_targets.push(format!("(literal {})", lit(f)?));
     }
-    for d in policy.dirs {
-        ddp_read_targets.push(format!("(subpath {})", lit(&d)?));
+    for d in &policy.dirs {
+        ddp_read_targets.push(format!("(subpath {})", lit(d)?));
     }
     if !ddp_read_targets.is_empty() {
         lines.push(format!(
@@ -777,6 +782,50 @@ pub fn build_macos_seatbelt_profile(
             ddp_read_targets.join(" ")
         ));
     }
+
+    // SBPL `deny` ALWAYS overrides `allow` regardless of order or path specificity: a blanket
+    // `(deny file-read* (subpath ".ddp"))` would make it impossible to re-open `agent.key` or
+    // `chain.ddp`. Instead keep the workspace read allow and explicitly deny secrets only:
+    //  - every existing non-allowlisted regular file under `.ddp/keys/` (literal, exact);
+    //  - regex backstops for `human.key*` and `env_*.key*` (incl. backups) that never match
+    //    `agent.key` or `*.pub`.
+    // The child cannot create new files in `.ddp/keys/` because `.ddp` is write-denied below.
+    let re_escape_path = |p: &Path| -> Result<String> {
+        let quoted = lit(p)?;
+        let s = &quoted[1..quoted.len() - 1];
+        let mut out = String::new();
+        for ch in s.chars() {
+            if matches!(
+                ch,
+                '\\' | '.' | '^' | '$' | '*' | '+' | '?' | '(' | ')' | '[' | ']' | '{' | '}' | '|'
+            ) {
+                out.push('\\');
+            }
+            out.push(ch);
+        }
+        Ok(out)
+    };
+    let keys_re = re_escape_path(&keys_dir)?;
+    let mut key_deny_filters = vec![
+        format!("(regex #\"^{keys_re}/human\\.key.*$\")"),
+        format!("(regex #\"^{keys_re}/env_[^/]*\\.key.*$\")"),
+    ];
+    if let Ok(rd) = fs::read_dir(&keys_dir) {
+        for entry in rd.flatten() {
+            let p = entry.path();
+            if let Ok(md) = fs::symlink_metadata(&p) {
+                if md.is_file() && !md.file_type().is_symlink() && !allow_set.contains(&canon(&p)) {
+                    key_deny_filters.push(format!("(literal {})", lit(&p)?));
+                }
+            }
+        }
+    }
+    key_deny_filters.sort();
+    key_deny_filters.dedup();
+    lines.push(format!(
+        "(deny file-read* file-map-executable {})",
+        key_deny_filters.join(" ")
+    ));
 
     // Workspace + scratch writes (covers creating brand-new files); explicit deny protects .ddp.
     // `file-write-times` (utimes/setattrlist timestamps) is a newer XNU op outside `file-write*`.
@@ -1500,6 +1549,9 @@ fn check_layer3b(
         let (ll_ro_paths, ll_rw_paths, nofile_limit) = {
             let ro_in: Vec<&Path> = vec![
                 tmp_blob_dir.as_path(),
+                // Execute via /proc/self/fd/<fd> requires Landlock EXECUTE on the verified
+                // checker's own inode (previously covered implicitly by the broad /tmp rw rule).
+                exe_path,
                 Path::new("/usr"),
                 Path::new("/lib"),
                 Path::new("/lib64"),

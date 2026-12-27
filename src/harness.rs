@@ -438,7 +438,10 @@ pub(crate) fn run_init(
                 if strict {
                     eprintln!("Note: Pi does not expose a native pre-tool hard hook yet (soft_rule_only, strict_unsupported).");
                 }
-                println!("Initialized DDP for Pi (project={project_name}, mcp={}, soft_rule_only)", mcp_path.display());
+                println!(
+                    "Initialized DDP for Pi (project={project_name}, mcp={}, soft_rule_only)",
+                    mcp_path.display()
+                );
                 if !is_global {
                     println!("Tip: start `pi` in this directory and trust the project so .pi/mcp.json is loaded.");
                 }

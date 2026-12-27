@@ -571,11 +571,6 @@ pub struct StartSummary {
     pub human_key_mode: String,
 }
 
-/// Implement `ddp start` (Spec 05 §1):
-/// - Generates host/human/agent/env keys if absent
-/// - Signs #1 genesis submit (host -> human) with rule_pins and bootstrap.environments
-/// - Registers initial `--input` files as human in #1
-/// - Submits root task delegation to agent with `--checker` rules (default `["ooda"]`)
 /// Custody mechanism for the project's `human` Ed25519 signing key.
 #[derive(Debug, Clone, Copy)]
 pub enum HumanKeyCustody<'a> {
@@ -583,6 +578,11 @@ pub enum HumanKeyCustody<'a> {
     Keychain,
 }
 
+/// Implement `ddp start` (Spec 05 §1):
+/// - Generates host/human/agent/env keys if absent
+/// - Signs #1 genesis submit (host -> human) with rule_pins and bootstrap.environments
+/// - Registers initial `--input` files as human in #1
+/// - Submits root task delegation to agent with `--checker` rules (default `["ooda"]`)
 pub fn start_project(
     project_root: &Path,
     inputs: &[String],

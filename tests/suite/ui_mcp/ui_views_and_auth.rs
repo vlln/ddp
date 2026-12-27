@@ -1081,7 +1081,6 @@ fn obs_runtime_state_cache_external_delta_and_ui_incremental_graph() {
     assert_eq!(recs.len(), 7);
 }
 
-
 #[test]
 fn obs_mcp_and_ui_graph_expose_writer_label_and_env_profile() {
     let dir = tempfile::tempdir().unwrap();
@@ -1115,12 +1114,19 @@ fn obs_mcp_and_ui_graph_expose_writer_label_and_env_profile() {
             "rule": []
         }),
     );
-    assert!(bad_res.is_err(), "non-string to_label must be rejected by MCP");
+    assert!(
+        bad_res.is_err(),
+        "non-string to_label must be rejected by MCP"
+    );
 
     // 2. MCP ddp_submit with valid to_label succeeds and binds label in StateView
     let seed_seq = format!("#{}", start.registered_inputs[0].0);
     let (_, init_recs, _) = verify_target_path(root, None, None).unwrap();
-    let seed_hash = init_recs.iter().find(|r| r.seq == start.registered_inputs[0].0).unwrap().record_hash;
+    let seed_hash = init_recs
+        .iter()
+        .find(|r| r.seq == start.registered_inputs[0].0)
+        .unwrap()
+        .record_hash;
     let sub_res = dispatch_tool(
         root,
         "ddp_submit",

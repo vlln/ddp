@@ -83,9 +83,14 @@ fn keychain_cli_start_doctor_status_delete_single_binary() {
     // Keychain custody never upgrades tcb_claim (Spec 04 §2).
     assert_eq!(doctor["tcb_claim"], "dev-same-uid");
 
+    // Metadata-only status checks presence without reading the private key.
     let status = run_ddp(root, &["keychain", "status"]);
     assert_eq!(status["keychain_human_present"], true);
-    assert_eq!(status["human_pub_matches"], true);
+    assert_eq!(status["human_pub_matches"], serde_json::Value::Null);
+    // --verify-key explicitly opts into reading the key to compare with human.pub.
+    let verified = run_ddp(root, &["keychain", "status", "--verify-key"]);
+    assert_eq!(verified["keychain_human_present"], true);
+    assert_eq!(verified["human_pub_matches"], true);
 
     // Pure local-file mode query works in-process without touching Keychain IPC.
     assert_eq!(detect_human_key_mode(root), "keychain");
@@ -117,8 +122,8 @@ fn keychain_import_migrates_file_key_and_preserves_pubkey() {
         pub_before
     );
 
-    // `ddp keychain status` loads the private key in-process and verifies it matches human.pub.
-    let status = run_ddp(root, &["keychain", "status"]);
+    // `ddp keychain status --verify-key` loads the private key in-process and verifies human.pub.
+    let status = run_ddp(root, &["keychain", "status", "--verify-key"]);
     assert_eq!(status["keychain_human_present"], true);
     assert_eq!(status["human_pub_matches"], true);
     assert_eq!(detect_human_key_mode(root), "keychain");
@@ -136,9 +141,15 @@ fn keychain_library_roundtrip_single_process() {
     // Created, loaded, and deleted exclusively in-process by this test binary.
     let _clean = LibGuard(root.to_path_buf());
 
-    let summary =
-        start_project_with_custody(root, &[], &[], "default", Some("keychain-lib"), HumanKeyCustody::Keychain)
-            .expect("start_project_with_custody");
+    let summary = start_project_with_custody(
+        root,
+        &[],
+        &[],
+        "default",
+        Some("keychain-lib"),
+        HumanKeyCustody::Keychain,
+    )
+    .expect("start_project_with_custody");
     assert_eq!(summary.human_key_mode, "keychain");
     assert!(ddp::keychain::marker_path(root).is_file());
 

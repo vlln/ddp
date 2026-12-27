@@ -470,15 +470,27 @@ fn layer3_01_group_writable_plugin_dir_rejected() {
 
 #[test]
 fn layer3_02_blob_dir_cleaned_on_nonzero_exit_and_timeout() {
-    // Non-zero exit: record the exact blob_dir created for this invocation to avoid
-    // a global /tmp snapshot race with parallel tests.
-    let nz_marker_file = tempfile::NamedTempFile::new().unwrap();
-    let nz_marker_path = nz_marker_file.path().to_path_buf();
-    let nz_script = format!(
-        "#!/bin/sh\npython3 -c 'import json,sys; d=json.load(sys.stdin); open({:?}, \"w\").write(d[\"blob_dir\"])'\nexit 1\n",
-        nz_marker_path.to_str().unwrap()
-    );
-    let (dir_nz, _, scope_nz) = setup_external_checker_project(&nz_script, 0o755);
+    // Layer3b sandboxes restrict checker writes to a private per-run TMPDIR (not arbitrary /tmp),
+    // so external marker files are intentionally unwritable. Instead, identify each invocation's
+    // blob_dir deterministically by its unique `rec.body` file inside `ddp-chk-*` directories.
+    fn leaked_blob_dir_for_body(body_hash: &[u8; 32]) -> bool {
+        let fname = hex_encode(body_hash);
+        if let Ok(rd) = std::fs::read_dir(std::env::temp_dir()) {
+            for e in rd.flatten() {
+                if !e.file_name().to_string_lossy().starts_with("ddp-chk-") {
+                    continue;
+                }
+                if e.path().join(&fname).exists() {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
+    // Non-zero exit path.
+    let nz_script = "#!/bin/sh\nexit 1\n";
+    let (dir_nz, _, scope_nz) = setup_external_checker_project(nz_script, 0o755);
     let (state, rec, body_val, body_bytes) = make_candidate_register(dir_nz.path(), &scope_nz);
     let (_, op) = parse_body_op(&body_bytes).unwrap();
     let conn = open_runtime_rw(dir_nz.path()).unwrap();
@@ -495,30 +507,19 @@ fn layer3_02_blob_dir_cleaned_on_nonzero_exit_and_timeout() {
         &conn,
         Some(&blobs_dir_path(dir_nz.path())),
     );
-    eprintln!("[PROBE layer3_02a] nonzero exit => {res_nz:?}");
     match res_nz {
         Err(DdpError::Layer3 { code, .. }) => assert_eq!(code, "checker_nonzero_exit"),
         other => panic!("expected checker_nonzero_exit, got {other:?}"),
     }
-    let recorded_nz_blob_dir = std::fs::read_to_string(&nz_marker_path).unwrap_or_default();
     assert!(
-        !recorded_nz_blob_dir.trim().is_empty(),
-        "checker should have recorded its blob_dir before nonzero exit"
-    );
-    assert!(
-        !std::path::Path::new(recorded_nz_blob_dir.trim()).exists(),
-        "blob_dir '{}' leaked after checker nonzero exit",
-        recorded_nz_blob_dir.trim()
+        !leaked_blob_dir_for_body(&rec.body),
+        "blob_dir leaked after checker nonzero exit"
     );
 
-    // Timeout (> 5s): record exact blob_dir created for this invocation to avoid /tmp race with parallel tests
-    let marker_file = tempfile::NamedTempFile::new().unwrap();
-    let marker_path = marker_file.path().to_path_buf();
-    let timeout_script = format!(
-        "#!/bin/sh\npython3 -c 'import json,sys; d=json.load(sys.stdin); open({:?}, \"w\").write(d[\"blob_dir\"])'\nsleep 15\n",
-        marker_path.to_str().unwrap()
-    );
-    let (dir_to, _, scope_to) = setup_external_checker_project(&timeout_script, 0o755);
+    // Timeout (> 5s) path: checker first asserts blob_dir exists and is non-empty before sleeping,
+    // so a timeout result itself proves materialization happened (otherwise python exits 1 early).
+    let timeout_script = "#!/bin/sh\npython3 -c 'import json,sys,os,time; d=json.load(sys.stdin); assert os.path.isdir(d[\"blob_dir\"]) and os.listdir(d[\"blob_dir\"]); time.sleep(15)'\n";
+    let (dir_to, _, scope_to) = setup_external_checker_project(timeout_script, 0o755);
     let (state_to, rec_to, bv_to, bb_to) = make_candidate_register(dir_to.path(), &scope_to);
     let (_, op_to) = parse_body_op(&bb_to).unwrap();
     let conn_to = open_runtime_rw(dir_to.path()).unwrap();
@@ -539,20 +540,13 @@ fn layer3_02_blob_dir_cleaned_on_nonzero_exit_and_timeout() {
         &conn_to,
         Some(&blobs_dir_path(dir_to.path())),
     );
-    eprintln!("[PROBE layer3_02b] timeout => {res_to:?}");
     match res_to {
         Err(DdpError::Layer3 { code, .. }) => assert_eq!(code, "checker_timeout"),
         other => panic!("expected checker_timeout, got {other:?}"),
     }
-    let recorded_blob_dir = std::fs::read_to_string(&marker_path).unwrap_or_default();
     assert!(
-        !recorded_blob_dir.trim().is_empty(),
-        "checker should have recorded its blob_dir before timing out"
-    );
-    assert!(
-        !std::path::Path::new(recorded_blob_dir.trim()).exists(),
-        "blob_dir '{}' leaked after checker timeout",
-        recorded_blob_dir.trim()
+        !leaked_blob_dir_for_body(&rec_to.body),
+        "blob_dir leaked after checker timeout"
     );
 }
 
