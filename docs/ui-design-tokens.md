@@ -61,3 +61,46 @@ This document is the single source of truth for the visual language, design toke
 ## 4. Enforcement Invariant
 
 All CSS rules outside `:root` in `assets/ui.html` MUST reference semantic tokens rather than raw hex colors, raw `rgba(...)` values, or ad-hoc `border-radius` literals. JavaScript accent tables (`OP_ACCENT`, `STATUS_ACCENT`) read exclusively from `:root` tokens via `cssVar(...)`.
+
+## 5. Converged Component Primitives & Usage Rules
+
+To prevent visual sprawl, all UI primitives are restricted to the finite set below. No ad-hoc one-off styles are permitted.
+
+### 5.1 Typography Scale (4 Tiers × 2 Families)
+
+| Token | Size | Family Rule | Allowed Usage |
+| :--- | :---: | :--- | :--- |
+| `--fs-xs` | `11px` | `--mono` (or `--sans` for DAG sub-label) | Badges, `#seq` in list, `op`, Legend, canvas hint, compact buttons, SVG node text, table notes |
+| `--fs-sm` | `12px` | `--sans` for controls; `--mono` for data | Standard buttons, tabs, KV keys, `<pre>` JSON/code, diff/preview tables, banners |
+| `--fs-md` | `13px` | `--sans` | Default body, record titles, Inspector prose (`statement`/`rationale`), gate instructions, modal copy |
+| `--fs-lg` | `16px` | `--sans` (header) / `--mono` (`#seq`) | Top bar title (`Decision Graph`), Inspector primary `#seq` anchor |
+
+- **Font Family Rule**: `--mono` (+ `tabular-nums`) is strictly for verifiable/machine identifiers (`#seq`, `op`, hashes, `chain_id`, counts, JSON/code, shortcuts, `DDP` mark). `--sans` is strictly for human prose, navigation, and action labels.
+
+### 5.2 Buttons (4 Semantic Variants × 2 Heights)
+
+| Variant | Selector | Visual Contract | Allowed Scenarios |
+| :--- | :--- | :--- | :--- |
+| **Primary (Positive)** | `button.approve` | Solid `--status-approved` fill, `--surface` text | Committing a positive signed decision (`Approve`, `Sign & Submit`, `Verify & Commit`). Max 1 per group. |
+| **Danger (Negative)** | `button.reject` | `--surface` fill, `--status-rejected-border`, `--status-rejected` text | Negative/irreversible gate decision (`Reject`). |
+| **Secondary (Outlined)** | `button`, `.btn-secondary`, `a.btn-link`, `.canvas-legend-btn` | `--surface`/`--well` fill, `1px solid --border-ctl` | Standalone actions (`Preview`, `Download`, `Cancel`, `Legend`, `Reset filters`, `Hide logs`). Active toggle uses `--causal-in-bg` + `--causal-in`. |
+| **Ghost (Quiet)** | `button.mini` | Transparent bg/border; `--surface-2` on hover | High-frequency inline/toolbar controls (zoom, `Fit`, `↔/↕`, `All/Artifacts/Gates`, `Copy`, `✕`, `Set A/B`, collapse `‹/›`). |
+
+- **2 Heights**: `--ctl-h-md` (`28px` desktop / `34px` mobile) for Primary, Danger, and Secondary buttons; `--ctl-h-sm` (`24px` desktop / `30px` mobile) for Ghost/compact inline controls.
+- **Orthogonal States**: `.active` (toggle selected), `.confirming` (`--ring-confirm` 2-step gate confirmation), `:disabled` (`opacity: 0.48`).
+
+### 5.3 Tags, Chips & Quiet Metadata (3 Types)
+
+1. **Status Badge** (`.badge.gate-*`, `.hdr-badge-verified`): Tinted fill (`--status-*-bg`), `--fs-xs`, `--mono` weight `600`. Used exclusively for verification/gate state.
+2. **Lineage Chip** (`.ref-chip`): Interactive `#seq` jump chip, `--causal-in-bg` (refs) or `--causal-out-bg` (children), `--r-sm`.
+3. **Quiet Metadata** (`.badge.role-*`, `.pill`): No box/background (anti-box-soup); clickable items (`.clickable`, `.copy-chip`) use a dotted bottom border.
+
+### 5.4 Navigation Tabs (1 Pattern)
+
+- Both `#mobileTabs` and `.tab-group` use a unified `2px` bottom-border underline tab (`--fs-sm`, inactive `--text-muted`, active `--text` weight `600` + `2px solid var(--text)`).
+
+### 5.5 Surface Elevation (3 Levels)
+
+1. **Level 0 — Recessed (`--well`)**: Infinite DAG canvas, blob preview box, filter bar, `<pre>` blocks.
+2. **Level 1 — Flat Panel (`--surface` + `1px solid --border`)**: Header, Left Records Rail, Right Inspector.
+3. **Level 2 — Floating Overlay (`--glass` / `--glass-strong` + `--shadow-*`)**: Canvas HUD, Legend popover, Auth modals.
