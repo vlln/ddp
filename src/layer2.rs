@@ -72,6 +72,16 @@ pub struct EnvEntry {
     pub from_genesis: bool,
 }
 
+/// Unified immutable identity entry in Layer 2 StateView (I).
+/// All roles share `(pk, role, label)`; only `Role::Environment` carries `env: Some(EnvEntry)`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IdentityEntry {
+    pub pk: PubKey32,
+    pub role: Role,
+    pub label: Option<String>,
+    pub env: Option<EnvEntry>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BootstrapInfo {
     pub chain_id: String,
@@ -151,10 +161,10 @@ pub enum ParsedOp {
 pub struct StateView {
     pub bootstrap: Option<BootstrapInfo>,
     pub genesis_hash: Option<Hash32>,
-    /// Identity -> immutable Role (I)
-    pub roles: HashMap<PubKey32, Role>,
-    /// Registered environments in order of registration
-    pub environments: Vec<EnvEntry>,
+    /// Unified immutable identity registry (I): pk -> IdentityEntry
+    pub identities: HashMap<PubKey32, IdentityEntry>,
+    /// Deterministic registration order of identity public keys
+    pub identity_order: Vec<PubKey32>,
     /// Visible coord set per identity (V[pk]), referencing immutable `entries_by_coord`
     pub spaces: HashMap<PubKey32, HashSet<Hash32>>,
     /// Global lookup of every registered item by coord
@@ -203,8 +213,34 @@ impl StateView {
         Self::default()
     }
 
+    pub fn insert_identity(&mut self, entry: IdentityEntry) {
+        let pk = entry.pk;
+        if !self.identities.contains_key(&pk) {
+            self.identity_order.push(pk);
+        }
+        self.identities.insert(pk, entry);
+    }
+
+    pub fn identity_of(&self, pk: &PubKey32) -> Option<&IdentityEntry> {
+        self.identities.get(pk)
+    }
+
     pub fn role_of(&self, pk: &PubKey32) -> Option<Role> {
-        self.roles.get(pk).copied()
+        self.identities.get(pk).map(|e| e.role)
+    }
+
+    pub fn label_of(&self, pk: &PubKey32) -> Option<&str> {
+        self.identities.get(pk).and_then(|e| e.label.as_deref())
+    }
+
+    pub fn env_of(&self, pk: &PubKey32) -> Option<&EnvEntry> {
+        self.identities.get(pk).and_then(|e| e.env.as_ref())
+    }
+
+    pub fn environments(&self) -> impl Iterator<Item = &EnvEntry> {
+        self.identity_order
+            .iter()
+            .filter_map(|pk| self.identities.get(pk).and_then(|e| e.env.as_ref()))
     }
 
     /// Dynamic origin_in_scope per Spec 02 §4.
@@ -347,22 +383,22 @@ impl StateView {
 
     /// Resolve `env_profile` per Spec 05 §3.1 #5 deterministic fallback.
     pub fn resolve_env_profile(&self, profile: Option<&str>) -> Result<&EnvEntry> {
-        if self.environments.is_empty() {
+        let envs: Vec<&EnvEntry> = self.environments().collect();
+        if envs.is_empty() {
             return Err(DdpError::InvalidInput(
                 "no registered environment identities in chain".into(),
             ));
         }
         if let Some(p) = profile {
-            return self
-                .environments
-                .iter()
+            return envs
+                .into_iter()
                 .find(|e| e.profile == p)
                 .ok_or_else(|| DdpError::InvalidInput(format!("unknown env_profile '{p}'")));
         }
-        if self.environments.len() == 1 {
-            return Ok(&self.environments[0]);
+        if envs.len() == 1 {
+            return Ok(envs[0]);
         }
-        if let Some(first_genesis) = self.environments.iter().find(|e| e.from_genesis) {
+        if let Some(first_genesis) = envs.into_iter().find(|e| e.from_genesis) {
             return Ok(first_genesis);
         }
         Err(DdpError::InvalidInput(
@@ -774,11 +810,42 @@ where
                     host,
                 });
                 state.genesis_hash = Some(rec.record_hash);
-                state.roles.insert(host, Role::Host);
-                state.roles.insert(human, Role::Human);
+                let host_label = match boot_obj.get("host_label") {
+                    None | Some(Value::Null) => None,
+                    Some(Value::String(s)) if !s.trim().is_empty() => {
+                        validate_bounded_string(s, 128, "bootstrap.host_label")?;
+                        Some(s.clone())
+                    }
+                    _ => None,
+                };
+                let human_label = match boot_obj.get("human_label") {
+                    None | Some(Value::Null) => None,
+                    Some(Value::String(s)) if !s.trim().is_empty() => {
+                        validate_bounded_string(s, 128, "bootstrap.human_label")?;
+                        Some(s.clone())
+                    }
+                    _ => None,
+                };
+                state.insert_identity(IdentityEntry {
+                    pk: host,
+                    role: Role::Host,
+                    label: host_label,
+                    env: None,
+                });
+                state.insert_identity(IdentityEntry {
+                    pk: human,
+                    role: Role::Human,
+                    label: human_label,
+                    env: None,
+                });
                 for e in env_entries {
-                    state.roles.insert(e.pk, Role::Environment);
-                    state.environments.push(e);
+                    let lbl = Some(e.profile.clone());
+                    state.insert_identity(IdentityEntry {
+                        pk: e.pk,
+                        role: Role::Environment,
+                        label: lbl,
+                        env: Some(e),
+                    });
                 }
 
                 if let Some(key) = idempotency_key {
@@ -839,7 +906,7 @@ where
             let is_privileged = matches!(writer_role, Role::Host | Role::Human);
 
             // Role binding check
-            let mut new_role_to_insert: Option<(PubKey32, Role, Option<EnvEntry>)> = None;
+            let mut new_identity_to_insert: Option<IdentityEntry> = None;
             let to_role = if let Some(existing_role) = state.role_of(to) {
                 if let Some(declared_val) = meta_obj.get("to_role") {
                     if !declared_val.is_null() {
@@ -868,9 +935,26 @@ where
                         )
                     })?;
                 let declared = Role::parse_str(declared_str)?;
+                let to_label = match meta_obj.get("to_label") {
+                    None | Some(Value::Null) => None,
+                    Some(Value::String(s)) => {
+                        validate_bounded_string(s, 128, "meta.to_label")?;
+                        Some(s.clone())
+                    }
+                    _ => {
+                        return Err(DdpError::Layer2(
+                            "meta.to_label must be string".into(),
+                        ))
+                    }
+                };
                 match declared {
                     Role::Agent => {
-                        new_role_to_insert = Some((*to, Role::Agent, None));
+                        new_identity_to_insert = Some(IdentityEntry {
+                            pk: *to,
+                            role: Role::Agent,
+                            label: to_label,
+                            env: None,
+                        });
                     }
                     Role::Environment => {
                         if !is_privileged {
@@ -888,7 +972,7 @@ where
                                 )
                             })?;
                         validate_bounded_string(env_profile, 256, "meta.env_profile")?;
-                        if state.environments.iter().any(|e| e.profile == env_profile) {
+                        if state.environments().any(|e| e.profile == env_profile) {
                             return Err(DdpError::Layer2(format!(
                                 "duplicate env_profile '{env_profile}'"
                             )));
@@ -905,16 +989,17 @@ where
                                 ))
                             }
                         };
-                        new_role_to_insert = Some((
-                            *to,
-                            Role::Environment,
-                            Some(EnvEntry {
+                        new_identity_to_insert = Some(IdentityEntry {
+                            pk: *to,
+                            role: Role::Environment,
+                            label: to_label.or_else(|| Some(env_profile.to_string())),
+                            env: Some(EnvEntry {
                                 profile: env_profile.to_string(),
                                 pk: *to,
                                 tcb_claim,
                                 from_genesis: false,
                             }),
-                        ));
+                        });
                     }
                     Role::Host | Role::Human => {
                         return Err(DdpError::Layer2(
@@ -1036,11 +1121,8 @@ where
             after_l2_validate(&*state)?;
 
             // Apply mutations
-            if let Some((pk, role, env_opt)) = new_role_to_insert {
-                state.roles.insert(pk, role);
-                if let Some(env_entry) = env_opt {
-                    state.environments.push(env_entry);
-                }
+            if let Some(entry) = new_identity_to_insert {
+                state.insert_identity(entry);
             }
             state.record_idempotency(eff_parent, rec, idempotency_key);
             let to_space = state.spaces.entry(*to).or_default();

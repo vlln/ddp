@@ -258,7 +258,7 @@ fn export_verified_rust_trace_for_tlc() {
     for rec in records.iter().filter(|r| r.seq > 1) {
         let body_bytes = read_blob_verified(&conn, Some(&proj), &rec.body).unwrap();
         let (_, parsed) = parse_body_op(&body_bytes).unwrap();
-        let writer_role = state.roles[&rec.writer];
+        let writer_role = state.role_of(&rec.writer).unwrap();
         let mut ref_seqs: Vec<i64> = rec.refs.iter().map(|h| hash_to_seq[h]).collect();
         ref_seqs.sort();
         let refs_tla = format_seq_set(&ref_seqs);
@@ -270,7 +270,7 @@ fn export_verified_rust_trace_for_tlc() {
                 rule,
                 ..
             } => {
-                let to_role = state.roles[&to];
+                let to_role = state.role_of(&to).unwrap();
                 let parent_seq = parent_scope.map(|p| hash_to_seq[&p]).unwrap_or(1);
                 format!(
                     "    [op |-> \"submit\", writer |-> \"{}\", to |-> \"{}\", parent |-> {}, rule |-> \"{}\", scope |-> 0, kind |-> \"input\", refs |-> {}]",

@@ -212,6 +212,7 @@ pub fn tool_definitions() -> Value {
                     "parent_scope": { "type": "string", "description": "Parent delegation coordinate (#seq or 64-hex)." },
                     "to": { "type": "string", "description": "Recipient pubkey (64-hex) or 'human' for a Human Approval Gate." },
                     "to_role": { "type": "string", "enum": ["agent", "human"] },
+                    "to_label": { "type": "string", "description": "Optional human-readable label when introducing a new identity." },
                     "refs": { "type": "array", "items": { "type": "string" }, "description": "Input coordinates handed off to recipient." },
                     "rule": { "type": "array", "items": { "type": "string" }, "description": "Rules for child scope (use [] for human approval gates)." },
                     "rule_pins": { "type": "object" },
@@ -318,8 +319,7 @@ fn handle_list(project_root: &Path, args: &Value) -> Result<Vec<Value>> {
 
         if scope_arg == Some("environments") {
             let envs: Vec<Value> = state
-                .environments
-                .iter()
+                .environments()
                 .map(|e| {
                     json!({
                         "profile": e.profile,
@@ -721,6 +721,9 @@ fn handle_submit(project_root: &Path, args: &Value) -> Result<Vec<Value>> {
     } else if to_is_unknown {
         meta.insert("to_role".into(), json!("agent"));
     }
+    if let Some(tl) = args.get("to_label").and_then(|v| v.as_str()) {
+        meta.insert("to_label".into(), json!(tl));
+    }
     if let Some(instr) = args.get("instructions").and_then(|v| v.as_str()) {
         meta.insert("instructions".into(), json!(instr));
     }
@@ -910,7 +913,7 @@ fn handle_deliver(project_root: &Path, args: &Value) -> Result<Vec<Value>> {
             for del in state.delegations.values() {
                 if del.parent_scope == Some(scope)
                     && del.status == crate::layer2::DelegationStatus::Open
-                    && state.roles.get(&del.to) == Some(&crate::layer2::Role::Human)
+                    && state.role_of(&del.to) == Some(crate::layer2::Role::Human)
                 {
                     return Err(DdpError::Layer2(format!(
                         "strict mode: cannot close scope while child human approval gate #{} is still pending; run `ddp approve` first",

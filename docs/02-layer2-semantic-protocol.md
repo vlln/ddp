@@ -111,7 +111,7 @@ Layer 2 **不认识任何领域文件名**（如 `targets.json`、`scope.json`�
 
 任意合法前缀 $r_{1\dots k-1}$ 重放后纯函数式导出三张只读视图与辅助派生集合：
 
-1. **身份角色表 $\mathcal{I}_{k-1}[\text{pk}]$**：映射每个已引入 Ed25519 公钥至不可变角色 `host | human | agent | environment`，外加创世锚定的 `{chain_id, human, host}` 以及已注册的 `environment` 目录 `{profile, pk, tcb_claim}`。
+1. **统一身份表 $\mathcal{I}_{k-1}[\text{pk}]$**：映射每个已引入 Ed25519 公钥至不可变身份条目 `{pk, role: host|human|agent|environment, label?: string, env?: {profile, pk, tcb_claim, from_genesis}}`（保留注册顺序）；引入新身份时 `submit.meta` 可选携带 `to_label`（非空有界字符串 ≤ 128 字节，不要求唯一；`environment` 未显式指定时默认等于其必填唯一的 `profile`），外加创世锚定的 `{chain_id, human, host}`。
 2. **空间可见表 $\mathcal{V}_{k-1}[\text{pk}]$**：每个身份可见的内容坐标集合，每条记录仅保存不可变元数据 `{coord, author, produced_in_scope, kind, item}`（**不存储随视角变化的 `origin`**）。
 3. **委托表 $\mathcal{D}_{k-1}[\text{scope}]$**：每项记录包含 `{scope, parent_scope, caller, to, input_refs, rule, rule_pins, contract, status: "open"|"closed", delivered_refs}`。
 4. **直接子委托已交付集合 $\text{delivered\_from\_child\_of}(S)$**：

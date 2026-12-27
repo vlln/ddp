@@ -864,7 +864,7 @@ pub fn run_hook(cwd: &Path, agent: &str) -> i32 {
             let has_open_gate = state.delegations.values().any(|del| {
                 del.parent_scope.is_some()
                     && del.status == crate::layer2::DelegationStatus::Open
-                    && state.roles.get(&del.to) == Some(&crate::layer2::Role::Human)
+                    && state.role_of(&del.to) == Some(crate::layer2::Role::Human)
             });
             if has_open_gate {
                 eprintln!(

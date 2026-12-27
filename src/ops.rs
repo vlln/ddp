@@ -1073,16 +1073,16 @@ fn decode_hex64(s: &str) -> Result<crate::crypto::Sig64> {
 
 fn resolve_onchain_human_pubkey(project_root: &Path, state: &StateView) -> Result<PubKey32> {
     if let Ok(pk) = load_role_pubkey(project_root, "human") {
-        if state.roles.get(&pk) == Some(&crate::layer2::Role::Human) {
+        if state.role_of(&pk) == Some(crate::layer2::Role::Human) {
             return Ok(pk);
         }
     }
     let human_pks: Vec<PubKey32> = state
-        .roles
-        .iter()
-        .filter_map(|(pk, role)| {
-            if *role == crate::layer2::Role::Human {
-                Some(*pk)
+        .identities
+        .values()
+        .filter_map(|id| {
+            if id.role == crate::layer2::Role::Human {
+                Some(id.pk)
             } else {
                 None
             }
@@ -1289,7 +1289,7 @@ pub fn apply_signed_approval(
             chain_id, req.chain_id
         )));
     }
-    if pre_state.roles.get(&writer) != Some(&crate::layer2::Role::Human) {
+    if pre_state.role_of(&writer) != Some(crate::layer2::Role::Human) {
         return Err(DdpError::Layer2(
             "signed approval writer is not registered as human role".into(),
         ));

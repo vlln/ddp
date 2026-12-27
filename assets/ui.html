@@ -910,31 +910,25 @@ const makeBadge = (text, extra) => el('span', { cls: 'badge' + (extra ? ' ' + ex
 const makeRoleBadge = (role, labelOverride) => makeBadge(String(labelOverride || role || 'unknown'), `role-${roleKey(role)}`);
 
 function buildIdentityResolver(allNodes) {
-  const agentNamesByPk = new Map();
   const agentPks = [];
   const envProfiles = [];
   for (const n of allNodes || []) {
-    const m = n.body && n.body.meta;
-    if (n.op === 'submit' && n.body && n.body.to && m) {
-      const nm = m.agent_name || m.to_name || m.name;
-      if (typeof nm === 'string' && nm.trim()) agentNamesByPk.set(String(n.body.to), nm.trim());
-    }
     const rk = roleKey(n.writer_role);
     if (rk === 'agent' && n.writer && !agentPks.includes(n.writer)) agentPks.push(n.writer);
     if (rk === 'environment') {
-      const ep = n.env_profile || (m && m.exec_witness && m.exec_witness.tcb_claim) || '';
+      const ep = n.writer_label || n.env_profile || (n.body && n.body.meta && n.body.meta.exec_witness && n.body.meta.exec_witness.tcb_claim) || '';
       if (ep && !envProfiles.includes(ep)) envProfiles.push(ep);
     }
   }
   const multiAgent = agentPks.length > 1;
   const displayName = (n) => {
     const rk = roleKey(n && n.writer_role);
+    if (n && typeof n.writer_label === 'string' && n.writer_label.trim()) return n.writer_label.trim();
     if (rk === 'environment') {
       const ep = n.env_profile || (n.body && n.body.meta && n.body.meta.exec_witness && n.body.meta.exec_witness.tcb_claim);
       return ep || 'environment';
     }
     if (rk === 'agent') {
-      if (n.writer && agentNamesByPk.has(n.writer)) return agentNamesByPk.get(n.writer);
       if (multiAgent && n.writer) return `agent · ${String(n.writer).slice(0, 6)}`;
       return 'agent';
     }
