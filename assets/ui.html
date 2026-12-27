@@ -187,8 +187,6 @@ header h2{margin:0;font-size:var(--fs-lg);font-weight:600;letter-spacing:-0.02em
 .gate-top{display:flex;align-items:center;gap:var(--sp-2);flex-shrink:0}
 .gate-title{font-family:var(--mono);font-size:var(--fs-sm);font-weight:700;color:var(--text);white-space:nowrap}
 .gate-inst{color:var(--text);font-size:var(--fs-md);line-height:1.4;min-width:0;word-break:break-word}
-.gate-cue{font-family:var(--mono);font-size:var(--fs-xs);color:var(--status-pending);white-space:nowrap;flex-shrink:0;font-weight:600}
-.gate-info:hover .gate-cue{text-decoration:underline}
 .gate-mob-toggle{display:none}
 .gate-btns{display:flex;gap:var(--sp-2);flex-shrink:0}
 
@@ -213,7 +211,7 @@ header h2{margin:0;font-size:var(--fs-lg);font-weight:600;letter-spacing:-0.02em
   transition:width 0.16s ease;
 }
 #left.list-collapsed{width:44px}
-#left.list-collapsed .list-head-full,#left.list-collapsed .list-filters,#left.list-collapsed #nodes{display:none}
+#left.list-collapsed .filter-group,#left.list-collapsed #btnHideLogs,#left.list-collapsed #nodeCountLabel,#left.list-collapsed #nodes{display:none}
 #left.list-collapsed .list-bar{flex-direction:column;align-items:center;padding:var(--sp-3) var(--sp-1);height:100%}
 #left.list-collapsed #btnToggleList{writing-mode:vertical-rl;transform:rotate(180deg);padding:var(--sp-2) var(--sp-1);min-height:auto;gap:var(--sp-2);white-space:nowrap}
 
@@ -264,12 +262,6 @@ header h2{margin:0;font-size:var(--fs-lg);font-weight:600;letter-spacing:-0.02em
 .canvas-hud-tr button.mini:hover:not(:disabled){background:var(--surface-fill)}
 .dag-zoom{display:inline-flex;align-items:center;gap:var(--sp-1)}
 
-.canvas-hud-tl{
-  position:absolute;top:var(--sp-3);left:var(--sp-3);z-index:5;pointer-events:none;
-  font-size:var(--fs-xs);font-weight:600;letter-spacing:0.06em;color:var(--text-dim);
-  text-transform:uppercase;
-}
-
 .canvas-hud-bottom{
   position:absolute;bottom:var(--sp-3);left:var(--sp-3);right:var(--sp-3);z-index:6;
   display:flex;align-items:flex-end;justify-content:space-between;gap:var(--sp-3);
@@ -295,7 +287,6 @@ header h2{margin:0;font-size:var(--fs-lg);font-weight:600;letter-spacing:-0.02em
 }
 .canvas-legend-pop.hidden{display:none}
 .legend-row{display:flex;align-items:center;gap:var(--sp-2) var(--sp-3);flex-wrap:wrap}
-.legend-row-lbl{font-family:var(--mono);font-size:var(--fs-xs);text-transform:uppercase;color:var(--text-dim);width:40px;flex-shrink:0}
 .legend-group{display:inline-flex;flex-wrap:wrap;align-items:center;gap:var(--sp-2)}
 .legend-group span{display:inline-flex;align-items:center;gap:var(--sp-1)}
 .swatch{display:inline-block;width:12px;height:10px;border-radius:var(--r-sm);border:1px solid var(--rim)}
@@ -307,14 +298,7 @@ header h2{margin:0;font-size:var(--fs-lg);font-weight:600;letter-spacing:-0.02em
 .edge-key.dash{border-top-style:dashed}
 .edge-key.dotl{border-top-style:dotted}
 
-.canvas-hud-br{
-  pointer-events:none;padding-bottom:3px;min-width:0;
-  font-size:var(--fs-xs);color:var(--text-dim);opacity:0.78;
-  font-family:var(--mono);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
-}
 @container (max-width:440px){
-  .canvas-hud-br{display:none}
-  .canvas-hud-tl{display:none}
   .canvas-legend-pop{max-width:calc(100cqi - 24px)}
 }
 
@@ -357,18 +341,12 @@ header h2{margin:0;font-size:var(--fs-lg);font-weight:600;letter-spacing:-0.02em
 
 /* Left Records Rail (borderless floating pill rows + segmented filter control) */
 .list-bar{
-  display:flex;align-items:center;justify-content:space-between;gap:var(--sp-2);
-  padding:var(--sp-3) var(--sp-3) var(--sp-2) var(--sp-4);font-size:var(--fs-sm);color:var(--text-muted);
+  display:flex;align-items:center;justify-content:space-between;gap:var(--sp-2);flex-wrap:wrap;
+  padding:var(--sp-3) var(--sp-3) var(--sp-2) var(--sp-3);font-size:var(--fs-sm);color:var(--text-muted);
   background:transparent;flex-shrink:0;
 }
-.list-head-full{display:flex;align-items:center;gap:var(--sp-2);min-width:0}
-.list-head-full > span:first-child{font-weight:600;color:var(--text);font-size:var(--fs-md);letter-spacing:-0.01em}
 .list-bar-right{display:flex;align-items:center;gap:var(--sp-1);flex-shrink:0}
 .count-label{font-family:var(--mono);font-size:var(--fs-xs);color:var(--text-dim);font-variant-numeric:tabular-nums}
-.list-filters{
-  display:flex;align-items:center;justify-content:space-between;gap:var(--sp-2);flex-wrap:wrap;
-  padding:0 var(--sp-3) var(--sp-2) var(--sp-3);background:transparent;flex-shrink:0;
-}
 .filter-group{
   display:inline-flex;gap:var(--sp-1);padding:2px;
   background:var(--surface-fill);border-radius:var(--r-md);
@@ -463,10 +441,7 @@ button.mini.active{background:var(--surface-fill-hover);color:var(--text);font-w
 .kv-v{color:var(--text);overflow-wrap:anywhere;min-width:0}
 .kv-v.prose{white-space:pre-wrap;line-height:1.55;color:var(--text)}
 .kv-v.mono{font-family:var(--mono);font-size:var(--fs-sm);color:var(--text-muted)}
-.insp-sep{
-  margin:var(--sp-5) 0 var(--sp-2) 0;padding:0;border:none;
-  font-size:var(--fs-xs);font-weight:600;letter-spacing:0.06em;text-transform:uppercase;color:var(--text-dim);
-}
+.insp-lineage{margin-top:var(--sp-4)}
 .copy-chip{cursor:pointer;border-bottom:1px dotted var(--border-strong);color:var(--text-muted)}
 .copy-chip:hover{color:var(--text);border-bottom-color:var(--text)}
 .ref-chip{
@@ -562,7 +537,7 @@ tr.diff-same td{color:var(--text-muted)}
   :root{--ctl-h-sm:30px;--ctl-h-md:34px}
   #mobileTabs{display:flex}
   #left,#left.list-collapsed{width:100%;margin:0;border:none;border-radius:var(--r-none);box-shadow:none}
-  #left.list-collapsed .list-head-full,#left.list-collapsed .list-filters,#left.list-collapsed #nodes{display:flex}
+  #left.list-collapsed .filter-group,#left.list-collapsed #nodeCountLabel{display:inline-flex}
   #left.list-collapsed #nodes{display:block}
   #left.list-collapsed .list-bar{flex-direction:row;align-items:center;padding:var(--sp-2) var(--sp-3);height:auto}
   #canvasPane{width:100%}
@@ -586,11 +561,10 @@ tr.diff-same td{color:var(--text-muted)}
     display:block;width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
     font-size:var(--fs-sm);color:var(--text-muted);
   }
-  .gate-banner:not(.gate-expanded) .gate-cue,
   .gate-banner:not(.gate-expanded) .gate-btns{display:none}
   .gate-banner.gate-expanded .gate-inst{font-size:var(--fs-sm);line-height:1.4}
   .gate-btns{width:100%;justify-content:flex-end}
-  .canvas-hud-br{display:none}
+
   .tabs{height:auto;min-height:42px;flex-wrap:wrap;padding-top:var(--sp-1);padding-bottom:var(--sp-1)}
   .tab-group button{min-height:34px}
   .canvas-hud-tr button.mini{min-height:28px;height:28px;padding:0 8px}
@@ -601,17 +575,14 @@ tr.diff-same td{color:var(--text-muted)}
   <div class="hdr-group">
     <div class="brand">
       <span class="brand-tag">DDP</span>
-      <h2>Decision Graph</h2>
     </div>
-    <span class="hdr-div" aria-hidden="true"></span>
     <span id="verifyBadge" class="hdr-badge-verified hidden" title="L1/L2/L3 verified">verified</span>
     <span id="sliceBadge" class="pill hidden">slice</span>
   </div>
   <div class="hdr-meta">
-    <span id="chainIdBadge" class="pill clickable" tabindex="0" role="button" title="Click to copy full chain_id">chain: loading</span>
-    <span class="hdr-div" aria-hidden="true"></span>
+    <span id="chainIdBadge" class="pill clickable" tabindex="0" role="button" title="Click to copy full chain_id">…</span>
     <span id="liveDot" class="live-dot" role="img" aria-label="Live SSE connected" title="Live SSE connected"></span>
-    <span id="modeBadge" class="pill">loading…</span>
+    <span id="modeBadge" class="pill hidden"></span>
     <span id="encBadge" class="pill enc hidden">encrypted key</span>
     <span id="offlineBadge" class="pill enc hidden">offline key</span>
   </div>
@@ -632,21 +603,16 @@ tr.diff-same td{color:var(--text-muted)}
 <div id="main" data-mobile-view="graph">
   <aside id="left" aria-label="Records timeline">
     <div class="list-bar">
-      <div class="list-head-full">
-        <span>Records</span>
-        <span id="nodeCountLabel" class="count-label"></span>
-      </div>
-      <div class="list-bar-right">
-        <button id="btnToggleList" class="mini" title="Collapse or expand records rail (c)">‹</button>
-      </div>
-    </div>
-    <div class="list-filters">
       <div class="filter-group" role="group" aria-label="Filter records">
         <button id="fltAll" class="mini active" data-filter="all" aria-pressed="true">All</button>
         <button id="fltArtifacts" class="mini" data-filter="artifacts" aria-pressed="false">Artifacts</button>
         <button id="fltGates" class="mini" data-filter="gates" aria-pressed="false">Gates</button>
       </div>
-      <button id="btnHideLogs" class="mini hidden" title="Toggle .ddp_logs/* visibility (l)">Hide logs</button>
+      <div class="list-bar-right">
+        <button id="btnHideLogs" class="mini hidden" title="Toggle .ddp_logs/* visibility (l)">Logs</button>
+        <span id="nodeCountLabel" class="count-label"></span>
+        <button id="btnToggleList" class="mini" title="Collapse or expand records rail (c)">‹</button>
+      </div>
     </div>
     <div id="nodes" role="listbox" aria-label="Records"></div>
   </aside>
@@ -655,7 +621,7 @@ tr.diff-same td{color:var(--text-muted)}
       <div id="dagWrap">
         <svg id="dagSvg" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Causal Decision DAG"></svg>
       </div>
-      <div class="canvas-hud-tl">Causal DAG</div>
+
       <div class="canvas-hud-tr">
         <span class="dag-zoom" role="group" aria-label="Canvas controls">
           <button id="dagZoomOut" class="mini" title="Zoom out (-)" aria-label="Zoom out">−</button>
@@ -669,7 +635,6 @@ tr.diff-same td{color:var(--text-muted)}
         <div class="canvas-hud-bl">
           <div id="legendPopover" class="canvas-legend-pop hidden" role="dialog" aria-label="Graph legend">
             <div class="legend-row">
-              <span class="legend-row-lbl">Card</span>
               <span class="legend-group">
                 <span><i class="swatch submit"></i>submit</span>
                 <span><i class="swatch register"></i>register</span>
@@ -678,7 +643,6 @@ tr.diff-same td{color:var(--text-muted)}
               </span>
             </div>
             <div class="legend-row">
-              <span class="legend-row-lbl">Edge</span>
               <span class="legend-group">
                 <span><i class="edge-key"></i>ref</span>
                 <span><i class="edge-key dash"></i>gate</span>
@@ -688,7 +652,7 @@ tr.diff-same td{color:var(--text-muted)}
           </div>
           <button id="btnLegend" class="canvas-legend-btn" type="button" aria-expanded="false" aria-controls="legendPopover">Legend</button>
         </div>
-        <div class="canvas-hud-br">drag or scroll to pan · pinch/ctrl+scroll to zoom · dbl-click to fit</div>
+
       </div>
     </div>
   </main>
@@ -696,7 +660,7 @@ tr.diff-same td{color:var(--text-muted)}
     <div class="tabs">
       <div class="tab-group" role="tablist">
         <button id="tabInspector" class="active" role="tab" aria-selected="true" aria-controls="inspectorPane">Inspector</button>
-        <button id="tabDiff" role="tab" aria-selected="false" aria-controls="diffPane" title="Compare two records side-by-side (d)">Compare A/B</button>
+        <button id="tabDiff" role="tab" aria-selected="false" aria-controls="diffPane" title="Compare two records side-by-side (d)">Diff</button>
       </div>
       <div class="tabs-right">
         <div id="abChips" class="ab-chips hidden">
@@ -708,7 +672,7 @@ tr.diff-same td{color:var(--text-muted)}
       </div>
     </div>
     <div id="inspectorPane" role="tabpanel" aria-labelledby="tabInspector">
-      <div id="inspectorEmpty" class="empty-hint">Select a record in the DAG or list to inspect metadata, preview blobs, and trace causal edges.</div>
+      <div id="inspectorEmpty" class="empty-hint">Select a record</div>
       <div id="inspectorBody" class="hidden">
         <div class="insp-card">
           <div class="insp-head">
@@ -720,14 +684,14 @@ tr.diff-same td{color:var(--text-muted)}
           <div id="inspectorLineage"></div>
         </div>
         <details id="rawJsonDetails" class="raw-json">
-          <summary><span>Raw Record JSON</span></summary>
+          <summary><span>JSON</span></summary>
           <pre id="detail"></pre>
         </details>
       </div>
     </div>
     <div id="diffPane" class="hidden" role="tabpanel" aria-labelledby="tabDiff">
       <div class="diff-toolbar">
-        <div id="diffSummary" style="font-size:12px;color:var(--text-muted)">Select Record A and Record B using the A / B buttons in Records or inside the Inspector.</div>
+        <div id="diffSummary" style="font-size:var(--fs-sm);color:var(--text-muted)">Pick A and B to compare.</div>
         <button id="btnDiffChangesOnly" class="mini hidden">Changes only</button>
       </div>
       <div id="diffContent"></div>
@@ -1039,13 +1003,18 @@ function updateHeaderBadges() {
   }
   const cid = DATA.chain_id || 'unknown';
   const cb = $('chainIdBadge');
-  const shortCid = `chain: ${shortId(cid, 10, 4)}`;
+  const shortCid = shortId(cid, 10, 4);
   cb.textContent = shortCid;
   cb.dataset.origText = shortCid;
   cb.title = `Chain ID: ${cid} (click to copy)`;
   const mb = $('modeBadge');
-  mb.textContent = DATA.read_only ? `read-only · ${DATA.export_mode || 'bundle'}` : 'runtime';
-  mb.className = 'pill ' + (DATA.read_only ? 'ro' : 'rw');
+  if (DATA.read_only) {
+    mb.textContent = DATA.export_mode && DATA.export_mode !== 'full' ? `read-only · ${DATA.export_mode}` : 'read-only';
+    mb.className = 'pill ro';
+  } else {
+    mb.textContent = '';
+    mb.className = 'pill hidden';
+  }
   $('encBadge').classList.toggle('hidden', !DATA.human_key_encrypted);
   $('offlineBadge').classList.toggle('hidden', DATA.human_key_mode !== 'offline-external');
 }
@@ -1084,8 +1053,7 @@ function nodeLabel(n) {
   if (b && b.meta && b.meta.summary) return String(b.meta.summary);
   if (b && b.meta && b.meta.statement) return String(b.meta.statement);
   if (n.seq === 1) return 'genesis';
-  if (n.op === 'deliver') return 'final delivery';
-  return '—';
+  return '';
 }
 
 function isLogNode(n) {
@@ -1517,12 +1485,14 @@ function renderDagSvg(hlInfo, scrollToSelected) {
     const tg = svgEl('g', { 'clip-path': 'url(#dag-text-clip)' });
     const abTag = DIFF_A === n.seq && DIFF_B === n.seq ? 'A/B'
       : (DIFF_A === n.seq ? 'A' : (DIFF_B === n.seq ? 'B' : null));
-    tg.appendChild(svgEl('circle', { cx: 15, cy: 16, r: 3.4, fill: accent }));
-    const t1 = svgEl('text', { x: 24, y: 19.5, 'clip-path': 'url(#dag-title-gate-clip)' });
+    const hasSub = Boolean(lblText);
+    const y1 = hasSub ? 19.5 : 29.5;
+    tg.appendChild(svgEl('circle', { cx: 15, cy: y1 - 3.5, r: 3.4, fill: accent }));
+    const t1 = svgEl('text', { x: 24, y: y1, 'clip-path': 'url(#dag-title-gate-clip)' });
     t1.textContent = `#${n.seq} ${n.op}`;
     tg.appendChild(t1);
     if (gs) {
-      const gt = svgEl('text', { x: nodeW - 12, y: 19.5, 'text-anchor': 'end', class: 'gate-tag', fill: accent });
+      const gt = svgEl('text', { x: nodeW - 12, y: y1, 'text-anchor': 'end', class: 'gate-tag', fill: accent });
       gt.textContent = gs === 'pending' ? 'gate' : gs;
       tg.appendChild(gt);
       if (abTag) {
@@ -1531,28 +1501,30 @@ function renderDagSvg(hlInfo, scrollToSelected) {
         tg.appendChild(at);
       }
     } else if (abTag) {
-      const at = svgEl('text', { x: nodeW - 12, y: 19.5, 'text-anchor': 'end', class: 'ab-tag' });
+      const at = svgEl('text', { x: nodeW - 12, y: y1, 'text-anchor': 'end', class: 'ab-tag' });
       at.textContent = abTag;
       tg.appendChild(at);
     } else if (rk && rk !== 'unknown') {
-      const rt = svgEl('text', { x: nodeW - 12, y: 19.5, 'text-anchor': 'end', class: 'role-tag' });
+      const rt = svgEl('text', { x: nodeW - 12, y: y1, 'text-anchor': 'end', class: 'role-tag' });
       rt.textContent = rk;
       tg.appendChild(rt);
     }
-    const t2 = svgEl('text', { x: 12, y: 38, class: 'sub' });
-    const dispLbl = shortDagLabel(lblText, 27);
-    const slashIdx = dispLbl.lastIndexOf('/');
-    if (slashIdx > 0 && slashIdx < dispLbl.length - 1) {
-      const spDir = svgEl('tspan', { class: 'sub-dir' });
-      spDir.textContent = dispLbl.slice(0, slashIdx + 1);
-      const spBase = svgEl('tspan', { class: 'sub-base' });
-      spBase.textContent = dispLbl.slice(slashIdx + 1);
-      t2.appendChild(spDir);
-      t2.appendChild(spBase);
-    } else {
-      t2.textContent = dispLbl;
+    if (hasSub) {
+      const t2 = svgEl('text', { x: 12, y: 38, class: 'sub' });
+      const dispLbl = shortDagLabel(lblText, 27);
+      const slashIdx = dispLbl.lastIndexOf('/');
+      if (slashIdx > 0 && slashIdx < dispLbl.length - 1) {
+        const spDir = svgEl('tspan', { class: 'sub-dir' });
+        spDir.textContent = dispLbl.slice(0, slashIdx + 1);
+        const spBase = svgEl('tspan', { class: 'sub-base' });
+        spBase.textContent = dispLbl.slice(slashIdx + 1);
+        t2.appendChild(spDir);
+        t2.appendChild(spBase);
+      } else {
+        t2.textContent = dispLbl;
+      }
+      tg.appendChild(t2);
     }
-    tg.appendChild(t2);
     g.appendChild(tg);
     onActivate(g, () => selectNode(n.seq));
     g.addEventListener('mouseenter', () => {
@@ -1759,8 +1731,8 @@ function showInspector(n, preservePreview = false) {
     ...(gs ? [makeBadge(gs, `gate-${gs}`)] : [])
   );
   $('inspectorActions').replaceChildren(
-    abButton('Set A', 'A', n.seq, DIFF_A === n.seq, false),
-    abButton('Set B', 'B', n.seq, DIFF_B === n.seq, false)
+    abButton('A', 'A', n.seq, DIFF_A === n.seq, false),
+    abButton('B', 'B', n.seq, DIFF_B === n.seq, false)
   );
 
   const meta = $('inspectorMeta');
@@ -1769,7 +1741,7 @@ function showInspector(n, preservePreview = false) {
   const hasInst = Boolean(n.body && n.body.meta && n.body.meta.instructions);
   if (item && item.name) {
     appendKv(meta, 'artifact', `${item.name}${item.size !== undefined ? ` (${item.size} B)` : ''}`, false);
-  } else if (!hasInst) {
+  } else if (!hasInst && nodeLabel(n)) {
     appendKv(meta, 'label', nodeLabel(n), false);
   }
   if (hasInst) appendKv(meta, 'gate', String(n.body.meta.instructions), false);
@@ -1790,11 +1762,10 @@ function showInspector(n, preservePreview = false) {
 
   const lineageBox = $('inspectorLineage');
   lineageBox.replaceChildren();
-  lineageBox.appendChild(el('div', { cls: 'insp-sep', text: 'Lineage & envelope' }));
-  const linGrid = el('div', { cls: 'kv-grid' });
+  const linGrid = el('div', { cls: 'kv-grid insp-lineage' });
   const refs = n.refs || [];
   if (refs.length) appendKv(linGrid, 'refs', el('div', null, ...refs.map(r => refChip(r))), false);
-  else appendKv(linGrid, 'refs', 'none (root)', true);
+  else appendKv(linGrid, 'refs', 'root', true);
 
   const children = (DATA && DATA.nodes || []).filter(x => (x.refs || []).includes(n.seq)).map(x => x.seq);
   if (children.length) appendKv(linGrid, 'children', el('div', null, ...children.map(c => refChip(c, 'out'))), false);
@@ -1832,10 +1803,10 @@ function showInspector(n, preservePreview = false) {
   const btns = [];
   if (hasArtifactBlob) {
     const artName = item.name || shortId(item.hash, 8, 4);
-    btns.push(makePreviewBtn(`Preview ${shortDagLabel(artName, 22)}`, item.hash, artName));
-    if (n.body_hash) btns.push(makePreviewBtn('Raw record', n.body_hash, 'Raw record'));
+    btns.push(makePreviewBtn('Preview', item.hash, artName));
+    if (n.body_hash) btns.push(makePreviewBtn('Raw', n.body_hash, 'Raw'));
   } else if (n.body_hash) {
-    btns.push(makePreviewBtn('Preview record body', n.body_hash, 'Record body'));
+    btns.push(makePreviewBtn('Preview', n.body_hash, 'Record'));
   }
   if (btns.length) {
     pv.appendChild(el('div', { cls: 'blob-bar' }, ...btns));
@@ -2147,14 +2118,8 @@ function render(scrollToSelected = false) {
       attrs: { tabindex: '0', role: 'button' }
     },
       el('div', { cls: 'gate-top' },
-        el('span', { cls: 'gate-top-left', style: { display: 'inline-flex', alignItems: 'center', gap: '6px' } },
-          el('span', { cls: 'gate-title', text: `Gate #${g.seq}` }),
-          makeBadge(g.status, 'gate-pending')
-        ),
-        el('span', { style: { display: 'inline-flex', alignItems: 'center', gap: '6px' } },
-          el('span', { cls: 'gate-cue', text: 'Inspect →' }),
-          mobToggle
-        )
+        el('span', { cls: 'gate-title', text: `#${g.seq}` }),
+        mobToggle
       ),
       g.instructions ? el('span', { cls: 'gate-inst', text: g.instructions }) : null
     );
@@ -2201,9 +2166,9 @@ function render(scrollToSelected = false) {
     : `${allNodes.length}`;
   const hideBtn = $('btnHideLogs');
   hideBtn.classList.toggle('hidden', LIST_COLLAPSED || (!hasLogs && !HIDE_LOGS));
-  hideBtn.classList.toggle('active', HIDE_LOGS);
-  hideBtn.setAttribute('aria-pressed', String(HIDE_LOGS));
-  hideBtn.textContent = HIDE_LOGS ? 'Show logs' : 'Hide logs';
+  hideBtn.classList.toggle('active', !HIDE_LOGS);
+  hideBtn.setAttribute('aria-pressed', String(!HIDE_LOGS));
+  hideBtn.textContent = 'Logs';
   $('left').classList.toggle('list-collapsed', LIST_COLLAPSED);
   $('btnToggleList').textContent = LIST_COLLAPSED ? '› Records' : '‹';
   $('right').classList.toggle('insp-collapsed', INSP_COLLAPSED);
@@ -2257,7 +2222,7 @@ function render(scrollToSelected = false) {
             ) : null
           )
         ),
-        el('div', { cls: 'node-lbl' + (lbl === '—' ? ' muted' : ''), text: lbl, title: lbl })
+        lbl ? el('div', { cls: 'node-lbl', text: lbl, title: lbl }) : null
       );
       onActivate(d, () => selectNode(n.seq));
       return d;
