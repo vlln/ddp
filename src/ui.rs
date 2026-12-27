@@ -875,6 +875,11 @@ fn build_graph_node(
         .role_of(&rec.writer)
         .map(|r| r.as_str())
         .unwrap_or("unknown");
+    let env_profile = state
+        .environments
+        .iter()
+        .find(|e| e.pk == rec.writer)
+        .map(|e| e.profile.as_str());
     Ok(json!({
         "seq": rec.seq,
         "hash": hex_encode(&rec.record_hash),
@@ -882,7 +887,9 @@ fn build_graph_node(
         "item_hash": item_hash,
         "scope": scope,
         "op": op,
+        "writer": hex_encode(&rec.writer),
         "writer_role": role,
+        "env_profile": env_profile,
         "refs": rec.refs.iter().map(|h| state.hash_to_seq.get(h).copied().unwrap_or(0)).collect::<Vec<_>>(),
         "body": body_val
     }))
